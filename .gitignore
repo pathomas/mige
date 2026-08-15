@@ -14,3 +14,6 @@ Thumbs.db
 # jpegli fetched/built by build\Get-Jpegli.ps1 — never vendored in-repo
 /build/vendor/
 /tools/jpegli/
+
+# LibRaw fetched/built by build\Get-LibRaw.ps1 — never vendored in-repo
+/tools/libraw/

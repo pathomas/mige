@@ -12,7 +12,9 @@ mige photo.dng out.webp --format webp
 
 Today it can decode **DNG** (via the sibling
 [`Dng.Sdk`](https://github.com/) .NET port of Adobe's DNG SDK, referenced
-read-only from `D:\git\dng`) and encode **JPEG / PNG / WebP**. The whole
+read-only from `D:\git\dng`) and other camera **RAW formats** (CR2, CR3, NEF,
+ARW, RAF, RW2, ORF, PEF, SRW, ... via [LibRaw](https://www.libraw.org/)'s
+`dcraw_emu`), and encode **JPEG / PNG / WebP**. The whole
 point of the architecture below is that more decoders and encoders can be
 added later — other RAW formats, HEIC, more PNG/TIFF codecs, etc. — without
 touching the core or the CLI.
@@ -22,6 +24,7 @@ touching the core or the CLI.
 ```
 Mige.Core              — format-agnostic abstractions + orchestration
 Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl
+Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw_emu
 Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Cli               — `mige <input> <output> [--format <fmt>]`
@@ -67,6 +70,69 @@ a nice-to-have for later, not required for format conversion.
 This project references `Dng.Sdk` and `Dng.Sdk.Jxl` by `ProjectReference` to
 their `.csproj` files under `D:\git\dng\src\`. That checkout is treated as
 read-only reference material — mige never modifies it.
+
+### `Mige.Codecs.LibRaw`
+
+`LibRawImageDecoder` claims common camera RAW extensions — `.cr2`/`.cr3`/
+`.crw`, `.nef`/`.nrw`, `.arw`/`.srf`/`.sr2`, `.raf`, `.rw2`, `.orf`, `.pef`/
+`.ptx`, `.dcr`/`.kdc`/`.k25`, `.mrw`, `.mos`, `.3fr`/`.fff`, `.iiq`, `.x3f`,
+`.erf`, `.mef`, `.rwl`, `.srw`, `.raw` — deliberately **not** `.dng`/`.tif`/
+`.tiff`, which stay with `Mige.Codecs.Dng`'s `DngImageDecoder` so the two
+decoders never compete for the same file. It decodes via
+[LibRaw](https://www.libraw.org/)'s `dcraw_emu` sample tool, a near-complete
+`dcraw` emulator that reads hundreds of RAW formats and demosaics/renders them
+to sRGB.
+
+mige doesn't build or bundle LibRaw in-repo — see **"Getting LibRaw"** below
+for how a `dcraw_emu` binary is fetched/built, and where
+`DcrawEmuLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_DCRAW_EMU_PATH` environment variable, `PATH`, then
+`tools\libraw\<rid>\` at the repo root). The input RAW file is copied to a
+temp file, decoded via `dcraw_emu -w -Z <out.ppm>` (camera white balance,
+default sRGB rendering, 8-bit output), and the resulting binary PPM (P6) is
+parsed directly into an RGB24 `DecodedImage`. Decoding fails with a clear
+`LibRawNotAvailableException`/`MigeConversionException` if `dcraw_emu` can't
+be found or exits non-zero.
+
+LibRaw is dual-licensed under LGPL 2.1 / CDDL 1.0 — see its repo for details
+if you redistribute a built `dcraw_emu`/`libraw` binary.
+
+#### Getting LibRaw
+
+`build\Get-LibRaw.ps1` is the one supported way to obtain `dcraw_emu`:
+
+```powershell
+build\Get-LibRaw.ps1            # first run: fetch + build (a couple minutes)
+build\Get-LibRaw.ps1            # later runs: no-op, dcraw_emu already present
+build\Get-LibRaw.ps1 -Force     # re-fetch + rebuild from scratch
+```
+
+It shallow-clones `LibRaw/LibRaw` (a single self-contained repo — no git
+submodules needed) into `build\vendor\libraw` (git-ignored). LibRaw ships no
+CMake build upstream (support for it was dropped in 2014), so on Windows this
+builds the official `LibRaw.sln`/`buildfiles\dcraw_emu.vcxproj` directly with
+MSBuild from the newest installed Visual Studio (auto-discovered with
+`vswhere`), overriding the solution's pinned `PlatformToolset`/Windows SDK
+version to whatever's actually installed; on Linux/macOS it uses LibRaw's
+official autotools build (`autoreconf && ./configure --enable-examples &&
+make`). Either way, only the `dcraw_emu` sample tool (and the `libraw` shared
+library it links against) is built — not the dozen other samples in the repo
+— and both are copied to `tools\libraw\<rid>\` (also git-ignored), one of the
+locations `DcrawEmuLocator` searches automatically, so no PATH/env var setup
+is required afterwards.
+
+This is opt-in, not part of a normal `dotnet build`, since it needs git and a
+C++ toolchain, and a from-source native build is too slow to put in every
+dev/CI inner loop. To fetch it as part of a build instead of running the
+script directly:
+
+```powershell
+dotnet build src\Mige.Codecs.LibRaw -p:FetchLibRaw=true
+```
+
+Requires `git`, and — on Windows — Visual Studio with the "Desktop
+development with C++" workload; on Linux/macOS, `autoconf`/`automake`/
+`libtool` and a C++ compiler.
 
 ### `Mige.Codecs.Common`
 
@@ -136,8 +202,9 @@ Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
 mige <input> <output> [--format <fmt>]
 ```
 
-Registers the built-in DNG decoder and JPEG/PNG/WebP/jpegli encoders into
-the default (process-wide) registries at startup, then calls `ImageConverter`.
+Registers the built-in DNG/LibRaw decoders and JPEG/PNG/WebP/jpegli encoders
+into the default (process-wide) registries at startup, then calls
+`ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension. Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.
