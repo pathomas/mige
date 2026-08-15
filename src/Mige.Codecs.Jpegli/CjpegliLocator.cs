@@ -48,11 +48,51 @@ public static class CjpegliLocator
         string? onPath = FindOnPath(exeName);
         if (onPath is not null) return onPath;
 
+        string? fromRepoTools = FindInRepoTools(exeName);
+        if (fromRepoTools is not null) return fromRepoTools;
+
         throw new JpegliNotAvailableException(
             $"Could not find a '{exeName}' executable. mige encodes 'jpegli' output by shelling out to " +
-            "cjpegli from https://github.com/google/jpegli — build it (see that repo's " +
-            "doc/building_and_testing.md) and either put it on PATH, or point mige at it via the " +
-            $"{EnvVarName} environment variable.");
+            "cjpegli from https://github.com/google/jpegli — either run build\\Get-Jpegli.ps1 (or " +
+            "`dotnet build src\\Mige.Codecs.Jpegli -p:FetchJpegli=true`) to fetch and build it, or build " +
+            "it yourself (see that repo's doc/building_and_testing.md) and either put it on PATH, or " +
+            $"point mige at it via the {EnvVarName} environment variable.");
+    }
+
+    /// <summary>
+    /// Searches for a <c>cjpegli</c> built by <c>build\Get-Jpegli.ps1</c> at
+    /// <c>&lt;repoRoot&gt;\tools\jpegli\&lt;rid&gt;\cjpegli(.exe)</c>, walking
+    /// upward from the running assembly's directory to find the repo root
+    /// (works for both `dotnet run` from a project's bin\ output and the
+    /// checked-out repo layout in general).
+    /// </summary>
+    private static string? FindInRepoTools(string exeName)
+    {
+        string rid = CurrentRid();
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (int i = 0; dir is not null && i < 8; i++, dir = dir.Parent)
+        {
+            string candidate = Path.Combine(dir.FullName, "tools", "jpegli", rid, exeName);
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        return null;
+    }
+
+    private static string CurrentRid()
+    {
+        string archTag = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.X86 => "x86",
+            Architecture.Arm64 => "arm64",
+            Architecture.Arm => "arm",
+            var other => other.ToString().ToLowerInvariant(),
+        };
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return $"win-{archTag}";
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) return $"osx-{archTag}";
+        return $"linux-{archTag}";
     }
 
     private static string? FindOnPath(string exeName)

@@ -85,15 +85,50 @@ Google's [jpegli](https://github.com/google/jpegli) encoder, which is
 libjpeg62 ABI-compatible but generally yields smaller files at equal
 perceptual quality than a standard libjpeg encode.
 
-mige doesn't build or bundle jpegli — this project shells out to a
-`cjpegli` binary that must already be built/installed (see jpegli's
-`doc/building_and_testing.md`) and either on `PATH` or pointed at via the
-`MIGE_CJPEGLI_PATH` environment variable (`CjpegliLocator.Resolve()`).
+mige doesn't build or bundle jpegli in-repo — see **"Getting jpegli"** below
+for how a `cjpegli` binary is fetched/built, and where
+`CjpegliLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_CJPEGLI_PATH` environment variable, `PATH`, then
+`tools\jpegli\<rid>\` at the repo root).
 `DecodedImage`'s RGB24 buffer is written to a temporary PPM (P6) file — one
 of `cjpegli`'s supported inputs — `cjpegli --quality=<N>` is run on it, and
 the resulting JPEG bytes are read back and the temp files cleaned up.
 Encoding fails with a clear `JpegliNotAvailableException` if `cjpegli` can't
 be found or exits non-zero.
+
+#### Getting jpegli
+
+`build\Get-Jpegli.ps1` is the one supported way to obtain `cjpegli`:
+
+```powershell
+build\Get-Jpegli.ps1            # first run: fetch + build (a few minutes)
+build\Get-Jpegli.ps1            # later runs: no-op, cjpegli already present
+build\Get-Jpegli.ps1 -Force     # re-fetch + rebuild from scratch
+```
+
+It shallow-clones `google/jpegli` (plus just the `highway`, `lcms`, `skcms`
+and `libjpeg-turbo` git submodules its CMake build needs — not the full
+`googletest`/`testdata` submodules, which are test-only) into
+`build\vendor\jpegli` (git-ignored), configures a Release, statically-linked,
+tools-only build (no GIF/PNG/WebP/OpenEXR/tests/benchmarks/devtools — mige
+only needs PPM in, JPEG out), builds just the `cjpegli` target via CMake +
+Ninja using the MSVC toolchain VS2022 already provides (auto-discovered with
+`vswhere`, no separate CMake/Ninja install needed), and copies the resulting
+binary to `tools\jpegli\<rid>\cjpegli.exe` (also git-ignored) — one of the
+locations `CjpegliLocator` searches automatically, so no PATH/env var setup
+is required afterwards.
+
+This is opt-in, not part of a normal `dotnet build`, since it needs git,
+CMake, and a C++ toolchain, and a from-source native build is too slow to
+put in every dev/CI inner loop. To fetch it as part of a build instead of
+running the script directly:
+
+```powershell
+dotnet build src\Mige.Codecs.Jpegli -p:FetchJpegli=true
+```
+
+Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
+"Desktop development with C++" workload.
 
 ### `Mige.Cli`
 

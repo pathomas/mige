@@ -10,3 +10,7 @@ obj/
 # OS junk
 Thumbs.db
 .DS_Store
+
+# jpegli fetched/built by build\Get-Jpegli.ps1 — never vendored in-repo
+/build/vendor/
+/tools/jpegli/
