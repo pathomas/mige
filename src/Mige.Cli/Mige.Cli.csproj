@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
     <ProjectReference Include="..\Mige.Codecs.Dng\Mige.Codecs.Dng.csproj" />
     <ProjectReference Include="..\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.Jpegli\Mige.Codecs.Jpegli.csproj" />
   </ItemGroup>
 
 </Project>

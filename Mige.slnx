@@ -3,6 +3,7 @@
     <Project Path="src/Mige.Cli/Mige.Cli.csproj" />
     <Project Path="src/Mige.Codecs.Common/Mige.Codecs.Common.csproj" />
     <Project Path="src/Mige.Codecs.Dng/Mige.Codecs.Dng.csproj" />
+    <Project Path="src/Mige.Codecs.Jpegli/Mige.Codecs.Jpegli.csproj" />
     <Project Path="src/Mige.Core/Mige.Core.csproj" />
   </Folder>
 </Solution>

@@ -23,6 +23,7 @@ touching the core or the CLI.
 Mige.Core              — format-agnostic abstractions + orchestration
 Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl
 Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp
+Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Cli               — `mige <input> <output> [--format <fmt>]`
 ```
 
@@ -75,14 +76,33 @@ solutions can be loaded/built side by side without version conflicts — but
 this project does **not** depend on `Dng.Sdk.Preview` itself, keeping output
 encoding fully decoupled from any one decoder library.
 
+### `Mige.Codecs.Jpegli`
+
+`JpegliImageEncoder` claims the `"jpegli"` output format (opt-in via
+`--format jpegli` — it does **not** claim `jpg`/`jpeg`, which stay mapped to
+`Mige.Codecs.Common`'s SkiaSharp encoder) and produces JPEG bytes using
+Google's [jpegli](https://github.com/google/jpegli) encoder, which is
+libjpeg62 ABI-compatible but generally yields smaller files at equal
+perceptual quality than a standard libjpeg encode.
+
+mige doesn't build or bundle jpegli — this project shells out to a
+`cjpegli` binary that must already be built/installed (see jpegli's
+`doc/building_and_testing.md`) and either on `PATH` or pointed at via the
+`MIGE_CJPEGLI_PATH` environment variable (`CjpegliLocator.Resolve()`).
+`DecodedImage`'s RGB24 buffer is written to a temporary PPM (P6) file — one
+of `cjpegli`'s supported inputs — `cjpegli --quality=<N>` is run on it, and
+the resulting JPEG bytes are read back and the temp files cleaned up.
+Encoding fails with a clear `JpegliNotAvailableException` if `cjpegli` can't
+be found or exits non-zero.
+
 ### `Mige.Cli`
 
 ```
 mige <input> <output> [--format <fmt>]
 ```
 
-Registers the built-in DNG decoder and JPEG/PNG/WebP encoders into the
-default (process-wide) registries at startup, then calls `ImageConverter`.
+Registers the built-in DNG decoder and JPEG/PNG/WebP/jpegli encoders into
+the default (process-wide) registries at startup, then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension. Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.

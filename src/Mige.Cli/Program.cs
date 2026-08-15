@@ -1,5 +1,6 @@
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Jpegli;
 using Mige.Core;
 
 namespace Mige.Cli;
@@ -52,6 +53,7 @@ internal static class Program
         EncoderRegistry.Default.Register(new JpegImageEncoder());
         EncoderRegistry.Default.Register(new PngImageEncoder());
         EncoderRegistry.Default.Register(new WebPImageEncoder());
+        EncoderRegistry.Default.Register(new JpegliImageEncoder());
     }
 
     private static bool TryParseArgs(
@@ -101,6 +103,6 @@ internal static class Program
         Console.Error.WriteLine("                   it from <output>'s extension (e.g. --format webp)");
         Console.Error.WriteLine();
         Console.Error.WriteLine("built-in decoders: dng, tif/tiff (DNG-flavored)");
-        Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp");
+        Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, jpegli (needs cjpegli on PATH)");
     }
 }
