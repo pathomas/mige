@@ -1,5 +1,6 @@
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Heif;
 using Mige.Codecs.Jpegli;
 using Mige.Codecs.LibRaw;
 using Mige.Core;
@@ -51,6 +52,7 @@ internal static class Program
     {
         DecoderRegistry.Default.Register(new DngImageDecoder());
         DecoderRegistry.Default.Register(new LibRawImageDecoder());
+        DecoderRegistry.Default.Register(new HeifImageDecoder());
 
         EncoderRegistry.Default.Register(new JpegImageEncoder());
         EncoderRegistry.Default.Register(new PngImageEncoder());
@@ -105,7 +107,8 @@ internal static class Program
         Console.Error.WriteLine("                   it from <output>'s extension (e.g. --format webp)");
         Console.Error.WriteLine();
         Console.Error.WriteLine("built-in decoders: dng, tif/tiff (DNG-flavored), " +
-            "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu on PATH)");
+            "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu on PATH), " +
+            "heic/heif/hif (needs heif-dec on PATH)");
         Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, jpegli (needs cjpegli on PATH)");
     }
 }

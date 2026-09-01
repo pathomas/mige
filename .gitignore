@@ -17,3 +17,6 @@ Thumbs.db
 
 # LibRaw fetched/built by build\Get-LibRaw.ps1 — never vendored in-repo
 /tools/libraw/
+
+# libheif fetched/built by build\Get-Heif.ps1 — never vendored in-repo
+/tools/heif/
