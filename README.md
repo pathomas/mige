@@ -16,10 +16,10 @@ read-only from `D:\git\dng`) and other camera **RAW formats** (CR2, CR3, NEF,
 ARW, RAF, RW2, ORF, PEF, SRW, ... via [LibRaw](https://www.libraw.org/)'s
 `dcraw_emu`), **HEIC/HEIF** (decode-only, via
 [libheif](https://github.com/strukturag/libheif)'s `heif-dec`), and encode
-**JPEG / PNG / WebP / AVIF** (via
+**JPEG / PNG / WebP / TIFF / AVIF** (via
 [libavif](https://github.com/AOMediaCodec/libavif)'s `avifenc`). The whole
 point of the architecture below is that more decoders and encoders can be
-added later — other RAW formats, JPEG XL, more PNG/TIFF codecs, etc. —
+added later — other RAW formats, JPEG XL, more PNG codecs, etc. —
 without touching the core or the CLI.
 
 ## Architecture
@@ -29,7 +29,7 @@ Mige.Core              — format-agnostic abstractions + orchestration
 Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl
 Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw_emu
 Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif-dec
-Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp
+Mige.Codecs.Common     — IImageEncoder for jpg/png/webp/tiff via SkiaSharp (+ a hand-written TIFF writer)
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Cli               — `mige <input> <output> [--format <fmt>]`
@@ -218,6 +218,17 @@ solutions can be loaded/built side by side without version conflicts — but
 this project does **not** depend on `Dng.Sdk.Preview` itself, keeping output
 encoding fully decoupled from any one decoder library.
 
+Also includes `TiffImageEncoder`, a hand-written baseline/uncompressed TIFF
+6.0 writer for the `"tif"`/`"tiff"` output formats — **not** SkiaSharp-based,
+since SkiaSharp has no TIFF encoder (`SKEncodedImageFormat` has no `Tiff`
+member). No native dependency was needed either: `DecodedImage`'s RGB24
+interleaved buffer already matches TIFF's baseline chunky-RGB layout
+byte-for-byte (`PhotometricInterpretation=RGB`, `SamplesPerPixel=3`,
+`BitsPerSample=8/8/8`, `PlanarConfiguration=1`), so encoding is just a TIFF
+header + single strip + IFD wrapped around the existing pixel buffer, with
+zero pixel conversion. Always lossless — `EncodeOptions.Quality` is ignored,
+same as PNG.
+
 ### `Mige.Codecs.Jpegli`
 
 `JpegliImageEncoder` claims the `"jpegli"` output format (opt-in via
@@ -349,9 +360,9 @@ Linux/macOS, `cmake` is required on PATH.
 mige <input> <output> [--format <fmt>]
 ```
 
-Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/jpegli/AVIF
-encoders into the default (process-wide) registries at startup, then calls
-`ImageConverter`.
+Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
+jpegli/AVIF encoders into the default (process-wide) registries at startup,
+then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension. Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.

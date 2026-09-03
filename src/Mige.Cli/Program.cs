@@ -58,6 +58,7 @@ internal static class Program
         EncoderRegistry.Default.Register(new JpegImageEncoder());
         EncoderRegistry.Default.Register(new PngImageEncoder());
         EncoderRegistry.Default.Register(new WebPImageEncoder());
+        EncoderRegistry.Default.Register(new TiffImageEncoder());
         EncoderRegistry.Default.Register(new JpegliImageEncoder());
         EncoderRegistry.Default.Register(new AvifImageEncoder());
     }
@@ -111,7 +112,7 @@ internal static class Program
         Console.Error.WriteLine("built-in decoders: dng, tif/tiff (DNG-flavored), " +
             "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu on PATH), " +
             "heic/heif/hif (needs heif-dec on PATH)");
-        Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, jpegli (needs cjpegli on PATH), " +
-            "avif (needs avifenc on PATH)");
+        Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, tif/tiff (uncompressed), " +
+            "jpegli (needs cjpegli on PATH), avif (needs avifenc on PATH)");
     }
 }
