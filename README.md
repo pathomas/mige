@@ -16,9 +16,10 @@ read-only from `D:\git\dng`) and other camera **RAW formats** (CR2, CR3, NEF,
 ARW, RAF, RW2, ORF, PEF, SRW, ... via [LibRaw](https://www.libraw.org/)'s
 `dcraw_emu`), **HEIC/HEIF** (decode-only, via
 [libheif](https://github.com/strukturag/libheif)'s `heif-dec`), and encode
-**JPEG / PNG / WebP**. The whole
+**JPEG / PNG / WebP / AVIF** (via
+[libavif](https://github.com/AOMediaCodec/libavif)'s `avifenc`). The whole
 point of the architecture below is that more decoders and encoders can be
-added later — other RAW formats, JPEG XL, AVIF, more PNG/TIFF codecs, etc. —
+added later — other RAW formats, JPEG XL, more PNG/TIFF codecs, etc. —
 without touching the core or the CLI.
 
 ## Architecture
@@ -30,6 +31,7 @@ Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw
 Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif-dec
 Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
+Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Cli               — `mige <input> <output> [--format <fmt>]`
 ```
 
@@ -270,13 +272,84 @@ dotnet build src\Mige.Codecs.Jpegli -p:FetchJpegli=true
 Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
 "Desktop development with C++" workload.
 
+### `Mige.Codecs.Avif`
+
+`AvifImageEncoder` claims the `"avif"` output format (opt-in via
+`--format avif`) and produces AVIF (AV1 Image File Format) bytes using
+[libavif](https://github.com/AOMediaCodec/libavif)'s `avifenc` encoder,
+backed by `aom` as the AV1 codec. `avifenc` doesn't accept raw PPM input, so
+`DecodedImage` is first written to a temporary PNG via
+`Mige.Codecs.Common.PngImageEncoder` (one of avifenc's supported input
+formats), then `avifenc --qcolor <N> --qalpha <N> <in>.png <out>.avif` is
+run on it (`EncodeOptions.Quality`, 0–100, maps directly onto avifenc's own
+0–100 quality scale, where 100 is lossless), and the resulting AVIF bytes are
+read back and the temp files cleaned up.
+
+mige doesn't build or bundle libavif in-repo — see **"Getting AVIF
+support"** below for how an `avifenc` binary is fetched/built, and where
+`AvifEncLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_AVIFENC_PATH` environment variable, `PATH`, then `tools\avif\<rid>\`
+at the repo root). Encoding fails with a clear
+`AvifNotAvailableException`/`MigeConversionException` if `avifenc` can't be
+found or exits non-zero.
+
+Unlike HEIC, every native dependency this codec pulls in (aom, libyuv,
+libjpeg-turbo, libpng, zlib) is permissively licensed (BSD/MIT/ISC/IJG/
+zlib-style) — there's no copyleft codec to avoid, so this is a normal
+encode-capable codec, not decode-only.
+
+#### Getting AVIF support
+
+`build\Get-Avif.ps1` is the one supported way to obtain `avifenc`:
+
+```powershell
+build\Get-Avif.ps1            # first run: fetch + build (several minutes)
+build\Get-Avif.ps1            # later runs: no-op, avifenc already present
+build\Get-Avif.ps1 -Force     # re-fetch + rebuild from scratch
+```
+
+Like HEIC, libavif's own AV1 codec backend doesn't have a trivial
+single-repo build, so this script uses [vcpkg](https://github.com/microsoft/vcpkg)
+to build it: it vendors + bootstraps vcpkg into `build\vendor\vcpkg`
+(git-ignored, unless a system `vcpkg` is already on `PATH`), then
+`vcpkg install`s `aom` (the AV1 encoder/decoder), `libyuv` (RGB↔YUV
+conversion; pulls in `libjpeg-turbo` transitively), and `libpng` (so
+`avifenc` can read the PNG mige hands it) into a repo-local install root
+(`build\vendor\vcpkg-installed\`, git-ignored) — deliberately **not**
+vcpkg's own `libavif` port, since that port never passes
+`-DAVIF_BUILD_APPS=ON` (so it never builds `avifenc`/`avifdec`). It then
+shallow-clones `AOMediaCodec/libavif` into `build\vendor\libavif`
+(git-ignored) and configures/builds it directly with CMake against that
+vcpkg install tree, with `-DAVIF_BUILD_APPS=ON` and `-DAVIF_CODEC_AOM=SYSTEM`
+(all other AV1 codec backends left off). Both `avifenc` and `avifdec` end up
+built (mige only wires up `avifenc`/encoding today), and — plus the
+dependent `libavif`/`aom`/`libyuv`/`libjpeg-turbo`/`libpng`/`zlib` shared
+libraries — are copied to `tools\avif\<rid>\` (also git-ignored), one of the
+locations `AvifEncLocator` searches automatically, so no PATH/env var setup
+is required afterwards.
+
+This is opt-in, not part of a normal `dotnet build`, since it needs git and
+a C++ toolchain, and a from-source native build is too slow to put in every
+dev/CI inner loop. To fetch it as part of a build instead of running the
+script directly:
+
+```powershell
+dotnet build src\Mige.Codecs.Avif -p:FetchAvif=true
+```
+
+Requires `git`, and — on Windows — Visual Studio with the "Desktop
+development with C++" workload (its C++ toolset is used to build vcpkg's
+ports and libavif itself; CMake/Ninja are resolved automatically via `vcpkg
+fetch`, so no separate CMake install is required on Windows). On
+Linux/macOS, `cmake` is required on PATH.
+
 ### `Mige.Cli`
 
 ```
 mige <input> <output> [--format <fmt>]
 ```
 
-Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/jpegli
+Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/jpegli/AVIF
 encoders into the default (process-wide) registries at startup, then calls
 `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension. Clear,

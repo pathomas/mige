@@ -14,6 +14,7 @@
     <ProjectReference Include="..\Mige.Codecs.Jpegli\Mige.Codecs.Jpegli.csproj" />
     <ProjectReference Include="..\Mige.Codecs.LibRaw\Mige.Codecs.LibRaw.csproj" />
     <ProjectReference Include="..\Mige.Codecs.Heif\Mige.Codecs.Heif.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.Avif\Mige.Codecs.Avif.csproj" />
   </ItemGroup>
 
 </Project>

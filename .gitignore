@@ -20,3 +20,6 @@ Thumbs.db
 
 # libheif fetched/built by build\Get-Heif.ps1 — never vendored in-repo
 /tools/heif/
+
+# libavif fetched/built by build\Get-Avif.ps1 — never vendored in-repo
+/tools/avif/

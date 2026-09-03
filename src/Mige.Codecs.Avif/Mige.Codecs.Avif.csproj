@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Shells out to an external avifenc process — no native interop here. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))</RepoRoot>
+    <!-- Opt-in: `dotnet build -p:FetchAvif=true` clones+builds libavif via
+         build\Get-Avif.ps1 before compiling. Off by default so a normal
+         `dotnet build`/CI run never needs git/cmake/a C++ toolchain or pays
+         for a from-source native build it may not need. -->
+    <FetchAvif Condition="'$(FetchAvif)' == ''">false</FetchAvif>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
+  </ItemGroup>
+
+  <Target Name="GetAvif" BeforeTargets="Build" Condition="'$(FetchAvif)' == 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)build\Get-Avif.ps1&quot;" />
+  </Target>
+
+</Project>

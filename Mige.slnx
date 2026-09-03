@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Mige.Cli/Mige.Cli.csproj" />
+    <Project Path="src/Mige.Codecs.Avif/Mige.Codecs.Avif.csproj" />
     <Project Path="src/Mige.Codecs.Common/Mige.Codecs.Common.csproj" />
     <Project Path="src/Mige.Codecs.Dng/Mige.Codecs.Dng.csproj" />
     <Project Path="src/Mige.Codecs.Heif/Mige.Codecs.Heif.csproj" />
