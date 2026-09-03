@@ -43,6 +43,7 @@ Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif
 Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
+Mige.Codecs.JpegXl     — IImageEncoder for "jxl" via libjxl's cjxl
 Mige.Cli               — `mige <input> <output> [--format <fmt>]`
 ```
 
@@ -121,6 +122,7 @@ build\Get-Jpegli.ps1     # cjpegli  (google/jpegli, JPEG encoder)
 build\Get-LibRaw.ps1     # dcraw_emu (LibRaw, RAW decoder)
 build\Get-Heif.ps1       # heif-dec  (libheif, HEIC/HEIF decoder; decode-only, see below)
 build\Get-Avif.ps1       # avifenc   (AOMediaCodec/libavif, AVIF encoder)
+build\Get-JpegXl.ps1     # cjxl      (libjxl, JPEG XL encoder)
 ```
 
 Each takes several minutes on first run (native build from source) and is a
@@ -161,4 +163,4 @@ copyleft dependency.
   doesn't reliably accept raw PPM.
 - Format tokens passed to `--format`/`CanEncode` are matched
   case-insensitively and are plain lowercase strings (`"jpg"`, `"png"`,
-  `"webp"`, `"jpegli"`, `"avif"`) — not file extensions with dots.
+  `"webp"`, `"jpegli"`, `"avif"`, `"jxl"`) — not file extensions with dots.

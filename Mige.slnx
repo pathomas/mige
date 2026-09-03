@@ -6,6 +6,7 @@
     <Project Path="src/Mige.Codecs.Dng/Mige.Codecs.Dng.csproj" />
     <Project Path="src/Mige.Codecs.Heif/Mige.Codecs.Heif.csproj" />
     <Project Path="src/Mige.Codecs.Jpegli/Mige.Codecs.Jpegli.csproj" />
+    <Project Path="src/Mige.Codecs.JpegXl/Mige.Codecs.JpegXl.csproj" />
     <Project Path="src/Mige.Codecs.LibRaw/Mige.Codecs.LibRaw.csproj" />
     <Project Path="src/Mige.Core/Mige.Core.csproj" />
   </Folder>

@@ -2,6 +2,7 @@ using Mige.Codecs.Avif;
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Heif;
+using Mige.Codecs.JpegXl;
 using Mige.Codecs.Jpegli;
 using Mige.Codecs.LibRaw;
 using Mige.Core;
@@ -61,6 +62,7 @@ internal static class Program
         EncoderRegistry.Default.Register(new TiffImageEncoder());
         EncoderRegistry.Default.Register(new JpegliImageEncoder());
         EncoderRegistry.Default.Register(new AvifImageEncoder());
+        EncoderRegistry.Default.Register(new JpegXlImageEncoder());
     }
 
     private static bool TryParseArgs(
@@ -113,6 +115,7 @@ internal static class Program
             "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu on PATH), " +
             "heic/heif/hif (needs heif-dec on PATH)");
         Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, tif/tiff (uncompressed), " +
-            "jpegli (needs cjpegli on PATH), avif (needs avifenc on PATH)");
+            "jpegli (needs cjpegli on PATH), avif (needs avifenc on PATH), " +
+            "jxl (needs cjxl on PATH)");
     }
 }

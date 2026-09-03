@@ -16,8 +16,8 @@ read-only from `D:\git\dng`) and other camera **RAW formats** (CR2, CR3, NEF,
 ARW, RAF, RW2, ORF, PEF, SRW, ... via [LibRaw](https://www.libraw.org/)'s
 `dcraw_emu`), **HEIC/HEIF** (decode-only, via
 [libheif](https://github.com/strukturag/libheif)'s `heif-dec`), and encode
-**JPEG / PNG / WebP / TIFF / AVIF** (via
-[libavif](https://github.com/AOMediaCodec/libavif)'s `avifenc`). The whole
+**JPEG / PNG / WebP / TIFF / AVIF / JPEG XL** (using SkiaSharp, native
+command-line codecs, or the built-in TIFF writer as appropriate). The whole
 point of the architecture below is that more decoders and encoders can be
 added later — other RAW formats, JPEG XL, more PNG codecs, etc. —
 without touching the core or the CLI.
@@ -32,6 +32,7 @@ Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif
 Mige.Codecs.Common     — IImageEncoder for jpg/png/webp/tiff via SkiaSharp (+ a hand-written TIFF writer)
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
+Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
 Mige.Cli               — `mige <input> <output> [--format <fmt>]`
 ```
 
@@ -283,6 +284,30 @@ dotnet build src\Mige.Codecs.Jpegli -p:FetchJpegli=true
 Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
 "Desktop development with C++" workload.
 
+### `Mige.Codecs.JpegXl`
+
+`JpegXlImageEncoder` claims the `"jxl"` output format (opt-in via
+`--format jxl`) and produces JPEG XL bytes using
+[libjxl](https://github.com/libjxl/libjxl)'s `cjxl` command-line encoder.
+`DecodedImage`'s RGB24 buffer is written to a temporary binary PPM (P6),
+which `cjxl` accepts, then `cjxl -q <N> <in>.ppm <out>.jxl` is run. The
+resulting JXL bytes are read back and the temp files cleaned up;
+`EncodeOptions.Quality` maps to cjxl's 1–100 quality scale, where 100 is
+lossless.
+
+mige doesn't build or bundle libjxl in-repo — `CjxlLocator.Resolve()` checks
+an explicit override, `MIGE_CJXL_PATH`, `PATH`, then
+`tools\jpegxl\<rid>\`. Run `build\Get-JpegXl.ps1` to shallow-clone libjxl,
+fetch its required submodules, build `cjxl`, and copy the executable plus
+runtime libraries to that directory. This is opt-in because it requires a
+C++ toolchain and takes several minutes:
+
+```powershell
+build\Get-JpegXl.ps1
+build\Get-JpegXl.ps1 -Force
+dotnet build src\Mige.Codecs.JpegXl -p:FetchJpegXl=true
+```
+
 ### `Mige.Codecs.Avif`
 
 `AvifImageEncoder` claims the `"avif"` output format (opt-in via
@@ -361,7 +386,7 @@ mige <input> <output> [--format <fmt>]
 ```
 
 Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
-jpegli/AVIF encoders into the default (process-wide) registries at startup,
+jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,
 then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension. Clear,
 non-crashing error messages for missing files, unsupported input formats,
@@ -383,7 +408,8 @@ needed to add a new format.
 ## Status
 
 - ✅ DNG decode (LinearRaw / RGB / Bayer CFA via bilinear demosaic — whatever
-  `Dng.Sdk`'s `Stage3Builder.CanBuild` currently supports) → JPEG, PNG, WebP.
+  `Dng.Sdk`'s `Stage3Builder.CanBuild` currently supports) → JPEG, PNG, WebP,
+  TIFF, AVIF, JPEG XL.
 - Validated end-to-end against real sample DNGs (iPhone HDR ProRAW, 6000×4000)
   from `D:\git\dng\images\` and `D:\git\dng\dng_sdk_1_7_1\sample_files\`.
 - No test project yet — can be added following `Dng.Sdk.Tests`'s xUnit setup

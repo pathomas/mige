@@ -23,3 +23,6 @@ Thumbs.db
 
 # libavif fetched/built by build\Get-Avif.ps1 — never vendored in-repo
 /tools/avif/
+
+# libjxl fetched/built by build\Get-JpegXl.ps1 — never vendored in-repo
+/tools/jpegxl/
