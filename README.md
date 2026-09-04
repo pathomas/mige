@@ -12,17 +12,27 @@ mige photo.dng out.webp --format webp
 
 Today it can decode **DNG** (via the sibling
 [`Dng.Sdk`](https://github.com/) .NET port of Adobe's DNG SDK, referenced
-read-only from `D:\git\dng`) and encode **JPEG / PNG / WebP**. The whole
+read-only from `D:\git\dng`) and other camera **RAW formats** (CR2, CR3, NEF,
+ARW, RAF, RW2, ORF, PEF, SRW, ... via [LibRaw](https://www.libraw.org/)'s
+`dcraw_emu`), **HEIC/HEIF** (decode-only, via
+[libheif](https://github.com/strukturag/libheif)'s `heif-dec`), and encode
+**JPEG / PNG / WebP / TIFF / AVIF / JPEG XL** (using SkiaSharp, native
+command-line codecs, or the built-in TIFF writer as appropriate). The whole
 point of the architecture below is that more decoders and encoders can be
-added later — other RAW formats, HEIC, more PNG/TIFF codecs, etc. — without
-touching the core or the CLI.
+added later — other RAW formats, JPEG XL, more PNG codecs, etc. —
+without touching the core or the CLI.
 
 ## Architecture
 
 ```
 Mige.Core              — format-agnostic abstractions + orchestration
 Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl
-Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp
+Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw_emu
+Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif-dec
+Mige.Codecs.Common     — IImageEncoder for jpg/png/webp/tiff via SkiaSharp (+ a hand-written TIFF writer)
+Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
+Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
+Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
 Mige.Cli               — `mige <input> <output> [--format <fmt>]`
 ```
 
@@ -67,6 +77,140 @@ This project references `Dng.Sdk` and `Dng.Sdk.Jxl` by `ProjectReference` to
 their `.csproj` files under `D:\git\dng\src\`. That checkout is treated as
 read-only reference material — mige never modifies it.
 
+### `Mige.Codecs.LibRaw`
+
+`LibRawImageDecoder` claims common camera RAW extensions — `.cr2`/`.cr3`/
+`.crw`, `.nef`/`.nrw`, `.arw`/`.srf`/`.sr2`, `.raf`, `.rw2`, `.orf`, `.pef`/
+`.ptx`, `.dcr`/`.kdc`/`.k25`, `.mrw`, `.mos`, `.3fr`/`.fff`, `.iiq`, `.x3f`,
+`.erf`, `.mef`, `.rwl`, `.srw`, `.raw` — deliberately **not** `.dng`/`.tif`/
+`.tiff`, which stay with `Mige.Codecs.Dng`'s `DngImageDecoder` so the two
+decoders never compete for the same file. It decodes via
+[LibRaw](https://www.libraw.org/)'s `dcraw_emu` sample tool, a near-complete
+`dcraw` emulator that reads hundreds of RAW formats and demosaics/renders them
+to sRGB.
+
+mige doesn't build or bundle LibRaw in-repo — see **"Getting LibRaw"** below
+for how a `dcraw_emu` binary is fetched/built, and where
+`DcrawEmuLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_DCRAW_EMU_PATH` environment variable, `PATH`, then
+`tools\libraw\<rid>\` at the repo root). The input RAW file is copied to a
+temp file, decoded via `dcraw_emu -w -Z <out.ppm>` (camera white balance,
+default sRGB rendering, 8-bit output), and the resulting binary PPM (P6) is
+parsed directly into an RGB24 `DecodedImage`. Decoding fails with a clear
+`LibRawNotAvailableException`/`MigeConversionException` if `dcraw_emu` can't
+be found or exits non-zero.
+
+LibRaw is dual-licensed under LGPL 2.1 / CDDL 1.0 — see its repo for details
+if you redistribute a built `dcraw_emu`/`libraw` binary.
+
+#### Getting LibRaw
+
+`build\Get-LibRaw.ps1` is the one supported way to obtain `dcraw_emu`:
+
+```powershell
+build\Get-LibRaw.ps1            # first run: fetch + build (a couple minutes)
+build\Get-LibRaw.ps1            # later runs: no-op, dcraw_emu already present
+build\Get-LibRaw.ps1 -Force     # re-fetch + rebuild from scratch
+```
+
+It shallow-clones `LibRaw/LibRaw` (a single self-contained repo — no git
+submodules needed) into `build\vendor\libraw` (git-ignored). LibRaw ships no
+CMake build upstream (support for it was dropped in 2014), so on Windows this
+builds the official `LibRaw.sln`/`buildfiles\dcraw_emu.vcxproj` directly with
+MSBuild from the newest installed Visual Studio (auto-discovered with
+`vswhere`), overriding the solution's pinned `PlatformToolset`/Windows SDK
+version to whatever's actually installed; on Linux/macOS it uses LibRaw's
+official autotools build (`autoreconf && ./configure --enable-examples &&
+make`). Either way, only the `dcraw_emu` sample tool (and the `libraw` shared
+library it links against) is built — not the dozen other samples in the repo
+— and both are copied to `tools\libraw\<rid>\` (also git-ignored), one of the
+locations `DcrawEmuLocator` searches automatically, so no PATH/env var setup
+is required afterwards.
+
+This is opt-in, not part of a normal `dotnet build`, since it needs git and a
+C++ toolchain, and a from-source native build is too slow to put in every
+dev/CI inner loop. To fetch it as part of a build instead of running the
+script directly:
+
+```powershell
+dotnet build src\Mige.Codecs.LibRaw -p:FetchLibRaw=true
+```
+
+Requires `git`, and — on Windows — Visual Studio with the "Desktop
+development with C++" workload; on Linux/macOS, `autoconf`/`automake`/
+`libtool` and a C++ compiler.
+
+### `Mige.Codecs.Heif`
+
+`HeifImageDecoder` claims `.heic`/`.heif`/`.hif` (and sniffs the ISOBMFF
+`ftyp` box for `heic`/`heix`/`hevc`/`hevx`/`heim`/`heis`/`mif1`/`msf1` brands)
+and decodes via [libheif](https://github.com/strukturag/libheif)'s `heif-dec`
+sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
+→ temp file → `heif-dec <in> <out.png>` → PNG bytes →
+`Mige.Codecs.Common.SkiaImageReader.DecodeToRgb24` (a small shared SkiaSharp
+helper) → RGB24 `DecodedImage`.
+
+**This codec is decode-only, on purpose.** HEIC *encoding* needs the x265
+HEVC encoder (GPL-2.0-or-later); to keep mige's dependency licensing
+consistent with the rest of its (permissive-ish) codecs, `build\Get-Heif.ps1`
+never builds or links x265, so there is no `HeifImageEncoder` and none is
+planned unless that licensing calculus changes. HEIC *decoding* only needs
+libde265 (dual-licensed LGPL-3.0-or-commercial), which is what this codec
+actually builds and links.
+
+mige doesn't build or bundle libheif in-repo — see **"Getting HEIC/HEIF
+support"** below for how a `heif-dec` binary is fetched/built, and where
+`HeifDecLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_HEIF_DEC_PATH` environment variable, `PATH`, then `tools\heif\<rid>\`
+at the repo root). Decoding fails with a clear
+`HeifNotAvailableException`/`MigeConversionException` if `heif-dec` can't be
+found or exits non-zero.
+
+#### Getting HEIC/HEIF support
+
+`build\Get-Heif.ps1` is the one supported way to obtain `heif-dec`:
+
+```powershell
+build\Get-Heif.ps1            # first run: fetch + build (several minutes)
+build\Get-Heif.ps1            # later runs: no-op, heif-dec already present
+build\Get-Heif.ps1 -Force     # re-fetch + rebuild from scratch
+```
+
+Unlike jpegli/LibRaw, libheif's own dependency (the HEVC decoder) doesn't
+have a trivial single-repo build, so this script uses
+[vcpkg](https://github.com/microsoft/vcpkg) to build just that piece: it
+vendors + bootstraps vcpkg into `build\vendor\vcpkg` (git-ignored, unless a
+system `vcpkg` is already on `PATH`), then `vcpkg install`s only `libde265`
+(the HEVC decoder) and `libpng` (so `heif-dec` can write PNG) into a
+repo-local install root (`build\vendor\vcpkg-installed\`, git-ignored) —
+deliberately **not** vcpkg's own `libheif` port, since that port is built
+with `WITH_EXAMPLES=OFF` (no `heif-dec`) and defaults to pulling in x265. It
+then shallow-clones `strukturag/libheif` into `build\vendor\libheif`
+(git-ignored) and configures/builds it directly with CMake against that
+vcpkg install tree, with `WITH_LIBDE265=ON` / `WITH_X265=OFF` and every other
+optional codec plugin (AV1, AVC, JPEG 2000, VVC, ...) explicitly off — mige
+only needs HEIC decoding, and turning the rest off keeps the build fast and
+deterministic. Only the `heif-dec` target is built (not `heif-enc`/
+`heif-info`/the GUI tools), and it — plus its dependent
+`libheif`/`libde265`/`libpng`/`zlib` shared libraries — is copied to
+`tools\heif\<rid>\` (also git-ignored), one of the locations `HeifDecLocator`
+searches automatically, so no PATH/env var setup is required afterwards.
+
+This is opt-in, not part of a normal `dotnet build`, since it needs git and
+a C++ toolchain, and a from-source native build is too slow to put in every
+dev/CI inner loop. To fetch it as part of a build instead of running the
+script directly:
+
+```powershell
+dotnet build src\Mige.Codecs.Heif -p:FetchHeif=true
+```
+
+Requires `git`, and — on Windows — Visual Studio with the "Desktop
+development with C++" workload (its C++ toolset is used to build vcpkg's
+ports and libheif itself; CMake/Ninja are resolved automatically via `vcpkg
+fetch`, so no separate CMake install is required on Windows). On
+Linux/macOS, `cmake` is required on PATH.
+
 ### `Mige.Codecs.Common`
 
 SkiaSharp-based `IImageEncoder`s for JPEG, PNG, and WebP (SDR, 8-bit). Pinned
@@ -75,14 +219,175 @@ solutions can be loaded/built side by side without version conflicts — but
 this project does **not** depend on `Dng.Sdk.Preview` itself, keeping output
 encoding fully decoupled from any one decoder library.
 
+Also includes `TiffImageEncoder`, a hand-written baseline/uncompressed TIFF
+6.0 writer for the `"tif"`/`"tiff"` output formats — **not** SkiaSharp-based,
+since SkiaSharp has no TIFF encoder (`SKEncodedImageFormat` has no `Tiff`
+member). No native dependency was needed either: `DecodedImage`'s RGB24
+interleaved buffer already matches TIFF's baseline chunky-RGB layout
+byte-for-byte (`PhotometricInterpretation=RGB`, `SamplesPerPixel=3`,
+`BitsPerSample=8/8/8`, `PlanarConfiguration=1`), so encoding is just a TIFF
+header + single strip + IFD wrapped around the existing pixel buffer, with
+zero pixel conversion. Always lossless — `EncodeOptions.Quality` is ignored,
+same as PNG.
+
+### `Mige.Codecs.Jpegli`
+
+`JpegliImageEncoder` claims the `"jpegli"` output format (opt-in via
+`--format jpegli` — it does **not** claim `jpg`/`jpeg`, which stay mapped to
+`Mige.Codecs.Common`'s SkiaSharp encoder) and produces JPEG bytes using
+Google's [jpegli](https://github.com/google/jpegli) encoder, which is
+libjpeg62 ABI-compatible but generally yields smaller files at equal
+perceptual quality than a standard libjpeg encode.
+
+mige doesn't build or bundle jpegli in-repo — see **"Getting jpegli"** below
+for how a `cjpegli` binary is fetched/built, and where
+`CjpegliLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_CJPEGLI_PATH` environment variable, `PATH`, then
+`tools\jpegli\<rid>\` at the repo root).
+`DecodedImage`'s RGB24 buffer is written to a temporary PPM (P6) file — one
+of `cjpegli`'s supported inputs — `cjpegli --quality=<N>` is run on it, and
+the resulting JPEG bytes are read back and the temp files cleaned up.
+Encoding fails with a clear `JpegliNotAvailableException` if `cjpegli` can't
+be found or exits non-zero.
+
+#### Getting jpegli
+
+`build\Get-Jpegli.ps1` is the one supported way to obtain `cjpegli`:
+
+```powershell
+build\Get-Jpegli.ps1            # first run: fetch + build (a few minutes)
+build\Get-Jpegli.ps1            # later runs: no-op, cjpegli already present
+build\Get-Jpegli.ps1 -Force     # re-fetch + rebuild from scratch
+```
+
+It shallow-clones `google/jpegli` (plus just the `highway`, `lcms`, `skcms`
+and `libjpeg-turbo` git submodules its CMake build needs — not the full
+`googletest`/`testdata` submodules, which are test-only) into
+`build\vendor\jpegli` (git-ignored), configures a Release, statically-linked,
+tools-only build (no GIF/PNG/WebP/OpenEXR/tests/benchmarks/devtools — mige
+only needs PPM in, JPEG out), builds just the `cjpegli` target via CMake +
+Ninja using the MSVC toolchain VS2022 already provides (auto-discovered with
+`vswhere`, no separate CMake/Ninja install needed), and copies the resulting
+binary to `tools\jpegli\<rid>\cjpegli.exe` (also git-ignored) — one of the
+locations `CjpegliLocator` searches automatically, so no PATH/env var setup
+is required afterwards.
+
+This is opt-in, not part of a normal `dotnet build`, since it needs git,
+CMake, and a C++ toolchain, and a from-source native build is too slow to
+put in every dev/CI inner loop. To fetch it as part of a build instead of
+running the script directly:
+
+```powershell
+dotnet build src\Mige.Codecs.Jpegli -p:FetchJpegli=true
+```
+
+Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
+"Desktop development with C++" workload.
+
+### `Mige.Codecs.JpegXl`
+
+`JpegXlImageEncoder` claims the `"jxl"` output format (opt-in via
+`--format jxl`) and produces JPEG XL bytes using
+[libjxl](https://github.com/libjxl/libjxl)'s `cjxl` command-line encoder.
+`DecodedImage`'s RGB24 buffer is written to a temporary binary PPM (P6),
+which `cjxl` accepts, then `cjxl -q <N> <in>.ppm <out>.jxl` is run. The
+resulting JXL bytes are read back and the temp files cleaned up;
+`EncodeOptions.Quality` maps to cjxl's 1–100 quality scale, where 100 is
+lossless.
+
+mige doesn't build or bundle libjxl in-repo — `CjxlLocator.Resolve()` checks
+an explicit override, `MIGE_CJXL_PATH`, `PATH`, then
+`tools\jpegxl\<rid>\`. Run `build\Get-JpegXl.ps1` to shallow-clone libjxl,
+fetch its required submodules, build `cjxl`, and copy the executable plus
+runtime libraries to that directory. This is opt-in because it requires a
+C++ toolchain and takes several minutes:
+
+```powershell
+build\Get-JpegXl.ps1
+build\Get-JpegXl.ps1 -Force
+dotnet build src\Mige.Codecs.JpegXl -p:FetchJpegXl=true
+```
+
+### `Mige.Codecs.Avif`
+
+`AvifImageEncoder` claims the `"avif"` output format (opt-in via
+`--format avif`) and produces AVIF (AV1 Image File Format) bytes using
+[libavif](https://github.com/AOMediaCodec/libavif)'s `avifenc` encoder,
+backed by `aom` as the AV1 codec. `avifenc` doesn't accept raw PPM input, so
+`DecodedImage` is first written to a temporary PNG via
+`Mige.Codecs.Common.PngImageEncoder` (one of avifenc's supported input
+formats), then `avifenc --qcolor <N> --qalpha <N> <in>.png <out>.avif` is
+run on it (`EncodeOptions.Quality`, 0–100, maps directly onto avifenc's own
+0–100 quality scale, where 100 is lossless), and the resulting AVIF bytes are
+read back and the temp files cleaned up.
+
+mige doesn't build or bundle libavif in-repo — see **"Getting AVIF
+support"** below for how an `avifenc` binary is fetched/built, and where
+`AvifEncLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_AVIFENC_PATH` environment variable, `PATH`, then `tools\avif\<rid>\`
+at the repo root). Encoding fails with a clear
+`AvifNotAvailableException`/`MigeConversionException` if `avifenc` can't be
+found or exits non-zero.
+
+Unlike HEIC, every native dependency this codec pulls in (aom, libyuv,
+libjpeg-turbo, libpng, zlib) is permissively licensed (BSD/MIT/ISC/IJG/
+zlib-style) — there's no copyleft codec to avoid, so this is a normal
+encode-capable codec, not decode-only.
+
+#### Getting AVIF support
+
+`build\Get-Avif.ps1` is the one supported way to obtain `avifenc`:
+
+```powershell
+build\Get-Avif.ps1            # first run: fetch + build (several minutes)
+build\Get-Avif.ps1            # later runs: no-op, avifenc already present
+build\Get-Avif.ps1 -Force     # re-fetch + rebuild from scratch
+```
+
+Like HEIC, libavif's own AV1 codec backend doesn't have a trivial
+single-repo build, so this script uses [vcpkg](https://github.com/microsoft/vcpkg)
+to build it: it vendors + bootstraps vcpkg into `build\vendor\vcpkg`
+(git-ignored, unless a system `vcpkg` is already on `PATH`), then
+`vcpkg install`s `aom` (the AV1 encoder/decoder), `libyuv` (RGB↔YUV
+conversion; pulls in `libjpeg-turbo` transitively), and `libpng` (so
+`avifenc` can read the PNG mige hands it) into a repo-local install root
+(`build\vendor\vcpkg-installed\`, git-ignored) — deliberately **not**
+vcpkg's own `libavif` port, since that port never passes
+`-DAVIF_BUILD_APPS=ON` (so it never builds `avifenc`/`avifdec`). It then
+shallow-clones `AOMediaCodec/libavif` into `build\vendor\libavif`
+(git-ignored) and configures/builds it directly with CMake against that
+vcpkg install tree, with `-DAVIF_BUILD_APPS=ON` and `-DAVIF_CODEC_AOM=SYSTEM`
+(all other AV1 codec backends left off). Both `avifenc` and `avifdec` end up
+built (mige only wires up `avifenc`/encoding today), and — plus the
+dependent `libavif`/`aom`/`libyuv`/`libjpeg-turbo`/`libpng`/`zlib` shared
+libraries — are copied to `tools\avif\<rid>\` (also git-ignored), one of the
+locations `AvifEncLocator` searches automatically, so no PATH/env var setup
+is required afterwards.
+
+This is opt-in, not part of a normal `dotnet build`, since it needs git and
+a C++ toolchain, and a from-source native build is too slow to put in every
+dev/CI inner loop. To fetch it as part of a build instead of running the
+script directly:
+
+```powershell
+dotnet build src\Mige.Codecs.Avif -p:FetchAvif=true
+```
+
+Requires `git`, and — on Windows — Visual Studio with the "Desktop
+development with C++" workload (its C++ toolset is used to build vcpkg's
+ports and libavif itself; CMake/Ninja are resolved automatically via `vcpkg
+fetch`, so no separate CMake install is required on Windows). On
+Linux/macOS, `cmake` is required on PATH.
+
 ### `Mige.Cli`
 
 ```
 mige <input> <output> [--format <fmt>]
 ```
 
-Registers the built-in DNG decoder and JPEG/PNG/WebP encoders into the
-default (process-wide) registries at startup, then calls `ImageConverter`.
+Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
+jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,
+then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension. Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.
@@ -103,7 +408,8 @@ needed to add a new format.
 ## Status
 
 - ✅ DNG decode (LinearRaw / RGB / Bayer CFA via bilinear demosaic — whatever
-  `Dng.Sdk`'s `Stage3Builder.CanBuild` currently supports) → JPEG, PNG, WebP.
+  `Dng.Sdk`'s `Stage3Builder.CanBuild` currently supports) → JPEG, PNG, WebP,
+  TIFF, AVIF, JPEG XL.
 - Validated end-to-end against real sample DNGs (iPhone HDR ProRAW, 6000×4000)
   from `D:\git\dng\images\` and `D:\git\dng\dng_sdk_1_7_1\sample_files\`.
 - No test project yet — can be added following `Dng.Sdk.Tests`'s xUnit setup

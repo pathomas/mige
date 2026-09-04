@@ -11,6 +11,11 @@
     <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
     <ProjectReference Include="..\Mige.Codecs.Dng\Mige.Codecs.Dng.csproj" />
     <ProjectReference Include="..\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.Jpegli\Mige.Codecs.Jpegli.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.LibRaw\Mige.Codecs.LibRaw.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.Heif\Mige.Codecs.Heif.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.Avif\Mige.Codecs.Avif.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.JpegXl\Mige.Codecs.JpegXl.csproj" />
   </ItemGroup>
 
 </Project>

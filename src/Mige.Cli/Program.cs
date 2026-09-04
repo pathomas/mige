@@ -1,5 +1,10 @@
+using Mige.Codecs.Avif;
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Heif;
+using Mige.Codecs.JpegXl;
+using Mige.Codecs.Jpegli;
+using Mige.Codecs.LibRaw;
 using Mige.Core;
 
 namespace Mige.Cli;
@@ -48,10 +53,16 @@ internal static class Program
     private static void RegisterBuiltIns()
     {
         DecoderRegistry.Default.Register(new DngImageDecoder());
+        DecoderRegistry.Default.Register(new LibRawImageDecoder());
+        DecoderRegistry.Default.Register(new HeifImageDecoder());
 
         EncoderRegistry.Default.Register(new JpegImageEncoder());
         EncoderRegistry.Default.Register(new PngImageEncoder());
         EncoderRegistry.Default.Register(new WebPImageEncoder());
+        EncoderRegistry.Default.Register(new TiffImageEncoder());
+        EncoderRegistry.Default.Register(new JpegliImageEncoder());
+        EncoderRegistry.Default.Register(new AvifImageEncoder());
+        EncoderRegistry.Default.Register(new JpegXlImageEncoder());
     }
 
     private static bool TryParseArgs(
@@ -100,7 +111,11 @@ internal static class Program
         Console.Error.WriteLine("  --format <fmt>   override the output format instead of inferring");
         Console.Error.WriteLine("                   it from <output>'s extension (e.g. --format webp)");
         Console.Error.WriteLine();
-        Console.Error.WriteLine("built-in decoders: dng, tif/tiff (DNG-flavored)");
-        Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp");
+        Console.Error.WriteLine("built-in decoders: dng, tif/tiff (DNG-flavored), " +
+            "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu on PATH), " +
+            "heic/heif/hif (needs heif-dec on PATH)");
+        Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, tif/tiff (uncompressed), " +
+            "jpegli (needs cjpegli on PATH), avif (needs avifenc on PATH), " +
+            "jxl (needs cjxl on PATH)");
     }
 }

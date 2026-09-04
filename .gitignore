@@ -10,3 +10,19 @@ obj/
 # OS junk
 Thumbs.db
 .DS_Store
+
+# jpegli fetched/built by build\Get-Jpegli.ps1 — never vendored in-repo
+/build/vendor/
+/tools/jpegli/
+
+# LibRaw fetched/built by build\Get-LibRaw.ps1 — never vendored in-repo
+/tools/libraw/
+
+# libheif fetched/built by build\Get-Heif.ps1 — never vendored in-repo
+/tools/heif/
+
+# libavif fetched/built by build\Get-Avif.ps1 — never vendored in-repo
+/tools/avif/
+
+# libjxl fetched/built by build\Get-JpegXl.ps1 — never vendored in-repo
+/tools/jpegxl/
