@@ -1,12 +1,12 @@
-using Dng.Sdk;
-using Dng.Sdk.Codecs;
-using Dng.Sdk.Codecs.LosslessJpeg;
-using Dng.Sdk.Container;
-using Dng.Sdk.Imaging;
-using Dng.Sdk.IO;
-using Dng.Sdk.Jxl;
-using Dng.Sdk.Pipeline;
-using Dng.Sdk.Render;
+using DngSharp.Dng.Sdk;
+using DngSharp.Dng.Sdk.Codecs;
+using DngSharp.Dng.Sdk.Codecs.LosslessJpeg;
+using DngSharp.Dng.Sdk.Container;
+using DngSharp.Dng.Sdk.Imaging;
+using DngSharp.Dng.Sdk.IO;
+using DngSharp.Dng.Sdk.Jxl;
+using DngSharp.Dng.Sdk.Pipeline;
+using DngSharp.Dng.Sdk.Render;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng;

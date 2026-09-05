@@ -6,11 +6,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
-    <!-- Read-only reference to the sibling DNG SDK checkout — never modified,
-         only referenced. Relative path from src\Mige.Codecs.Dng up to the
-         mige repo root, then across to D:\git\dng. -->
-    <ProjectReference Include="D:\git\dng\src\Dng.Sdk\Dng.Sdk.csproj" />
-    <ProjectReference Include="D:\git\dng\src\Dng.Sdk.Jxl\Dng.Sdk.Jxl.csproj" />
+    <!-- Managed .NET port of the Adobe DNG SDK, published from the sibling
+         D:\git\dng (dngSharp) repo as a NuGet package on GitHub Packages.
+         Bundles Dng.Sdk + Dng.Sdk.Jxl (and other codec adapters) in one
+         package, so a single PackageReference covers both. -->
+    <PackageReference Include="DngSharp.Dng.Sdk" />
   </ItemGroup>
 
 </Project>
