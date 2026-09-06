@@ -107,9 +107,19 @@ if ($rid.StartsWith("win-")) {
     $toolsetDir = Get-ChildItem (Join-Path $vsInstall "VC\Tools\MSVC") -Directory -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First 1
     if (-not $toolsetDir) { throw "No MSVC toolset found under $vsInstall\VC\Tools\MSVC." }
-    # v142 tops out at MSVC 14.29.x; v143 (VS2022) starts at 14.30+.
-    $toolsetParts = $toolsetDir.Name -split '\.'
-    $platformToolset = if ([int]$toolsetParts[0] -ge 14 -and [int]$toolsetParts[1] -ge 30) { "v143" } else { "v142" }
+    # The PlatformToolset moniker (v142/v143/v145/...) isn't derivable from the
+    # MSVC compiler version alone — Microsoft has kept the same moniker across
+    # many compiler minor updates, then introduced new ones for newer VS major
+    # versions. Ask MSBuild itself: each MSBuild\Microsoft\VC\v<ver> directory
+    # ships a Platforms\x64\PlatformToolsets\<moniker> folder naming the
+    # toolset(s) it supports. Use the newest VC directory's moniker.
+    $vcDir = Get-ChildItem (Join-Path $vsInstall "MSBuild\Microsoft\VC") -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $vcDir) { throw "No MSBuild\Microsoft\VC\v<ver> directory found under $vsInstall." }
+    $platformToolsetDir = Get-ChildItem (Join-Path $vcDir.FullName "Platforms\x64\PlatformToolsets") -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $platformToolsetDir) { throw "No PlatformToolsets found under $($vcDir.FullName)\Platforms\x64\PlatformToolsets." }
+    $platformToolset = $platformToolsetDir.Name
 
     $sdkDir = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include" -Directory -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^10\.' } | Sort-Object Name -Descending | Select-Object -First 1

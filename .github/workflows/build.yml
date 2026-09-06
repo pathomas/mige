@@ -1,0 +1,36 @@
+name: Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # DngSharp.Dng.Sdk is published to GitHub Packages, not nuget.org (see
+      # nuget.config). GitHub Packages requires authentication to restore even
+      # public packages, so wire up the "github-dngsharp" source with a PAT
+      # that has read:packages scope, stored as the DNGSHARP_PACKAGES_TOKEN
+      # repository secret.
+      - name: Configure DngSharp package source
+        run: |
+          dotnet nuget update source github-dngsharp \
+            --username ${{ github.repository_owner }} \
+            --password ${{ secrets.DNGSHARP_PACKAGES_TOKEN }} \
+            --store-password-in-clear-text
+
+      - name: Restore
+        run: dotnet restore Mige.slnx
+
+      - name: Build
+        run: dotnet build Mige.slnx --no-restore -c Release

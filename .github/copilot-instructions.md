@@ -28,16 +28,21 @@ external tool isn't found. Building/fetching those tools is opt-in (see
 scripts unless you're actually working on that codec or asked to verify it
 end-to-end.
 
-Requires the sibling `D:\git\dng` checkout to exist locally — `Mige.Codecs.Dng`
-has `ProjectReference`s straight to `Dng.Sdk`/`Dng.Sdk.Jxl`'s `.csproj` files
-there (not a NuGet package). Treat `D:\git\dng` as **read-only reference
-material** — never modify it from this repo's sessions.
+`Mige.Codecs.Dng` consumes `Dng.Sdk`/`Dng.Sdk.Jxl` as the `DngSharp.Dng.Sdk`
+NuGet package (published from the sibling `D:\git\dng` (dngSharp) repo to
+GitHub Packages), not a local `ProjectReference`. GitHub Packages requires
+authentication to restore even public packages — see `nuget.config`'s
+`github-dngsharp` source; restoring requires a registered PAT with
+`read:packages` scope (`dotnet nuget update source github-dngsharp
+--username <user> --password <PAT> --store-password-in-clear-text`). Treat
+`D:\git\dng` as **read-only reference material** if you ever need to consult
+it — never modify it from this repo's sessions.
 
 ## Architecture
 
 ```
 Mige.Core              — format-agnostic abstractions + orchestration
-Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl
+Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl (DngSharp.Dng.Sdk NuGet package)
 Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw_emu
 Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif-dec
 Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp

@@ -10,9 +10,9 @@ mige photo.dng out.png
 mige photo.dng out.webp --format webp
 ```
 
-Today it can decode **DNG** (via the sibling
-[`Dng.Sdk`](https://github.com/) .NET port of Adobe's DNG SDK, referenced
-read-only from `D:\git\dng`) and other camera **RAW formats** (CR2, CR3, NEF,
+Today it can decode **DNG** (via [`Dng.Sdk`](https://github.com/), a managed
+.NET port of Adobe's DNG SDK, consumed as the `DngSharp.Dng.Sdk` NuGet
+package) and other camera **RAW formats** (CR2, CR3, NEF,
 ARW, RAF, RW2, ORF, PEF, SRW, ... via [LibRaw](https://www.libraw.org/)'s
 `dcraw_emu`), **HEIC/HEIF** (decode-only, via
 [libheif](https://github.com/strukturag/libheif)'s `heif-dec`), and encode
@@ -73,9 +73,9 @@ Transparency-mask compositing (native's depth/portrait-mode handling) is
 intentionally **not** ported — decode still works correctly without it; it's
 a nice-to-have for later, not required for format conversion.
 
-This project references `Dng.Sdk` and `Dng.Sdk.Jxl` by `ProjectReference` to
-their `.csproj` files under `D:\git\dng\src\`. That checkout is treated as
-read-only reference material — mige never modifies it.
+This project references `Dng.Sdk` and `Dng.Sdk.Jxl` via a single
+`DngSharp.Dng.Sdk` `PackageReference`, published from the sibling `dngSharp`
+repo to GitHub Packages (see "Build / run" below for restore setup).
 
 ### `Mige.Codecs.LibRaw`
 
@@ -422,5 +422,12 @@ dotnet build Mige.slnx
 dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>]
 ```
 
-Requires the sibling `D:\git\dng` checkout to exist locally (for
-`Mige.Codecs.Dng`'s `ProjectReference`s to `Dng.Sdk`/`Dng.Sdk.Jxl`).
+`Mige.Codecs.Dng` depends on the `DngSharp.Dng.Sdk` NuGet package, which is
+published to GitHub Packages rather than nuget.org (see `nuget.config`).
+GitHub Packages requires authentication to restore even public packages, so
+before the first restore, register credentials for the `github-dngsharp`
+source with a GitHub PAT that has `read:packages` scope:
+
+```powershell
+dotnet nuget update source github-dngsharp --username <your-gh-username> --password <your-PAT> --store-password-in-clear-text
+```
