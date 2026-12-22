@@ -19,4 +19,8 @@
     <ProjectReference Include="..\Mige.Codecs.JpegXl\Mige.Codecs.JpegXl.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mige.Tests" />
+  </ItemGroup>
+
 </Project>
