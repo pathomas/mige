@@ -36,4 +36,11 @@ public interface IImageDecoder
     /// at the start of the file.
     /// </summary>
     DecodedImage Decode(Stream stream);
+
+    /// <summary>
+    /// Decodes like <see cref="Decode(Stream)"/>, additionally given a
+    /// <see cref="DecodeContext"/> (e.g. the source path). Decoders that
+    /// do not need the context need not override this.
+    /// </summary>
+    DecodedImage Decode(Stream stream, DecodeContext context) => Decode(stream);
 }

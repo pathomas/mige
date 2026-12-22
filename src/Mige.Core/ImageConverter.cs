@@ -46,7 +46,7 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
         DecodedImage decoded;
         using (var input = File.OpenRead(inputPath))
         {
-            decoded = decoder.Decode(input);
+            decoded = decoder.Decode(input, new DecodeContext(Path.GetFullPath(inputPath)));
         }
         decoded.Validate();
 
