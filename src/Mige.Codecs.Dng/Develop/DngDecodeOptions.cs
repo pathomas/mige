@@ -1,0 +1,22 @@
+namespace Mige.Codecs.Dng.Develop;
+
+/// <summary>What the caller asked of a DNG render beyond the defaults.</summary>
+/// <param name="ApplyXmpDevelop">Apply the Camera Raw settings Mige supports (look, exposure, crop).</param>
+/// <param name="Exposure">Extra exposure in stops, added to the XMP exposure when that is applied.</param>
+/// <param name="RecoverHighlights">dngSharp highlight recovery.</param>
+/// <param name="LinearNegativeExposure">dngSharp linear-negative exposure mode.</param>
+/// <param name="Overrides">Settings that win over the file's; supplying any enables develop processing.</param>
+/// <param name="LookDirectories">Where to search for look tables; null for Camera Raw's default folders.</param>
+public sealed record DngDecodeOptions(
+    bool ApplyXmpDevelop = false,
+    double Exposure = 0.0,
+    bool RecoverHighlights = false,
+    bool LinearNegativeExposure = false,
+    IReadOnlyDictionary<string, string>? Overrides = null,
+    IReadOnlyList<string>? LookDirectories = null)
+{
+    public static DngDecodeOptions Default { get; } = new();
+
+    /// <summary>True when Camera Raw settings (from the file or from <see cref="Overrides"/>) are applied.</summary>
+    public bool DevelopEnabled => ApplyXmpDevelop || Overrides is not null;
+}

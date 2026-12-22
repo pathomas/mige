@@ -155,7 +155,7 @@ public sealed class DngImageDecoder : IImageDecoder
             : new MigeConversionException($"Dng decoder: could not read the file: {ex.GetType().Name}: {ex.Message}", ex);
     }
 
-    private static CodecRegistry CreateCodecRegistry()
+    internal static CodecRegistry CreateCodecRegistry()
     {
         var registry = new CodecRegistry();
         registry.Register(new UncompressedDecoder());
