@@ -143,10 +143,17 @@ public sealed class DngImageDecoder : IImageDecoder
         ex is not (OperationCanceledException or OutOfMemoryException or MigeConversionException)
         && !(ex is AggregateException agg && agg.Flatten().InnerExceptions.Any(e => e is OperationCanceledException or OutOfMemoryException));
 
-    private static MigeConversionException ToConversionException(Exception ex) =>
-        ex is DngException
-            ? new MigeConversionException($"Dng decoder: {ex.Message}", ex)
-            : new MigeConversionException($"Dng decoder: could not read the file: {ex.Message}", ex);
+    internal static MigeConversionException ToConversionException(Exception ex)
+    {
+        // Parallel tile decode wraps DngExceptions in an AggregateException; report the first one
+        // exactly as a bare DngException.
+        var first = ex is AggregateException agg
+            ? agg.Flatten().InnerExceptions.ToList() is { Count: > 0 } all && all.All(e => e is DngException) ? all[0] : null
+            : ex as DngException;
+        return first is not null
+            ? new MigeConversionException($"Dng decoder: {first.Message}", ex)
+            : new MigeConversionException($"Dng decoder: could not read the file: {ex.GetType().Name}: {ex.Message}", ex);
+    }
 
     private static CodecRegistry CreateCodecRegistry()
     {

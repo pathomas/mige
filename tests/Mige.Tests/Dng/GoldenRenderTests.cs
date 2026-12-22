@@ -1,4 +1,5 @@
 using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
 using Mige.Tests.Support;
 
@@ -31,14 +32,55 @@ public class GoldenRenderTests
         Assert.True(stats.Mean <= 0.11, $"{name}: mean {stats.Mean:0.000}");
     }
 
+    [GpuTheory, MemberData(nameof(Samples))]
+    public void Gpu_render_matches_native(string name, int maxDiff)
+    {
+        using var gpu = new GpuDngRenderBackend();
+        var actual = SampleDecoder.Decode(new DngImageDecoder(gpu), name);
+        var stats = ImageDiff.Compare(actual, ReferenceImage.LoadRgb8Tiff(GoldenData.ReferencePath(name)));
+        Assert.True(stats.Max <= maxDiff, $"{name} (GPU): max {stats.Max}, mean {stats.Mean:0.000}");
+        Assert.True(stats.Mean <= 0.11, $"{name} (GPU): mean {stats.Mean:0.000}");
+    }
+
+    [GoldenFact]
+    public void Samples_lists_every_golden_directory()
+    {
+        var onDisk = Directory.GetDirectories(Path.Combine(GoldenData.Root!, "tests", "golden"))
+            .Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        var listed = Samples.Select(r => (string)r[0]).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.Equal(onDisk, listed);
+    }
+
     [Fact]
     public void Compare_reports_mean_p99_max_and_fraction()
     {
         var a = new DecodedImage(2, 1, [10, 10, 10, 10, 10, 10]);
         var b = new DecodedImage(2, 1, [10, 10, 10, 10, 10, 16]);
         var s = ImageDiff.Compare(a, b);
-        Assert.Equal(1.0, s.Mean); Assert.Equal(6, s.Max); Assert.Equal(1.0 / 6, s.FractionOver2, 6);
+        Assert.Equal(1.0, s.Mean); Assert.Equal(6, s.Max); Assert.Equal(6, s.P99); Assert.Equal(1.0 / 6, s.FractionOver2, 6);
     }
+
+    [Fact]
+    public void Compare_p99_ignores_a_single_outlier_in_100_samples()
+    {
+        var px = new byte[100];
+        var other = new byte[100];
+        other[99] = 50;
+        var s = ImageDiff.Compare(Wide(px), Wide(other));
+        Assert.Equal(0, s.P99);
+        Assert.Equal(50, s.Max);
+    }
+
+    private static DecodedImage Wide(byte[] gray)
+    {
+        var rgb = new byte[gray.Length * 3];
+        for (var i = 0; i < gray.Length; i++) rgb[3 * i] = rgb[3 * i + 1] = rgb[3 * i + 2] = gray[i];
+        return new DecodedImage(gray.Length, 1, rgb);
+    }
+
+    [Fact]
+    public void Compare_rejects_different_buffer_lengths() =>
+        Assert.Throws<ArgumentException>(() => ImageDiff.Compare(new DecodedImage(1, 1, new byte[3]), new DecodedImage(1, 1, new byte[4])));
 
     [Fact]
     public void Compare_rejects_different_sizes() =>

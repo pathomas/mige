@@ -19,9 +19,10 @@ Built from a review of dngSharp `v0.1.4..v0.2.1` (188 commits), updated for
   decoder's diagnostics callback; the CLI prints them as `note:` lines.
 - [x] **`DngException` → `MigeConversionException`** (with the inner
   exception).
-- [x] **Regression test project** (`tests\Mige.Tests`, xUnit). Golden test
-  of the 14 DNG SDK samples against dngSharp's native renders (≤ 1 code),
-  GPU-vs-CPU parity (skipped with no device), decoder failure and CLI option
+- [x] **Regression test project** (`tests\Mige.Tests`, xUnit). Golden tests
+  of 31 samples (14 DNG SDK + 17 synthetic) against dngSharp's native renders
+  (≤ 1 code, except `24_synthetic_triple_illuminant` ≤ 4) on the CPU and, with
+  a device, the GPU; GPU-vs-CPU parity on 5 samples within 2 codes, decoder failure and CLI option
   tests. Golden tests skip without a dngSharp checkout; see README "Tests".
 - [ ] **HDR profiles render to linear light** (native behaviour, now Mige's
   too), but the 8-bit encoders treat output as sRGB, so such files likely

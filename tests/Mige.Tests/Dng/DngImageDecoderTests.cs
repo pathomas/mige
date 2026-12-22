@@ -89,4 +89,23 @@ public class DngImageDecoderTests
             Assert.True(ex is null or MigeConversionException, $"{name}, {input.Length} bytes: {ex}");
         }
     }
+
+    [Fact]
+    public void Aggregate_of_DngExceptions_is_reported_like_a_bare_DngException()
+    {
+        var inner = new DngSharp.Dng.Sdk.Errors.DngException(DngSharp.Dng.Sdk.Errors.DngError.BadFormat, "bad strip");
+        var aggregate = new AggregateException(inner, new AggregateException(inner));
+        var bare = DngImageDecoder.ToConversionException(inner);
+        var ex = DngImageDecoder.ToConversionException(aggregate);
+        Assert.Equal(bare.Message, ex.Message);
+        Assert.StartsWith("Dng decoder: ", ex.Message);
+        Assert.Same(aggregate, ex.InnerException);
+    }
+
+    [Fact]
+    public void Non_dng_failure_message_includes_the_exception_type()
+    {
+        var ex = DngImageDecoder.ToConversionException(new IndexOutOfRangeException("oops"));
+        Assert.Equal("Dng decoder: could not read the file: IndexOutOfRangeException: oops", ex.Message);
+    }
 }

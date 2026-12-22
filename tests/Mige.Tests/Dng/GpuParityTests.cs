@@ -14,11 +14,13 @@ public class GpuParityTests
     [InlineData("21_orientation_6")]
     public void Gpu_render_equals_cpu_within_2_codes(string name)
     {
+        _ = GoldenData.SamplePath(name); // reports a missing checkout clearly, before the device check
         using var gpu = new GpuDngRenderBackend();
-        Assert.True(gpu.IsAvailable);
+        Assert.True(gpu.IsAvailable, "GPU backend reports no device");
         var onGpu = SampleDecoder.Decode(new DngImageDecoder(gpu), name);
         var onCpu = SampleDecoder.Decode(new DngImageDecoder(), name);
-        Assert.True(ImageDiff.Compare(onGpu, onCpu).Max <= 2);
+        var stats = ImageDiff.Compare(onGpu, onCpu);
+        Assert.True(stats.Max <= 2, $"{name}: GPU vs CPU max {stats.Max}, mean {stats.Mean:0.000}");
     }
 
     [GoldenFact]
@@ -29,6 +31,9 @@ public class GpuParityTests
         var decoder = new DngImageDecoder(gpu);
         var expected = SampleDecoder.Decode(new DngImageDecoder(), "04_PGTM2_per_profile");
         Parallel.For(0, 8, _ =>
-            Assert.True(ImageDiff.Compare(SampleDecoder.Decode(decoder, "04_PGTM2_per_profile"), expected).Max <= 2));
+            {
+                var max = ImageDiff.Compare(SampleDecoder.Decode(decoder, "04_PGTM2_per_profile"), expected).Max;
+                Assert.True(max <= 2, $"concurrent decode differs from CPU: max {max}");
+            });
     }
 }

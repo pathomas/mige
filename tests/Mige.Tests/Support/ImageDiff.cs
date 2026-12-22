@@ -13,7 +13,9 @@ public static class ImageDiff
 
         var pa = a.Pixels;
         var pb = b.Pixels;
-        var n = Math.Min(pa.Length, pb.Length);
+        if (pa.Length != pb.Length)
+            throw new ArgumentException($"Pixel buffer lengths differ: {pa.Length} vs {pb.Length}.");
+        var n = pa.Length;
         var hist = new long[256];
         long sum = 0, over2 = 0;
         var max = 0;

@@ -10,6 +10,7 @@ public class GpuOptionTests
     [InlineData(new[] { "a.dng", "--gpu", "cuda", "b.jpg" }, GpuBackend.Cuda, new[] { "a.dng", "b.jpg" })]
     [InlineData(new[] { "--gpu", "OpenCL", "a.dng", "b.jpg" }, GpuBackend.OpenCL, new[] { "a.dng", "b.jpg" })]
     [InlineData(new[] { "a.dng", "b.jpg", "--gpu", "off", "--gpu", "cuda" }, GpuBackend.Cuda, new[] { "a.dng", "b.jpg" })]
+    [InlineData(new[] { "a.dng", "b.jpg", "--gpu", "off", "--gpu", "auto" }, GpuBackend.Auto, new[] { "a.dng", "b.jpg" })]
     public void Extracts_mode_and_removes_it(string[] args, GpuBackend expected, string[] rest)
     {
         Assert.True(GpuOption.TryExtract(ref args, out var backend, out var error));

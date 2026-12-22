@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Mige.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
     <!-- Managed .NET port of the Adobe DNG SDK, published from the sibling
          H:\git\dngSharp repo as a NuGet package on nuget.org.

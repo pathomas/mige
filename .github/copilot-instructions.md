@@ -56,10 +56,11 @@ in it (read other versions with `git show <tag>:<path>`).
 `OrientedImage.Rotate`), not by re-wiring dngSharp's pipeline stages itself:
 `DngRenderer` is what dngSharp validates against native `dng_validate`. To
 check a change, run `dotnet test Mige.slnx` with the dngSharp checkout
-present: it renders the DNG SDK samples on the CPU and (with a device) the
-GPU and diffs them against dngSharp's native renders
-(`tests\golden\<sample>\rendered.tif`); both paths are within 1 code on all
-14. With no `--gpu` option Mige renders on the GPU when one is available
+present: it renders the 31 golden samples (14 DNG SDK + 17 synthetic) on the CPU
+and (with a device) the GPU and diffs both against dngSharp's native renders
+(`tests\golden\<sample>\rendered.tif`): within 1 code on all except
+`24_synthetic_triple_illuminant` (within 4); GPU-vs-CPU parity is also
+checked on 5 samples within 2 codes. With no `--gpu` option Mige renders on the GPU when one is available
 (default `auto`), falling back to the CPU.
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
