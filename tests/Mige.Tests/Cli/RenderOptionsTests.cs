@@ -1,0 +1,112 @@
+using DngSharp.Dng.Sdk.Imaging.Profile;
+using Mige.Cli;
+using Mige.Codecs.Dng.Develop;
+
+namespace Mige.Tests.Cli;
+
+public class RenderOptionsTests
+{
+    private static DngDecodeOptions Extract(ref string[] args)
+    {
+        Assert.True(RenderOptions.TryExtract(ref args, out var options, out var error), error);
+        Assert.Null(error);
+        return options;
+    }
+
+    [Fact]
+    public void No_options_gives_default_and_leaves_args()
+    {
+        string[] args = ["a.dng", "b.jpg"];
+        var o = Extract(ref args);
+        Assert.Equal(DngDecodeOptions.Default, o);
+        Assert.Null(o.Overrides);
+        Assert.Null(o.LookDirectories);
+        Assert.False(o.DevelopEnabled);
+        Assert.Equal(["a.dng", "b.jpg"], args);
+    }
+
+    [Fact]
+    public void Xmp_develop()
+    {
+        string[] args = ["a.dng", "--xmp-develop", "b.jpg"];
+        var o = Extract(ref args);
+        Assert.True(o.ApplyXmpDevelop);
+        Assert.Equal(["a.dng", "b.jpg"], args);
+    }
+
+    [Theory]
+    [InlineData("0.5", 0.5)]
+    [InlineData("+0.50", 0.5)]
+    [InlineData("-1.25", -1.25)]
+    [InlineData("10", 10)]
+    [InlineData("-10", -10)]
+    public void Exposure(string text, double expected)
+    {
+        string[] args = ["a.dng", "--exposure", text, "b.jpg"];
+        var o = Extract(ref args);
+        Assert.Equal(expected, o.Exposure);
+        Assert.False(o.ApplyXmpDevelop);
+        Assert.Equal(["a.dng", "b.jpg"], args);
+    }
+
+    [Fact]
+    public void Flags()
+    {
+        string[] args = ["--recover-highlights", "a.dng", "--linear-negative-exposure", "b.jpg"];
+        var o = Extract(ref args);
+        Assert.True(o.RecoverHighlights);
+        Assert.True(o.LinearNegativeExposure);
+        Assert.False(o.DevelopEnabled);
+        Assert.Equal(["a.dng", "b.jpg"], args);
+    }
+
+    [Fact]
+    public void Set_implies_develop_and_last_wins()
+    {
+        string[] args = ["a.dng", "b.jpg", "--set", "Exposure2012=0.5", "--set", "Exposure2012=+1.0", "--set", "HasCrop=true", "--set", "WhiteBalance=Daylight"];
+        var o = Extract(ref args);
+        Assert.True(o.ApplyXmpDevelop);
+        Assert.True(o.DevelopEnabled);
+        Assert.Equal("+1.0", o.Overrides!["Exposure2012"]);
+        Assert.Equal("True", o.Overrides["HasCrop"]);
+        Assert.Equal("Daylight", o.Overrides["WhiteBalance"]);
+        Assert.Equal(["a.dng", "b.jpg"], args);
+    }
+
+    [Fact]
+    public void All_options_together()
+    {
+        string dir = Path.GetTempPath();
+        string[] args = ["a.dng", "--xmp-develop", "--exposure", "1", "--recover-highlights",
+            "--linear-negative-exposure", "--set", "CropTop=0.1", "--look-dir", dir, "b.jpg"];
+        var o = Extract(ref args);
+        Assert.True(o.ApplyXmpDevelop);
+        Assert.Equal(1, o.Exposure);
+        Assert.True(o.RecoverHighlights);
+        Assert.True(o.LinearNegativeExposure);
+        Assert.Equal("0.1", o.Overrides!["CropTop"]);
+        Assert.Equal(dir, o.LookDirectories![0]);
+        Assert.Equal(1 + XmpLook.DefaultSearchDirectories.Count, o.LookDirectories.Count);
+        Assert.Equal(["a.dng", "b.jpg"], args);
+    }
+
+    [Theory]
+    [InlineData(new[] { "a.dng", "--exposure" }, "--exposure requires a number")]
+    [InlineData(new[] { "a.dng", "--exposure", "lots" }, "--exposure requires a number")]
+    [InlineData(new[] { "a.dng", "--exposure", "11" }, "between -10 and 10")]
+    [InlineData(new[] { "a.dng", "--exposure", "-10.5" }, "between -10 and 10")]
+    [InlineData(new[] { "a.dng", "--set" }, "--set requires a value")]
+    [InlineData(new[] { "a.dng", "--set", "Exposure2012" }, "--set expects Name=value")]
+    [InlineData(new[] { "a.dng", "--set", "=5" }, "--set expects Name=value")]
+    [InlineData(new[] { "a.dng", "--set", "Contrast=5" }, "unknown setting 'Contrast'")]
+    [InlineData(new[] { "a.dng", "--set", "exposure2012=5" }, "unknown setting 'exposure2012'")]
+    [InlineData(new[] { "a.dng", "--set", "Exposure2012=big" }, "--set Exposure2012 expects a number")]
+    [InlineData(new[] { "a.dng", "--set", "HasCrop=maybe" }, "True or False")]
+    [InlineData(new[] { "a.dng", "--look-dir" }, "--look-dir requires a value")]
+    [InlineData(new[] { "a.dng", "--look-dir", "Z:\\no\\such\\dir\\ever" }, "look directory not found")]
+    public void Rejects_bad_usage(string[] args, string messagePart)
+    {
+        Assert.False(RenderOptions.TryExtract(ref args, out _, out var error));
+        Assert.Contains(messagePart, error);
+    }
+}

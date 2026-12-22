@@ -3,6 +3,7 @@ using Mige.Codecs.Avif;
 using Mige.Codecs.Common;
 using DngSharp.Dng.Sdk.Gpu;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Codecs.Heif;
 using Mige.Codecs.JpegXl;
@@ -53,9 +54,16 @@ internal static class Program
             return 2;
         }
 
+        if (!RenderOptions.TryExtract(ref args, out DngDecodeOptions decodeOptions, out string? renderError))
+        {
+            Console.Error.WriteLine($"error: {renderError}");
+            PrintUsage();
+            return 2;
+        }
+
         // Disposed on exit; opens the device lazily, on the first DNG rendered.
         using GpuDngRenderBackend? gpu = gpuBackend is { } b ? new GpuDngRenderBackend(b, WriteNote) : null;
-        RegisterBuiltIns(gpu);
+        RegisterBuiltIns(gpu, decodeOptions);
 
         if (args.Length > 0 && string.Equals(args[0], "benchmark", StringComparison.OrdinalIgnoreCase))
         {
@@ -494,9 +502,9 @@ internal static class Program
     private static string FormatElapsed(TimeSpan elapsed) =>
         $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
 
-    private static void RegisterBuiltIns(GpuDngRenderBackend? gpu)
+    private static void RegisterBuiltIns(GpuDngRenderBackend? gpu, DngDecodeOptions decodeOptions)
     {
-        DecoderRegistry.Default.Register(new DngImageDecoder(gpu, WriteNote));
+        DecoderRegistry.Default.Register(new DngImageDecoder(gpu, WriteNote, decodeOptions));
         DecoderRegistry.Default.Register(new LibRawImageDecoder());
         DecoderRegistry.Default.Register(new HeifImageDecoder());
         DecoderRegistry.Default.Register(new CommonImageDecoder());
@@ -572,6 +580,16 @@ internal static class Program
         Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
         Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");
         Console.Error.WriteLine("                   fail on it (e.g. out of device memory) use the CPU.");
+        Console.Error.WriteLine("  --xmp-develop    apply the Camera Raw settings Mige supports (exposure, look,");
+        Console.Error.WriteLine("                   straight crop) from the sidecar <name>.xmp or the DNG's XMP;");
+        Console.Error.WriteLine("                   settings it cannot apply yet are reported as a note.");
+        Console.Error.WriteLine("  --exposure <n>   extra exposure in stops (-10 to 10, e.g. +0.5)");
+        Console.Error.WriteLine("  --recover-highlights        dngSharp highlight recovery");
+        Console.Error.WriteLine("  --linear-negative-exposure  dngSharp linear-negative exposure mode");
+        Console.Error.WriteLine("  --set <Name>=<value>        override one Camera Raw setting (repeatable;");
+        Console.Error.WriteLine("                   implies --xmp-develop), e.g. --set Exposure2012=0.5");
+        Console.Error.WriteLine("  --look-dir <dir>            extra folder to search for look tables (repeatable)");
+        Console.Error.WriteLine("  The render options apply to every mode, including wildcard and benchmark.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("wildcard mode: when <input> contains * or ? (e.g. photos\\*.dng), every");
         Console.Error.WriteLine("matching file is converted concurrently through an internal queue, with");
