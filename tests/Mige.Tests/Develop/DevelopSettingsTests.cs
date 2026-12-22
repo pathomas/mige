@@ -25,6 +25,21 @@ public class DevelopSettingsTests
     [Fact] public void Skips_structured_children() =>
         Assert.DoesNotContain("ToneCurvePV2012", P("", "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li></rdf:Seq></crs:ToneCurvePV2012>").Names);
 
+    [Fact] public void Ignores_nested_descriptions_inside_structured_values()
+    {
+        var s = P("""crs:ConvertToGrayscale="False" crs:Exposure2012="+0.50" """,
+            """
+            <crs:Look><rdf:Description crs:Name="Vivid" crs:Amount="1" crs:UUID="X">
+            <crs:Parameters><rdf:Description crs:ConvertToGrayscale="True" crs:Exposure2012="+9.00"/></crs:Parameters>
+            </rdf:Description></crs:Look>
+            """);
+        Assert.Equal(0.5, s.GetDouble("Exposure2012", 0));
+        Assert.Equal("False", s.GetString("ConvertToGrayscale"));
+        Assert.DoesNotContain("Name", s.Names);
+        Assert.DoesNotContain("Amount", s.Names);
+        Assert.DoesNotContain("UUID", s.Names);
+    }
+
     [Fact] public void Empty_packet_is_Empty() => Assert.Same(DevelopSettings.Empty, DevelopSettings.Parse(default));
 
     [Fact] public void Malformed_xml_throws_FormatException() =>
@@ -107,6 +122,8 @@ public class DevelopSettingsTests
         Assert.True(s.GetBool("HasCrop"));
         Assert.Equal(0.229861, s.GetDouble("CropTop", 0), 6);
         Assert.Equal("As Shot", s.GetString("WhiteBalance"));
+        Assert.DoesNotContain("Amount", s.Names);
+        Assert.DoesNotContain("UUID", s.Names);
     }
 
     /// <summary>

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -68,7 +67,7 @@ public sealed class DevelopSettings
             throw new FormatException($"The XMP packet is not well-formed XML: {ex.Message}", ex);
         }
 
-        foreach (var description in doc.Descendants(Rdf + "Description"))
+        foreach (var description in doc.Descendants(Rdf + "RDF").Elements(Rdf + "Description"))
         {
             foreach (var attribute in description.Attributes())
             {

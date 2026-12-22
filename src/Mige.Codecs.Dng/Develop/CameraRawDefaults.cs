@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Mige.Codecs.Dng.Develop;
 
 /// <summary>The value at which each Camera Raw setting does nothing, and which settings Mige reports on.</summary>
