@@ -5,7 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Pinned to match D:\git\dng\Directory.Packages.props exactly, so both
+    <!-- Pinned to match H:\git\dngSharp\Directory.Packages.props exactly, so both
          solutions can be loaded/built side by side without version conflicts
          (DngSharp.Dng.Sdk depends on the same SkiaSharp version). -->
     <PackageVersion Include="SkiaSharp" Version="4.148.0" />
@@ -13,10 +13,10 @@
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.148.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="4.148.0" />
     <!-- Managed .NET port of the Adobe DNG SDK, published from the sibling
-         D:\git\dng (dngSharp) repo to GitHub Packages
-         (https://nuget.pkg.github.com/pathomas/index.json — a "Github"
-         source must be registered with `dotnet nuget add source` and
-         credentials for restore to succeed). -->
-    <PackageVersion Include="DngSharp.Dng.Sdk" Version="0.1.4" />
+         H:\git\dngSharp repo to nuget.org. -->
+    <PackageVersion Include="DngSharp.Dng.Sdk" Version="0.2.2" />
+    <!-- GPU render backend (ILGPU). Pins DngSharp.Dng.Sdk to the exact same
+         version: always bump the two together. -->
+    <PackageVersion Include="DngSharp.Dng.Sdk.Gpu" Version="0.2.2" />
   </ItemGroup>
 </Project>

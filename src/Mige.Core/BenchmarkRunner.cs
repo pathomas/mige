@@ -78,7 +78,7 @@ public sealed class BenchmarkRunner(DecoderRegistry decoders, EncoderRegistry en
                 converter.Convert(item.InputPath, item.OutputPath, item.Format, options);
                 size = new FileInfo(item.OutputPath).Length;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 // Isolate per-item failures so one bad file/format
                 // combination (corrupt source, missing external codec tool,

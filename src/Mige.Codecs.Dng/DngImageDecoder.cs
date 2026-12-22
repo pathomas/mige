@@ -2,10 +2,10 @@ using DngSharp.Dng.Sdk;
 using DngSharp.Dng.Sdk.Codecs;
 using DngSharp.Dng.Sdk.Codecs.LosslessJpeg;
 using DngSharp.Dng.Sdk.Container;
-using DngSharp.Dng.Sdk.Imaging;
+using DngSharp.Dng.Sdk.Errors;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Jxl;
-using DngSharp.Dng.Sdk.Pipeline;
+using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Core;
 
@@ -13,19 +13,49 @@ namespace Mige.Codecs.Dng;
 
 /// <summary>
 /// Decodes DNG (and DNG-flavored TIFF) raw files into a fully-rendered
-/// <see cref="DecodedImage"/>, by driving the Dng.Sdk render pipeline the
-/// same way <c>Dng.Validate</c>'s <c>RenderAndSave</c> does: parse → Stage 1
-/// (raw strips) → Stage 2 (linearize) → Stage 3 (demosaic/passthrough) →
-/// lens-correction opcodes → crop to the clean image rect → camera color
-/// transform → HDR tone-map → gamma + quantize to RGB24.
+/// <see cref="DecodedImage"/> with dngSharp's <see cref="DngRenderer"/>, the
+/// render chain dngSharp checks against Adobe's native <c>dng_validate</c>:
+/// <see cref="DngRenderer.Prepare"/> (decode, opcode lists 1–3, linearize,
+/// demosaic, crop, transparency and semantic masks) on the CPU, then the colour
+/// render (camera profile, exposure ramp, tone curve, look tables, gain map,
+/// RGB tables) on <see cref="RenderBackend"/>, then the image is turned upright
+/// for its orientation.
 ///
-/// <para>Transparency-mask compositing (native's depth/portrait-mode
-/// handling) is intentionally not ported — it's a nice-to-have, not required
-/// for basic format conversion.</para>
+/// <para>The colour render runs on the GPU when a GPU backend is passed in and
+/// it accepts the file (<see cref="IRenderBackend.CanRender"/>); otherwise, or
+/// when the GPU render fails, it runs on the CPU. Output is the same within a
+/// couple of 8-bit codes either way.</para>
 /// </summary>
 public sealed class DngImageDecoder : IImageDecoder
 {
+    private readonly IRenderBackend? _accelerated;
+    private readonly Action<string>? _diagnostics;
+
+    /// <summary>CPU-only decoder.</summary>
+    public DngImageDecoder()
+        : this(acceleratedBackend: null, diagnostics: null)
+    {
+    }
+
+    /// <param name="acceleratedBackend">
+    /// Optional backend tried before the CPU (e.g. dngSharp's GPU backend). Must
+    /// be safe to call from several threads at once: batch mode decodes files
+    /// in parallel.
+    /// </param>
+    /// <param name="diagnostics">
+    /// Optional sink for non-fatal notes: parts of the file dngSharp skipped,
+    /// and accelerated renders that failed and fell back to the CPU.
+    /// </param>
+    public DngImageDecoder(IRenderBackend? acceleratedBackend, Action<string>? diagnostics = null)
+    {
+        _accelerated = acceleratedBackend;
+        _diagnostics = diagnostics;
+    }
+
     public string Name => "Dng";
+
+    /// <summary>The accelerated backend, or null when this decoder renders on the CPU only.</summary>
+    public IRenderBackend? RenderBackend => _accelerated;
 
     public bool CanDecode(string path)
     {
@@ -47,80 +77,71 @@ public sealed class DngImageDecoder : IImageDecoder
 
     public DecodedImage Decode(Stream stream)
     {
-        using var dngStream = new DngStream(stream, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
-        var container = DngContainer.Parse(dngStream);
+        PreparedNegative prepared;
+        try
+        {
+            using var dngStream = new DngStream(stream, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
+            var container = DngContainer.Parse(dngStream);
+            prepared = DngRenderer.Prepare(dngStream, container, CreateCodecRegistry());
+        }
+        catch (DngException ex)
+        {
+            throw new MigeConversionException($"Dng decoder: {ex.Message}", ex);
+        }
 
+        if (prepared.MaskWarning is { } maskWarning) _diagnostics?.Invoke($"Dng decoder: {maskWarning}");
+        if (prepared.SemanticMaskWarning is { } semanticWarning) _diagnostics?.Invoke($"Dng decoder: {semanticWarning}");
+
+        var settings = new RenderSettings();
+        byte[] rgb = Render(prepared, settings);
+
+        int width = (int)prepared.Stage3.Bounds.W;
+        int height = (int)prepared.Stage3.Bounds.H;
+        // Native dng_validate turns the final image upright for its Orientation
+        // tag (or the XMP tiff:Orientation fallback); do the same, since the
+        // encoders write no orientation metadata.
+        var orientation = DngOrientation.FromTiff(prepared.Orientation);
+        if (orientation.IsValid && prepared.Orientation != 1)
+        {
+            (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
+        }
+
+        return new DecodedImage(width, height, rgb);
+    }
+
+    private byte[] Render(PreparedNegative prepared, RenderSettings settings)
+    {
+        if (_accelerated is { } backend && backend.CanRender(prepared, settings))
+        {
+            try
+            {
+                return backend.RenderRgb8(prepared, settings);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Typically out of device memory on a very large file. The CPU
+                // path has no such limit, so the conversion still succeeds.
+                _diagnostics?.Invoke($"Dng decoder: {backend.Name} render failed, using the CPU: {ex.Message}");
+            }
+        }
+
+        try
+        {
+            return DngRenderer.RenderRgb8(prepared, settings);
+        }
+        catch (DngException ex)
+        {
+            throw new MigeConversionException($"Dng decoder: {ex.Message}", ex);
+        }
+    }
+
+    private static CodecRegistry CreateCodecRegistry()
+    {
         var registry = new CodecRegistry();
         registry.Register(new UncompressedDecoder());
         registry.Register(new DeflateDecoder());
         registry.Register(new LosslessJpegDecoder());
         if (JxlDecoder.IsAvailable) registry.Register(new JxlDecoder());
-
-        // 1. Decode → Stage 1 (also reads linearization + mosaic from IFD).
-        var result = StripReader.ReadStage1(dngStream, container, registry);
-        var photometric = result.Photometric;
-
-        if (!Stage3Builder.CanBuild(photometric, result.Mosaic))
-        {
-            throw new MigeConversionException(
-                $"Dng decoder: render not supported for photometric={photometric}. " +
-                "Supported: LinearRaw, RGB, and Bayer CFA (bilinear demosaic).");
-        }
-
-        // 2. Stage 2: linearize using IFD-read parameters.
-        var stage2 = Stage2Builder.Build(result.Stage1, result.Linearization);
-
-        // 3. Stage 3: passthrough for LinearRaw/RGB; bilinear demosaic for CFA.
-        var stage3 = Stage3Builder.Build(stage2, photometric, result.Mosaic);
-        if (stage3 is not SimpleImage simpleStage3)
-        {
-            throw new MigeConversionException("Dng decoder: Stage3 is not a SimpleImage — unexpected image type.");
-        }
-
-        // OpcodeList3 (e.g. WarpRectilinear lens-CA correction) runs on the
-        // demosaiced Stage-3 image, per dng_negative::BuildStage3Image.
-        simpleStage3 = OpcodeList3Applier.Apply(simpleStage3, result.OpcodeList3);
-
-        // Crop to the "clean" rendered-image rect. DefaultCropArea (when
-        // present) is tighter than ActiveArea and excludes sensor/lens-
-        // correction edge pixels; fall back to ActiveArea when absent.
-        var renderCrop = result.DefaultCropArea ?? result.ActiveArea;
-        if (renderCrop is { } cropRect)
-        {
-            simpleStage3 = ImageCrop.Crop(simpleStage3, cropRect);
-        }
-
-        // 4. Color transform: embedded camera profile → XYZ_D50 → sRGB.
-        var camToXyz = Stage3Renderer.ResolveCameraToXyzD50(result.CameraProfile, result.Shared);
-        double baselineExposure = result.Shared.BaselineExposure;
-        var toneCurveFunc = result.CameraProfile?.ToneCurve is { } tc
-            ? (Func<double, double>)(x => HdrToneMapper.EvaluateCurve(x, tc))
-            : null;
-
-        HueSatMap? hueSatMap = null;
-        if (result.CameraProfile is { } camProfile && camProfile.Illuminants.Count > 0)
-        {
-            double asShotKelvin = Stage3Renderer.EstimateAsShotKelvin(result.Shared);
-            hueSatMap = CameraColorMatrix.ResolveHueSatMap(camProfile, asShotKelvin);
-        }
-
-        var linearRgb = Stage3Renderer.Render(
-            simpleStage3,
-            camToXyz,
-            baselineExposure,
-            toneCurve: toneCurveFunc,
-            hueSatMap: hueSatMap);
-
-        // 5. HDR tone-map down to SDR range.
-        HdrToneMapper.Apply(linearRgb, result.CameraProfile?.ToneCurve);
-
-        int width = (int)linearRgb.Bounds.W;
-        int height = (int)linearRgb.Bounds.H;
-
-        // 6. Gamma + quantize to the final RGB24 buffer.
-        var rgbBytes = new byte[width * height * 3];
-        Stage3Renderer.GammaAndQuantize(linearRgb, rgbBytes);
-
-        return new DecodedImage(width, height, rgbBytes);
+        return registry;
     }
 }

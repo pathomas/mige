@@ -28,54 +28,29 @@ external tool isn't found. Building/fetching those tools is opt-in (see
 scripts unless you're actually working on that codec or asked to verify it
 end-to-end.
 
-`Mige.Codecs.Dng` consumes `Dng.Sdk`/`Dng.Sdk.Jxl` as the `DngSharp.Dng.Sdk`
-NuGet package (published from the sibling `D:\git\dng` (dngSharp) repo to
-GitHub Packages), not a local `ProjectReference`. GitHub Packages requires
-authentication to restore even public packages — see `nuget.config`'s
-`github-dngsharp` source; restoring requires a registered PAT with
-`read:packages` scope (`dotnet nuget update source github-dngsharp
---username <user> --password <PAT> --store-password-in-clear-text`). Treat
-`D:\git\dng` as **read-only reference material** if you ever need to consult
-it — never modify it from this repo's sessions.
+`Mige.Codecs.Dng` consumes dngSharp as the `DngSharp.Dng.Sdk` NuGet package
+(published from the sibling `H:\git\dngSharp` repo to nuget.org), not a local
+`ProjectReference`. `Mige.Codecs.Dng.Gpu` adds the `DngSharp.Dng.Sdk.Gpu`
+package (ILGPU), which pins `DngSharp.Dng.Sdk` to the **same exact version**:
+bump both together in `Directory.Packages.props`. Treat `H:\git\dngSharp` as
+**read-only reference material** — never modify it, and never `git checkout`
+in it (read other versions with `git show <tag>:<path>`).
 
-## Architecture
+`DngImageDecoder` must render through dngSharp's public `DngRenderer`
+(`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8` →
+`OrientedImage.Rotate`), not by re-wiring dngSharp's pipeline stages itself:
+`DngRenderer` is what dngSharp validates against native `dng_validate`. To
+check a change, render the DNG SDK samples
+(`H:\git\dngSharp\dng_sdk_1_7_1\sample_files\*.dng`) to PNG with
+`--gpu off` and `--gpu auto` and diff them against dngSharp's native renders
+(`H:\git\dngSharp\tests\golden\<sample>\rendered.tif`); today both paths are
+within 1 code on all 14.
 
-```
-Mige.Core              — format-agnostic abstractions + orchestration
-Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl (DngSharp.Dng.Sdk NuGet package)
-Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw_emu
-Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif-dec
-Mige.Codecs.Common     — IImageEncoder for jpg/png/webp via SkiaSharp
-Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
-Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
-Mige.Codecs.JpegXl     — IImageEncoder for "jxl" via libjxl's cjxl
-Mige.Cli               — `mige <input> <output> [--format <fmt>]`
-```
-
-**Everything flows through `Mige.Core`:**
-
-- **`DecodedImage`** — the common currency between every decoder and encoder:
-  `Width`, `Height`, and an RGB24 (`byte[]`, interleaved R/G/B, row-major)
-  pixel buffer. Every decoder must produce this; every encoder must consume it.
-- **`IImageDecoder`** — `CanDecode(string path)` (extension match) /
-  `CanDecode(ReadOnlySpan<byte> header)` (magic-byte sniff) + `Decode(Stream)`.
-- **`IImageEncoder`** — `CanEncode(string format)` (lowercase format token,
-  matched case-insensitively) + `Encode(DecodedImage, EncodeOptions) → byte[]`.
-- **`DecoderRegistry`/`EncoderRegistry`** — mutable, process-wide `Default`
-  registries populated once at host startup (`Mige.Cli.Program.RegisterBuiltIns()`).
-  `DecoderRegistry.Resolve(path)` tries extension match first; if zero or
-  multiple decoders claim the extension, it falls back to magic-byte sniffing
-  to disambiguate (see `Mige.Codecs.Dng` vs `Mige.Codecs.LibRaw` below).
-- **`ImageConverter`** — the single orchestration entry point: resolve
-  decoder + encoder from the registries, decode, encode, write the file.
-  Throws `MigeConversionException` with a clear message when nothing is
-  registered for the input/output.
-
-**Adding a new decoder or encoder never requires touching `Mige.Core`,
-`ImageConverter`, or any existing codec project** — create a new class
-library, reference `Mige.Core` (+ whatever native tool you're wrapping),
-implement `IImageDecoder`/`IImageEncoder`, and register an instance in
-`Mige.Cli.Program.RegisterBuiltIns()`.
+The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
+conversion fail: no device, a declined file (`CanRender` false) or a GPU
+exception all fall back to the CPU render. ILGPU does not work under
+NativeAOT/trimming (its `Context` fails to initialize), so keep it out of
+`Mige.Codecs.Dng` and out of any AOT-published host.
 
 ### Decoder overlap rule
 
@@ -152,7 +127,7 @@ copyleft dependency.
 
 - **Central package management**: package versions live in
   `Directory.Packages.props`, not individual `.csproj` files. SkiaSharp is
-  pinned to `4.148.0` specifically to match `D:\git\dng`'s
+  pinned to `4.148.0` specifically to match `H:\git\dngSharp`'s
   `Directory.Packages.props` so both solutions can be built side by side
   without conflicts.
 - **`Mige.slnx`** (the new XML slnx solution format, not `.sln`) must be

@@ -7,7 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
     <!-- Managed .NET port of the Adobe DNG SDK, published from the sibling
-         D:\git\dng (dngSharp) repo as a NuGet package on GitHub Packages.
+         H:\git\dngSharp repo as a NuGet package on nuget.org.
          Bundles Dng.Sdk + Dng.Sdk.Jxl (and other codec adapters) in one
          package, so a single PackageReference covers both. -->
     <PackageReference Include="DngSharp.Dng.Sdk" />

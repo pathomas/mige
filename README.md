@@ -26,14 +26,15 @@ without touching the core or the CLI.
 
 ```
 Mige.Core              — format-agnostic abstractions + orchestration
-Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via Dng.Sdk + Dng.Sdk.Jxl
+Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via dngSharp's DngRenderer
+Mige.Codecs.Dng.Gpu    — optional CUDA/OpenCL colour render for the DNG decoder (DngSharp.Dng.Sdk.Gpu)
 Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw_emu
 Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif-dec
-Mige.Codecs.Common     — IImageEncoder for jpg/png/webp/tiff via SkiaSharp (+ a hand-written TIFF writer)
+Mige.Codecs.Common     — IImageDecoder for jpg/png/webp/bmp/gif + IImageEncoder for jpg/png/webp/tiff via SkiaSharp (+ a hand-written TIFF writer)
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
-Mige.Cli               — `mige <input> <output> [--format <fmt>]`
+Mige.Cli               — `mige <input> <output> [--format <fmt>] [--gpu <mode>]`
 ```
 
 ### `Mige.Core`
@@ -57,25 +58,44 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>]`
 ### `Mige.Codecs.Dng`
 
 `DngImageDecoder` claims `.dng`/`.tif`/`.tiff` files (confirmed via TIFF
-magic bytes `II*\0` / `MM\0*`) and drives the `Dng.Sdk` render pipeline the
-same way `Dng.Validate`'s `RenderAndSave` does:
+magic bytes `II*\0` / `MM\0*`) and renders them with dngSharp's
+`DngRenderer`, the chain dngSharp checks against Adobe's native
+`dng_validate`:
 
 `CodecRegistry` (Uncompressed + Deflate + LosslessJpeg, + `JxlDecoder` when
-available) → `StripReader.ReadStage1` → `Stage3Builder.CanBuild` guard →
-`Stage2Builder.Build` (linearize) → `Stage3Builder.Build` (demosaic/
-passthrough) → `OpcodeList3Applier.Apply` (lens-CA correction) →
-`ImageCrop.Crop` (DefaultCropArea ?? ActiveArea) →
-`Stage3Renderer.ResolveCameraToXyzD50` + `Stage3Renderer.Render` (camera
-color transform) → `HdrToneMapper.Apply` (HDR → SDR) →
-`Stage3Renderer.GammaAndQuantize` (final RGB24 buffer).
+available) → `DngRenderer.Prepare` (Stage 1, OpcodeList 1–3, linearize,
+demosaic, crop, transparency and semantic masks; CPU) →
+`IRenderBackend.RenderRgb8` (camera profile, exposure ramp, tone curve, look
+tables, gain map, RGB tables; GPU when available, else
+`DngRenderer.RenderRgb8` on the CPU) → `OrientedImage.Rotate` (upright for
+the Orientation tag or its XMP fallback).
 
-Transparency-mask compositing (native's depth/portrait-mode handling) is
-intentionally **not** ported — decode still works correctly without it; it's
-a nice-to-have for later, not required for format conversion.
+Output matches native `dng_validate` within 1 code (8-bit) on all 14 DNG SDK
+sample files, on both CPU and GPU. As in native, a file with an HDR profile
+renders to linear light clipped to 0–1.
+
+dngSharp's warnings (a transparency or semantic mask it had to skip) and
+GPU fallbacks are passed to an optional diagnostics callback; the CLI
+prints them as `note:` lines on stderr.
+
+### `Mige.Codecs.Dng.Gpu`
+
+`GpuDngRenderBackend` wraps dngSharp's ILGPU backend
+(`DngSharp.Dng.Sdk.Gpu`) as a thread-safe `IRenderBackend` for
+`DngImageDecoder`. It opens the device on first use, so runs that convert
+no DNGs never start ILGPU; it shares one device and pipeline and serializes
+renders (batch workers keep decoding and encoding on the CPU meanwhile). It
+uses hardware devices only (CUDA, then OpenCL). The decoder renders on the
+CPU when there is no device, when dngSharp's GPU backend declines the file
+(HDR profiles, sRGB-encoded HueSatMaps or look tables), or when a GPU render
+fails (e.g. out of device memory). On an RTX 3060 the colour render of a
+60 MP DNG takes about 0.8 s on the GPU against 1.7 s on the CPU; decode
+(`Prepare`) and encoding stay on the CPU. ILGPU is not NativeAOT- or
+trim-compatible, so the project is kept separate from `Mige.Codecs.Dng`.
 
 This project references `Dng.Sdk` and `Dng.Sdk.Jxl` via a single
 `DngSharp.Dng.Sdk` `PackageReference`, published from the sibling `dngSharp`
-repo to GitHub Packages (see "Build / run" below for restore setup).
+repo to nuget.org.
 
 ### `Mige.Codecs.LibRaw`
 
@@ -218,6 +238,15 @@ to the same SkiaSharp version (`4.148.0`) as `Dng.Sdk.Preview` so both
 solutions can be loaded/built side by side without version conflicts — but
 this project does **not** depend on `Dng.Sdk.Preview` itself, keeping output
 encoding fully decoupled from any one decoder library.
+
+Also provides `CommonImageDecoder`, an `IImageDecoder` for the same common
+raster formats as *input* — `.jpg`/`.jpeg`, `.png`, `.webp`, `.bmp`, `.gif` —
+via `SkiaImageReader.DecodeToRgb24` (the same shared helper
+`Mige.Codecs.Heif` uses internally to read `heif-dec`'s PNG output).
+Deliberately does **not** claim `.tif`/`.tiff` — those stay with
+`Mige.Codecs.Dng`'s `DngImageDecoder`, preserving the existing
+decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's
+`SKBitmap.Decode` behavior); no animated-GIF support.
 
 Also includes `TiffImageEncoder`, a hand-written baseline/uncompressed TIFF
 6.0 writer for the `"tif"`/`"tiff"` output formats — **not** SkiaSharp-based,
@@ -382,13 +411,16 @@ Linux/macOS, `cmake` is required on PATH.
 ### `Mige.Cli`
 
 ```
-mige <input> <output> [--format <fmt>]
+mige <input> <output> [--format <fmt>] [--gpu auto|cuda|opencl|off]
 ```
 
 Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
 jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,
 then calls `ImageConverter`.
-`--format` overrides the format inferred from `<output>`'s extension. Clear,
+`--format` overrides the format inferred from `<output>`'s extension.
+`--gpu` (every mode, default `auto`) picks where DNG colour rendering runs:
+`auto` tries CUDA then OpenCL and otherwise uses the CPU, `off` is CPU only.
+Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.
 
@@ -408,10 +440,11 @@ needed to add a new format.
 ## Status
 
 - ✅ DNG decode (LinearRaw / RGB / Bayer CFA via bilinear demosaic — whatever
-  `Dng.Sdk`'s `Stage3Builder.CanBuild` currently supports) → JPEG, PNG, WebP,
-  TIFF, AVIF, JPEG XL.
-- Validated end-to-end against real sample DNGs (iPhone HDR ProRAW, 6000×4000)
-  from `D:\git\dng\images\` and `D:\git\dng\dng_sdk_1_7_1\sample_files\`.
+  dngSharp's `DngRenderer` supports) → JPEG, PNG, WebP, TIFF, AVIF, JPEG XL,
+  with optional GPU colour rendering.
+- Validated against native `dng_validate` renders of the DNG SDK sample files
+  (dngSharp's `tests/golden/*/rendered.tif`): within 1 code on all 14, CPU
+  and GPU.
 - No test project yet — can be added following `Dng.Sdk.Tests`'s xUnit setup
   if/when needed.
 
@@ -419,15 +452,8 @@ needed to add a new format.
 
 ```powershell
 dotnet build Mige.slnx
-dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>]
+dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>] [--gpu <mode>]
 ```
 
-`Mige.Codecs.Dng` depends on the `DngSharp.Dng.Sdk` NuGet package, which is
-published to GitHub Packages rather than nuget.org (see `nuget.config`).
-GitHub Packages requires authentication to restore even public packages, so
-before the first restore, register credentials for the `github-dngsharp`
-source with a GitHub PAT that has `read:packages` scope:
-
-```powershell
-dotnet nuget update source github-dngsharp --username <your-gh-username> --password <your-PAT> --store-password-in-clear-text
-```
+`Mige.Codecs.Dng` depends on the `DngSharp.Dng.Sdk` NuGet package from
+nuget.org, so no extra package-source setup is needed.

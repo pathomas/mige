@@ -1,0 +1,203 @@
+# TODO
+
+Built from a review of dngSharp `v0.1.4..v0.2.1` (188 commits), updated for
+0.2.2, which adds the `DngSharp.Dng.Sdk.Gpu` package. Mige references
+`DngSharp.Dng.Sdk` and `DngSharp.Dng.Sdk.Gpu` 0.2.2 from nuget.org.
+
+## P1 — Render fidelity (DNG decoder)
+
+- [x] **`DngImageDecoder` renders through `DngRenderer`** (`Prepare` →
+  `RenderRgb8`) instead of a hand-built copy of an old pipeline. This brings
+  OpcodeList 1–3 in native order, HueSatMap at the render white, exposure
+  ramp, camera-white clip, look table, gain table maps, masked RGB tables,
+  output-referred tone, the transparency mask, and native's linear output
+  for HDR profiles. Measured on the 14 DNG SDK samples against native
+  `dng_validate`: mean error went from 2–147 codes to ≤ 0.1, max 1.
+- [x] **Orientation** applied with `OrientedImage.Rotate` (Orientation tag
+  or XMP fallback).
+- [x] **dngSharp warnings** (`MaskWarning`, `SemanticMaskWarning`) go to the
+  decoder's diagnostics callback; the CLI prints them as `note:` lines.
+- [x] **`DngException` → `MigeConversionException`** (with the inner
+  exception).
+- [ ] **Regression test project.** Still none. Turn the manual check (render
+  samples to PNG, diff against `H:\git\dngSharp\tests\golden\*\rendered.tif`,
+  ≤ 1 code) into an xUnit golden test, plus a GPU-vs-CPU test skipped when
+  no hardware device is present. Needs a TIFF reader for the goldens
+  (LibTiff.NET worked for the manual check).
+- [ ] **HDR profiles render to linear light** (native behaviour, now Mige's
+  too), but the 8-bit encoders treat output as sRGB, so such files likely
+  look dark (not yet checked by eye).
+  Decide: tone-map HDR to SDR for 8-bit output (`DngRenderer.RenderLinear`
+  + Mige's own curve), or wait for the P3 wide-gamut/HDR model.
+
+## Focus A — GPU rendering
+
+Done in this round:
+- [x] `DngSharp.Dng.Sdk.Gpu` published upstream (0.2.2); referenced from a
+  new `Mige.Codecs.Dng.Gpu` project, so ILGPU stays out of the CPU decoder.
+- [x] `GpuDngRenderBackend`: thread-safe `IRenderBackend`, lazy device
+  open (no ILGPU start-up unless a DNG is rendered), one shared device and
+  pipeline, renders serialized. Hardware devices only.
+- [x] Per-file CPU fallback: no device, `CanRender` false (HDR profiles,
+  sRGB-encoded tables), or any GPU exception (e.g. out of memory).
+- [x] CLI `--gpu auto|cuda|opencl|off` (default `auto`), in every mode
+  including `benchmark`.
+- [x] Verified on an RTX 3060: GPU output equals CPU within 1 code and
+  native within 1 code on all 14 samples; colour render of a 60 MP file
+  0.74–0.83 s on GPU vs 1.7 s on CPU (about 2.2×). `Prepare` (decode,
+  demosaic) is 1.2–3.5 s on the CPU and now dominates.
+
+Next:
+- [ ] **Move more work to the device.** The render is now the smaller part;
+  `Prepare` dominates on large files. dngSharp's `GpuRenderPipeline` can
+  also linearize and demosaic on the device for files with no opcode lists
+  (upload Stage 1 once). Needs an upstream API that takes a Stage 1 image
+  plus the prepared metadata, or a `DngRenderer.Prepare` overload with a
+  GPU backend.
+- [ ] **Overlap in batch mode.** Renders are serialized behind one lock. Measure
+  GPU utilisation in a batch; if the device idles, use a small pool of
+  `GpuRenderPipeline`s (each holds its own buffers, so size the pool from
+  `GpuDevice.MemorySize` and the image size).
+- [ ] **Benchmark mode:** add a CPU-vs-GPU column (render the same file both
+  ways) so Mige reports its own speed-up.
+- [ ] **Once a GPU render fails with out-of-memory, skip the GPU** for files at least
+  that large for the rest of the batch, instead of trying each time.
+- [ ] HDR profiles always use the CPU (`CanRender` declines them); upstream
+  item if HDR files become common.
+
+## Focus B — Photoshop / Camera Raw sliders (Mige implements them)
+
+**Decision:** Mige supports as many Camera Raw / Lightroom develop settings
+as it can, itself. dngSharp only applies a few (exposure, look, highlight
+recovery) and its own slider work is still undecided, so Mige does not
+wait for it. Default output stays dngSharp's native render; sliders apply
+only when asked (`--xmp-develop`, plus per-slider CLI overrides).
+
+Adobe does not publish the Process Version 2012+ algorithms, so every
+slider beyond exposure is an approximation. Each one is fitted and measured
+against Photoshop-exported JPEGs (mean ΔE), not just "looks right".
+
+### Where each slider plugs in
+
+dngSharp's public API leaves four places to change a render without
+forking it. The first two run on CPU **and** GPU, because the GPU backend
+uses the same profile and settings:
+
+1. **`RenderSettings`:** `Exposure`, `Look`, `RecoverHighlights`.
+2. **Profile override** (`RenderSettings.ProfileOverride` = a copy of the
+   profile): `DngCameraProfile.ToneCurve` and `LookTable` are settable.
+   A global tone slider becomes extra points composed into the tone curve.
+   A colour slider becomes edits to the 3-D HSV look table (hue shift, sat
+   scale, value scale per hue/sat/value cell).
+3. **Stage 3 gains:** `ProfileEdits(RedGain, BlueGain).ApplyGains(prepared)`
+   scales camera values before the colour matrix, which is how white
+   balance changes in a real DNG (matches `DngCopier` output).
+4. **Post-render pixels:** `DngRenderer.RenderLinear` (float, linear) or
+   the 8/16-bit output, in Mige: spatial filters, geometry and anything
+   local. CPU only unless Mige adds its own GPU kernels.
+
+| Camera Raw setting (`crs:`) | Hook | GPU | Fidelity tier |
+|---|---|---|---|
+| Exposure2012 | 1 | yes | exact (native exposure) |
+| Look / profile (`Look`) | 1 | yes | dngSharp's; add Look `Amount` by blending the table |
+| Temperature, Tint (custom WB), `WhiteBalance` presets | 3 | yes | well defined: Temperature/Tint → xy (dngSharp has the `dng_temperature` port) → camera neutral → red/blue gains |
+| Contrast2012 | 2 | yes | global S-curve around mid-grey; fit |
+| Whites2012, Blacks2012 | 2 | yes | curve end points / toe and shoulder; fit |
+| Highlights2012, Shadows2012 | 2, then 4 | yes / no | phase 1: global curve (fast, GPU); phase 2: local, edge-aware (guided or bilateral filter on luminance) as in PV2012 |
+| ToneCurvePV2012 (+ Red/Green/Blue), parametric curve (`ParametricShadows`…, split points) | 2 | yes | exact maths, placement approximated (dngSharp already does this for a Look's curve) |
+| Saturation, Vibrance | 2 | yes | look-table sat scale; Vibrance weighted towards low saturation with skin-hue protection |
+| HSL: `HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*` (8 colours) | 2 | yes | look-table cells by hue band; good fit expected |
+| Colour grading / split toning (`SplitToning*`, `ColorGrade*`) | 2 or 4 | partly | tint by luminance band |
+| ConvertToGrayscale, B&W mix (`GrayMixer*`) | 2 or 4 | partly | |
+| Clarity2012, Texture, Dehaze | 4 | no | local contrast at different radii; Dehaze needs a dark-channel estimate. Approximate. |
+| Sharpness, `SharpenRadius/Detail/EdgeMasking` | 4 | no | unsharp mask with edge mask |
+| LuminanceSmoothing, ColorNoiseReduction | 4 | no | approximate denoise; lowest priority |
+| PostCropVignette*, Grain* | 4 | no | well defined enough to match closely |
+| Crop (`CropTop/Left/Bottom/Right`, `CropAngle`), `HasCrop` | 4 | n/a | exact: crop and rotate after render (after orientation) |
+| Lens profile corrections, `PerspectiveUpright`, Transform | — | — | out of scope unless DNG opcodes carry them (those already apply) |
+| Masks, healing, AI features | — | — | out of scope |
+
+### Steps
+
+- [ ] **Prereq:** P1 `DngRenderer` switch (all hooks need
+  `PreparedNegative`).
+- [ ] **XMP model.** `Mige.Codecs.Dng/Develop/DevelopSettings` record
+  parsed from the `crs:` namespace: every slider above, with Process
+  Version, defaults = no edit. Source order: CLI override > sidecar
+  `<name>.xmp` > XMP embedded in the DNG (`PreparedNegative.Xmp`). List any
+  `crs:` property that is set but not applied (and
+  `CreativeLook.Unsupported`) in verbose output.
+- [ ] **Develop pipeline.** One `DevelopRenderer` that turns
+  `(PreparedNegative, DevelopSettings)` into gains (hook 3), a profile
+  override (hook 2), `RenderSettings` (hook 1) and a post-render step list
+  (hook 4), then renders through the chosen backend (CPU or GPU). Each
+  slider is its own small, testable class.
+- [ ] **Reference set and fitting harness.** DNGs with Photoshop edits +
+  Photoshop's JPEG exports for each, including one file per slider at
+  ±50/±100 with everything else at 0. A `tools/` script renders each with
+  `--xmp-develop` and reports mean/p99 ΔE per slider. Fit curve shapes to
+  these single-slider files, then check the combined files. dngSharp's
+  test pairs (266 files) may be reusable — ask upstream.
+- [ ] Implementation order (most used first, cheapest first, GPU-friendly
+  first):
+  1. Exposure + Look (+ Look amount) + Crop/angle — mostly wiring.
+  2. Temperature/Tint and WB presets.
+  3. Whites, Blacks, Contrast, then Highlights/Shadows as global curves.
+  4. Tone curve panel (point and parametric, per channel).
+  5. Saturation, Vibrance, HSL.
+  6. Vignette, grain, grayscale/B&W mix, colour grading.
+  7. Sharpening, Clarity, Texture, Dehaze, local Highlights/Shadows.
+  8. Noise reduction.
+- [ ] **CLI.** `--xmp-develop` (apply the file's settings), `--no-xmp`
+  (ignore them), per-slider overrides such as `--set Contrast2012=+20`,
+  `--look-dir` for Camera Raw profile folders on machines without Photoshop.
+- [ ] **Non-DNG raws.** LibRaw's `dcraw_emu` ignores Camera Raw edits. Route
+  raws with a sidecar through the DNG path (convert raw → DNG in memory if
+  dngSharp gains that, or with Adobe DNG Converter where installed), or
+  apply only hooks 3–4 to LibRaw output. Decide after the DNG path works.
+- [ ] **Upstream.** Offer the global sliders back to dngSharp's
+  `lightroom-basic-sliders` item once they measure well, so both share one
+  implementation. Ask upstream for a public white-balance override in
+  `RenderSettings` (today `DngShared.AsShotNeutral` has a private setter,
+  so Mige must use `ProfileEdits` gains).
+
+## P2 — New options worth exposing in the CLI
+
+All are opt-in fields on `RenderSettings`; defaults match native.
+
+- [ ] `--exposure <stops>` → `RenderSettings.Exposure` (native
+  `SetExposure`).
+- [ ] `--recover-highlights` → `RecoverHighlights` (rebuilds clipped channels
+  instead of the camera-white clip; SDR only).
+- [ ] `--linear-negative-exposure` → `LinearNegativeExposure`.
+- XMP exposure and Lightroom look: see Focus B (`--xmp-develop`).
+- [ ] `--color-space srgb|adobergb|prophoto|p3|rec2020` →
+  `RenderSettings.ColorSpace`. Needs ICC tagging in the encoders, so it
+  depends on the wide-gamut item below.
+- [ ] Batch mode: `Prepare` once per file is the slow part. If a batch ever
+  renders one file several ways (benchmarks, multiple formats), reuse the
+  `PreparedNegative`.
+
+## P3 — Core model (unlocks higher-quality output)
+
+- [ ] **16-bit output.** `DngRenderer.RenderRgb16` gives 16-bit sRGB, but
+  `DecodedImage` is fixed at RGB24. Adding a 16-bit variant would let
+  PNG/TIFF/AVIF/JPEG XL keep the extra precision from raw sources.
+- [ ] **Wide gamut / HDR.** `RenderLinear` + `DngRenderer.IsHdrOutput` give
+  linear float output for HDR profiles and P3/Rec.2020 primaries. Needs
+  `DecodedImage` to carry a colour space and the AVIF/JXL encoders to tag
+  it (CICP/ICC).
+- [ ] **Pass a `DngHost`.** All render entry points take an optional
+  `DngHost` for threads and allocation; batch conversion could share one to
+  bound parallelism.
+
+## P4 — Housekeeping
+
+- [ ] Update `DngImageDecoder`'s doc comment and README ("Transparency-mask
+  compositing is intentionally not ported"): no longer true once
+  `DngRenderer` is used.
+- [ ] Known upstream gaps Mige inherits (no action here, track on upgrade):
+  only Bayer CFA demosaic (bilinear); ShadowScale and Stage3Gain fixed at
+  1.0; per-profile gain maps in `ExtraCameraProfiles` not read; saturated
+  out-of-gamut colours clip differently from native. See dngSharp's
+  `docs/plans/remaining-work.md`.

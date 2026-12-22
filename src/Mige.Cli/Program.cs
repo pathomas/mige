@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using Mige.Codecs.Avif;
 using Mige.Codecs.Common;
+using DngSharp.Dng.Sdk.Gpu;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Gpu;
 using Mige.Codecs.Heif;
 using Mige.Codecs.JpegXl;
 using Mige.Codecs.Jpegli;
@@ -20,6 +22,9 @@ internal static class Program
 {
     private static readonly object ConsoleLock = new();
     private const int ProgressBarWidth = 30;
+
+    /// <summary>True while a progress bar is drawn on the current console line.</summary>
+    private static bool _progressLineActive;
 
     /// <summary>
     /// Format tokens exercised by <c>benchmark</c> mode — the fixed set this
@@ -41,7 +46,16 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
-        RegisterBuiltIns();
+        if (!TryExtractGpuOption(ref args, out GpuBackend? gpuBackend, out string? gpuError))
+        {
+            Console.Error.WriteLine($"error: {gpuError}");
+            PrintUsage();
+            return 2;
+        }
+
+        // Disposed on exit; opens the device lazily, on the first DNG rendered.
+        using GpuDngRenderBackend? gpu = gpuBackend is { } b ? new GpuDngRenderBackend(b, WriteNote) : null;
+        RegisterBuiltIns(gpu);
 
         if (args.Length > 0 && string.Equals(args[0], "benchmark", StringComparison.OrdinalIgnoreCase))
         {
@@ -127,14 +141,16 @@ internal static class Program
             return 2;
         }
 
-        var items = matches
-            .Select(file => new BatchWorkItem(file, ComputeOutputPath(file, outputDirectory, format)))
-            .ToList();
+        var items = ComputeBatchOutputPaths(matches, outputDirectory, format);
 
         var stopwatch = Stopwatch.StartNew();
         WriteProgressLine(0, items.Count, stopwatch.Elapsed);
 
-        var progress = new Progress<BatchProgressEvent>(e => ReportProgress(e, stopwatch));
+        // Synchronous (not System.Progress<T>): a console app has no
+        // SynchronizationContext, so Progress<T> would post callbacks to the
+        // thread pool, letting them run out of order and after the summary.
+        int highestCompleted = 0;
+        var progress = new SynchronousProgress<BatchProgressEvent>(e => ReportProgress(e, stopwatch, ref highestCompleted));
         var batchConverter = new BatchConverter();
         BatchResult result = await batchConverter.ConvertBatchAsync(
             items, format, options: null, maxDegreeOfParallelism: DefaultMaxParallelism, progress);
@@ -247,8 +263,15 @@ internal static class Program
 
             foreach (var (token, _) in formats)
             {
+                // Name files with a real extension (jpegli -> .jpg). When the
+                // extension differs from the token, tag the name with the
+                // token so e.g. "jpg" and "jpegli" outputs don't collide.
                 string baseName = Path.GetFileNameWithoutExtension(inputFile);
-                string outputPath = Path.Combine(inputOutputDir, $"{baseName}.{token}");
+                string extension = FileExtensionForFormat(token);
+                string fileName = string.Equals(extension, token, StringComparison.OrdinalIgnoreCase)
+                    ? $"{baseName}.{extension}"
+                    : $"{baseName}-{token}.{extension}";
+                string outputPath = Path.Combine(inputOutputDir, fileName);
                 items.Add(new BenchmarkWorkItem(inputFile, token, outputPath));
             }
         }
@@ -257,7 +280,7 @@ internal static class Program
         WriteProgressLine(0, items.Count, stopwatch.Elapsed);
 
         int completed = 0;
-        var progress = new Progress<BenchmarkResultEntry>(e =>
+        var progress = new SynchronousProgress<BenchmarkResultEntry>(e =>
         {
             int nowCompleted = Interlocked.Increment(ref completed);
             lock (ConsoleLock)
@@ -376,27 +399,57 @@ internal static class Program
     }
 
     /// <summary>
-    /// Computes the destination path for a single file in a wildcard batch:
-    /// same base name as the source, re-extensioned to <paramref name="format"/>,
-    /// placed in <paramref name="outputDirectory"/> if given (otherwise next to
-    /// the source file). If that would keep the source file's original
-    /// extension unchanged, an "-m" suffix is inserted to avoid overwriting it.
+    /// Maps an output format token to the file extension its output should
+    /// carry. Most tokens are already real extensions; tokens that name an
+    /// encoder rather than a file type (e.g. "jpegli", which writes JPEG)
+    /// map to the extension of the format they produce.
     /// </summary>
-    private static string ComputeOutputPath(string inputFile, string? outputDirectory, string format)
+    private static string FileExtensionForFormat(string format) => format.ToLowerInvariant() switch
     {
-        string baseName = Path.GetFileNameWithoutExtension(inputFile);
-        string sourceExtension = Path.GetExtension(inputFile).TrimStart('.');
-        string targetExtension = format.ToLowerInvariant();
+        "jpegli" => "jpg",
+        var other => other,
+    };
 
-        string fileName = string.Equals(sourceExtension, targetExtension, StringComparison.OrdinalIgnoreCase)
-            ? $"{baseName}-m.{targetExtension}"
-            : $"{baseName}.{targetExtension}";
+    /// <summary>
+    /// Computes the destination path for every file in a wildcard batch:
+    /// same base name as the source, re-extensioned for <paramref name="format"/>,
+    /// placed in <paramref name="outputDirectory"/> if given (otherwise next to
+    /// the source file). If a destination already exists on disk, equals any
+    /// input file of the batch, or equals another item's destination, an "-m"
+    /// (then "-m2", "-m3", ...) suffix is inserted, so batch mode never
+    /// overwrites an existing file and no two workers write the same file.
+    /// </summary>
+    private static List<BatchWorkItem> ComputeBatchOutputPaths(
+        IReadOnlyList<string> inputFiles, string? outputDirectory, string format)
+    {
+        // Windows/macOS file systems are case-insensitive by default; Linux is not.
+        var pathComparer = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        var reserved = new HashSet<string>(inputFiles.Select(Path.GetFullPath), pathComparer);
+        string extension = FileExtensionForFormat(format);
 
-        string directory = outputDirectory ?? Path.GetDirectoryName(Path.GetFullPath(inputFile)) ?? ".";
-        return Path.Combine(directory, fileName);
+        var items = new List<BatchWorkItem>(inputFiles.Count);
+        foreach (string inputFile in inputFiles)
+        {
+            string baseName = Path.GetFileNameWithoutExtension(inputFile);
+            string directory = outputDirectory is not null
+                ? Path.GetFullPath(outputDirectory)
+                : Path.GetDirectoryName(Path.GetFullPath(inputFile)) ?? Path.GetFullPath(".");
+
+            string outputPath = Path.Combine(directory, $"{baseName}.{extension}");
+            for (int attempt = 1; reserved.Contains(outputPath) || Path.Exists(outputPath); attempt++)
+            {
+                string suffix = attempt == 1 ? "-m" : $"-m{attempt}";
+                outputPath = Path.Combine(directory, $"{baseName}{suffix}.{extension}");
+            }
+
+            reserved.Add(outputPath);
+            items.Add(new BatchWorkItem(inputFile, outputPath));
+        }
+
+        return items;
     }
 
-    private static void ReportProgress(BatchProgressEvent e, Stopwatch stopwatch)
+    private static void ReportProgress(BatchProgressEvent e, Stopwatch stopwatch, ref int highestCompleted)
     {
         lock (ConsoleLock)
         {
@@ -405,8 +458,22 @@ internal static class Program
                 ClearProgressLine();
                 Console.Error.WriteLine($"error: {Path.GetFileName(e.Item.InputPath)}: {e.Error.Message}");
             }
-            WriteProgressLine(e.Completed, e.Total, stopwatch.Elapsed);
+            // Workers increment the counter before reporting, so two reports
+            // can arrive in either order — never draw the bar going backwards.
+            highestCompleted = Math.Max(highestCompleted, e.Completed);
+            WriteProgressLine(highestCompleted, e.Total, stopwatch.Elapsed);
         }
+    }
+
+    /// <summary>
+    /// An <see cref="IProgress{T}"/> that invokes its handler inline on the
+    /// reporting thread, unlike <see cref="Progress{T}"/>, which posts to the
+    /// captured SynchronizationContext (the thread pool in a console app) and
+    /// so can run handlers late and out of order.
+    /// </summary>
+    private sealed class SynchronousProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 
     private static void WriteProgressLine(int completed, int total, TimeSpan elapsed)
@@ -415,21 +482,24 @@ internal static class Program
         int filled = (int)Math.Round(ProgressBarWidth * fraction);
         string bar = new string('#', filled) + new string(' ', ProgressBarWidth - filled);
         Console.Write($"\r[{bar}] {completed}/{total} ({fraction * 100:0}%) elapsed {FormatElapsed(elapsed)}");
+        _progressLineActive = true;
     }
 
     private static void ClearProgressLine()
     {
         Console.Write("\r" + new string(' ', 100) + "\r");
+        _progressLineActive = false;
     }
 
     private static string FormatElapsed(TimeSpan elapsed) =>
         $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
 
-    private static void RegisterBuiltIns()
+    private static void RegisterBuiltIns(GpuDngRenderBackend? gpu)
     {
-        DecoderRegistry.Default.Register(new DngImageDecoder());
+        DecoderRegistry.Default.Register(new DngImageDecoder(gpu, WriteNote));
         DecoderRegistry.Default.Register(new LibRawImageDecoder());
         DecoderRegistry.Default.Register(new HeifImageDecoder());
+        DecoderRegistry.Default.Register(new CommonImageDecoder());
 
         EncoderRegistry.Default.Register(new JpegImageEncoder());
         EncoderRegistry.Default.Register(new PngImageEncoder());
@@ -438,6 +508,58 @@ internal static class Program
         EncoderRegistry.Default.Register(new JpegliImageEncoder());
         EncoderRegistry.Default.Register(new AvifImageEncoder());
         EncoderRegistry.Default.Register(new JpegXlImageEncoder());
+    }
+
+    /// <summary>
+    /// Removes <c>--gpu &lt;mode&gt;</c> from <paramref name="args"/> (it applies to
+    /// every mode, including <c>benchmark</c>). Modes: <c>auto</c> (default:
+    /// CUDA, then OpenCL, else CPU), <c>cuda</c>, <c>opencl</c>, <c>off</c>.
+    /// <paramref name="backend"/> is null for <c>off</c>.
+    /// </summary>
+    private static bool TryExtractGpuOption(ref string[] args, out GpuBackend? backend, out string? error)
+    {
+        backend = GpuBackend.Auto;
+        error = null;
+        var rest = new List<string>(args.Length);
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] != "--gpu")
+            {
+                rest.Add(args[i]);
+                continue;
+            }
+
+            if (i + 1 >= args.Length)
+            {
+                error = "--gpu requires a value (auto, cuda, opencl or off)";
+                return false;
+            }
+
+            string mode = args[++i];
+            switch (mode.ToLowerInvariant())
+            {
+                case "auto": backend = GpuBackend.Auto; break;
+                case "cuda": backend = GpuBackend.Cuda; break;
+                case "opencl": backend = GpuBackend.OpenCL; break;
+                case "off": backend = null; break;
+                default:
+                    error = $"unknown --gpu mode '{mode}' (expected auto, cuda, opencl or off)";
+                    return false;
+            }
+        }
+
+        args = [.. rest];
+        return true;
+    }
+
+    /// <summary>Writes a non-fatal note to stderr without garbling the progress bar.</summary>
+    private static void WriteNote(string message)
+    {
+        lock (ConsoleLock)
+        {
+            if (_progressLineActive) ClearProgressLine();
+            Console.Error.WriteLine($"note: {message}");
+        }
     }
 
     private static bool TryParseArgs(
@@ -480,23 +602,27 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine();
-        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>]");
-        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt>");
-        Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>]");
+        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--gpu <mode>]");
+        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--gpu <mode>]");
+        Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>]");
         Console.Error.WriteLine();
         Console.Error.WriteLine("  <input>          path to the source image (e.g. photo.dng)");
         Console.Error.WriteLine("  <output>         path to write the converted image to (e.g. out.jpg)");
         Console.Error.WriteLine("  --format <fmt>   override the output format instead of inferring");
         Console.Error.WriteLine("                   it from <output>'s extension (e.g. --format webp)");
+        Console.Error.WriteLine("  --gpu <mode>     where DNG colour rendering runs: auto (default; CUDA,");
+        Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
+        Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");
+        Console.Error.WriteLine("                   fail on it (e.g. out of device memory) use the CPU.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("wildcard mode: when <input> contains * or ? (e.g. photos\\*.dng), every");
         Console.Error.WriteLine("matching file is converted concurrently through an internal queue, with");
         Console.Error.WriteLine("progress shown as a live progress bar. --format is required in this mode.");
         Console.Error.WriteLine("[output-dir], if given, must be an existing directory; each converted file");
         Console.Error.WriteLine("keeps its source base name there. If omitted, files are written next to");
-        Console.Error.WriteLine("their source. If the resulting extension matches the source file's own");
-        Console.Error.WriteLine("extension, an '-m' suffix is inserted (e.g. photo.tif -> photo-m.tif) so");
-        Console.Error.WriteLine("the original is never overwritten.");
+        Console.Error.WriteLine("their source. Existing files are never overwritten: if the output name is");
+        Console.Error.WriteLine("already taken (on disk or by another file in the batch), an '-m' suffix is");
+        Console.Error.WriteLine("inserted (e.g. photo.tif -> photo-m.tif, then photo-m2.tif, ...).");
         Console.Error.WriteLine();
         Console.Error.WriteLine("benchmark mode: converts each <input> (literal file or wildcard, one or");
         Console.Error.WriteLine("more) to every built-in output format, one conversion at a time (no");

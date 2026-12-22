@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- ILGPU compiles kernels at runtime by reflection: not AOT/trim safe.
+         Kept in its own project so the CPU decoder stays free of it. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>false</IsTrimmable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mige.Codecs.Dng\Mige.Codecs.Dng.csproj" />
+    <!-- dngSharp's ILGPU render backend (CUDA / OpenCL). Version must match
+         DngSharp.Dng.Sdk exactly: the package pins it. -->
+    <PackageReference Include="DngSharp.Dng.Sdk.Gpu" />
+  </ItemGroup>
+
+</Project>

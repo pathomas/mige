@@ -111,7 +111,7 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
                     cancellationToken.ThrowIfCancellationRequested();
                     converter.Convert(item.InputPath, item.OutputPath, format, options);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     // Isolate per-item failures (a bad/corrupt source file, a
                     // codec-specific decode error, missing external tool,
