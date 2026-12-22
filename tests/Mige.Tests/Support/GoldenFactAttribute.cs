@@ -9,7 +9,7 @@ public sealed class GoldenFactAttribute : FactAttribute
     public GoldenFactAttribute()
     {
         if (GoldenData.Availability == GoldenAvailability.Skip)
-            Skip = "dngSharp golden data not found (set MIGE_DNGSHARP_ROOT, or MIGE_GOLDEN_REQUIRED=1 to fail instead)";
+            Skip = GoldenData.SkipReason;
     }
 }
 
@@ -19,6 +19,6 @@ public sealed class GoldenTheoryAttribute : TheoryAttribute
     public GoldenTheoryAttribute()
     {
         if (GoldenData.Availability == GoldenAvailability.Skip)
-            Skip = "dngSharp golden data not found (set MIGE_DNGSHARP_ROOT, or MIGE_GOLDEN_REQUIRED=1 to fail instead)";
+            Skip = GoldenData.SkipReason;
     }
 }

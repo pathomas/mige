@@ -8,6 +8,9 @@ internal enum GoldenAvailability { Run, Skip, Fail }
 /// </summary>
 public static class GoldenData
 {
+    internal const string SkipReason =
+        "dngSharp golden data not found (set MIGE_DNGSHARP_ROOT, or MIGE_GOLDEN_REQUIRED=1 to fail instead)";
+
     private const string RootEnvVar = "MIGE_DNGSHARP_ROOT";
     private const string RequiredEnvVar = "MIGE_GOLDEN_REQUIRED";
     private const string MissingMessage =

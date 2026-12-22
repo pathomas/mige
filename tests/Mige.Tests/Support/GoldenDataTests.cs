@@ -14,10 +14,18 @@ public class GoldenDataTests
     [Fact]
     public void Env_value_set_but_invalid_does_not_fall_back_to_the_sibling()
     {
-        string repo = Directory.CreateTempSubdirectory().FullName;              // <tmp>/repo-xxx
-        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(repo)!, "dngSharp", "tests", "golden"));
-        Assert.Null(GoldenData.FindRoot(envValue: @"X:\none", repoRoot: repo));
-        Assert.NotNull(GoldenData.FindRoot(envValue: null, repoRoot: repo));
+        string parent = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string repo = Directory.CreateDirectory(Path.Combine(parent, "repo")).FullName;
+            Directory.CreateDirectory(Path.Combine(parent, "dngSharp", "tests", "golden"));
+            Assert.Null(GoldenData.FindRoot(envValue: @"X:\none", repoRoot: repo));
+            Assert.NotNull(GoldenData.FindRoot(envValue: null, repoRoot: repo));
+        }
+        finally
+        {
+            Directory.Delete(parent, recursive: true);
+        }
     }
 
     [GoldenFact]
