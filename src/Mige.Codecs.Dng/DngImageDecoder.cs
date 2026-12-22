@@ -84,9 +84,9 @@ public sealed class DngImageDecoder : IImageDecoder
             var container = DngContainer.Parse(dngStream);
             prepared = DngRenderer.Prepare(dngStream, container, CreateCodecRegistry());
         }
-        catch (DngException ex)
+        catch (Exception ex) when (IsUnreadableFile(ex))
         {
-            throw new MigeConversionException($"Dng decoder: {ex.Message}", ex);
+            throw ToConversionException(ex);
         }
 
         if (prepared.MaskWarning is { } maskWarning) _diagnostics?.Invoke($"Dng decoder: {maskWarning}");
@@ -129,11 +129,24 @@ public sealed class DngImageDecoder : IImageDecoder
         {
             return DngRenderer.RenderRgb8(prepared, settings);
         }
-        catch (DngException ex)
+        catch (Exception ex) when (IsUnreadableFile(ex))
         {
-            throw new MigeConversionException($"Dng decoder: {ex.Message}", ex);
+            throw ToConversionException(ex);
         }
     }
+
+    // dngSharp reports most damage as DngException, but truncated or corrupt data also
+    // surfaces as InvalidOperationException, AggregateException (parallel tile decode),
+    // IndexOutOfRangeException and the like. All of those mean "this file cannot be read".
+    // Cancellation and out-of-memory are not file problems and propagate unchanged.
+    private static bool IsUnreadableFile(Exception ex) =>
+        ex is not (OperationCanceledException or OutOfMemoryException or MigeConversionException)
+        && !(ex is AggregateException agg && agg.Flatten().InnerExceptions.Any(e => e is OperationCanceledException or OutOfMemoryException));
+
+    private static MigeConversionException ToConversionException(Exception ex) =>
+        ex is DngException
+            ? new MigeConversionException($"Dng decoder: {ex.Message}", ex)
+            : new MigeConversionException($"Dng decoder: could not read the file: {ex.Message}", ex);
 
     private static CodecRegistry CreateCodecRegistry()
     {
