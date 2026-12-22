@@ -7,6 +7,7 @@ using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Jxl;
 using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng.Develop;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng;
@@ -30,6 +31,7 @@ public sealed class DngImageDecoder : IImageDecoder
 {
     private readonly IRenderBackend? _accelerated;
     private readonly Action<string>? _diagnostics;
+    private readonly DngDecodeOptions _options;
 
     /// <summary>CPU-only decoder.</summary>
     public DngImageDecoder()
@@ -44,12 +46,18 @@ public sealed class DngImageDecoder : IImageDecoder
     /// </param>
     /// <param name="diagnostics">
     /// Optional sink for non-fatal notes: parts of the file dngSharp skipped,
-    /// and accelerated renders that failed and fell back to the CPU.
+    /// accelerated renders that failed and fell back to the CPU, and Camera Raw
+    /// settings that could not be read or applied.
     /// </param>
-    public DngImageDecoder(IRenderBackend? acceleratedBackend, Action<string>? diagnostics = null)
+    /// <param name="options">
+    /// Render and develop options; null for <see cref="DngDecodeOptions.Default"/>,
+    /// which renders exactly as dngSharp does with default settings.
+    /// </param>
+    public DngImageDecoder(IRenderBackend? acceleratedBackend, Action<string>? diagnostics = null, DngDecodeOptions? options = null)
     {
         _accelerated = acceleratedBackend;
         _diagnostics = diagnostics;
+        _options = options ?? DngDecodeOptions.Default;
     }
 
     public string Name => "Dng";
@@ -75,8 +83,18 @@ public sealed class DngImageDecoder : IImageDecoder
         return little || big;
     }
 
-    public DecodedImage Decode(Stream stream)
+    public DecodedImage Decode(Stream stream) => Decode(stream, new DecodeContext());
+
+    /// <summary>
+    /// Decodes and renders <paramref name="stream"/>. With develop processing enabled
+    /// (<see cref="DngDecodeOptions.DevelopEnabled"/>) the Camera Raw settings come from the
+    /// <c>&lt;name&gt;.xmp</c> sidecar next to <see cref="DecodeContext.SourcePath"/> when there is one,
+    /// otherwise from the XMP embedded in the file, with <see cref="DngDecodeOptions.Overrides"/> on top.
+    /// </summary>
+    public DecodedImage Decode(Stream stream, DecodeContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         PreparedNegative prepared;
         try
         {
@@ -89,25 +107,76 @@ public sealed class DngImageDecoder : IImageDecoder
             throw ToConversionException(ex);
         }
 
-        if (prepared.MaskWarning is { } maskWarning) _diagnostics?.Invoke($"Dng decoder: {maskWarning}");
-        if (prepared.SemanticMaskWarning is { } semanticWarning) _diagnostics?.Invoke($"Dng decoder: {semanticWarning}");
+        // Each note at most once per file: a step or the plan may report the same problem twice.
+        var noted = new HashSet<string>(StringComparer.Ordinal);
+        void Note(string message)
+        {
+            if (_diagnostics is { } sink && noted.Add(message)) sink($"Dng decoder: {message}");
+        }
 
-        var settings = new RenderSettings();
-        byte[] rgb = Render(prepared, settings);
+        if (prepared.MaskWarning is { } maskWarning) Note(maskWarning);
+        if (prepared.SemanticMaskWarning is { } semanticWarning) Note(semanticWarning);
 
-        int width = (int)prepared.Stage3.Bounds.W;
-        int height = (int)prepared.Stage3.Bounds.H;
+        var settings = _options.DevelopEnabled ? ReadSettings(prepared, context, Note) : DevelopSettings.Empty;
+        if (_options.Overrides is { } overrides) settings = settings.With(overrides);
+
+        var plan = DevelopRenderer.Plan(prepared, settings, _options);
+        foreach (string note in plan.Notes) Note(note);
+        if (plan.Unapplied.Count > 0) Note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
+
+        byte[] rgb = Render(plan.Negative, plan.Settings);
+
+        int width = (int)plan.Negative.Stage3.Bounds.W;
+        int height = (int)plan.Negative.Stage3.Bounds.H;
         // Native dng_validate turns the final image upright for its Orientation
         // tag (or the XMP tiff:Orientation fallback); do the same, since the
         // encoders write no orientation metadata.
-        var orientation = DngOrientation.FromTiff(prepared.Orientation);
-        if (orientation.IsValid && prepared.Orientation != 1)
+        var orientation = DngOrientation.FromTiff(plan.Negative.Orientation);
+        if (orientation.IsValid && plan.Negative.Orientation != 1)
         {
             (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
         }
 
-        return new DecodedImage(width, height, rgb);
+        // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
+        var image = new DecodedImage(width, height, rgb);
+        foreach (var step in plan.PostSteps) image = step.Apply(image, Note);
+        return image;
     }
+
+    // Settings source order (the caller applies overrides on top): sidecar, then embedded XMP.
+    // A sidecar that cannot be read or parsed falls back to the embedded XMP with one note; embedded
+    // XMP that cannot be parsed gives no settings with one note. Neither fails the conversion.
+    private static DevelopSettings ReadSettings(PreparedNegative prepared, DecodeContext context, Action<string> note)
+    {
+        if (XmpSidecar.TryRead(context.SourcePath, out byte[] sidecar, out string? problem))
+        {
+            try
+            {
+                return DevelopSettings.Parse(sidecar);
+            }
+            catch (FormatException ex)
+            {
+                note($"sidecar '{SidecarName(context.SourcePath)}' ignored, using the XMP in the file: {ex.Message}");
+            }
+        }
+        else if (problem is not null)
+        {
+            note($"{problem}; using the XMP in the file");
+        }
+
+        try
+        {
+            return DevelopSettings.Parse(prepared.Xmp.Span);
+        }
+        catch (FormatException ex)
+        {
+            note($"the XMP in the file is not valid, Camera Raw settings ignored: {ex.Message}");
+            return DevelopSettings.Empty;
+        }
+    }
+
+    private static string SidecarName(string? sourcePath) =>
+        Path.GetFileNameWithoutExtension(sourcePath) + ".xmp";
 
     private byte[] Render(PreparedNegative prepared, RenderSettings settings)
     {

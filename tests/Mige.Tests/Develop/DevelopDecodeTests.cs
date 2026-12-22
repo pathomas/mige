@@ -1,0 +1,179 @@
+using DngSharp.Dng.Sdk.Container;
+using DngSharp.Dng.Sdk.IO;
+using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Gpu;
+using Mige.Core;
+using Mige.Tests.Support;
+
+namespace Mige.Tests.Develop;
+
+public sealed class DevelopDecodeTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("mige-develop-").FullName;
+    private int _copies;
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    // Copies a golden sample into its own folder under _dir, so a sidecar never lands next to the original.
+    private string Copy(string sample)
+    {
+        string folder = Path.Combine(_dir, (_copies++).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, sample + ".dng");
+        File.Copy(GoldenData.SamplePath(sample), path);
+        return path;
+    }
+
+    private static void Sidecar(string dngPath, string crsAttributes) =>
+        File.WriteAllText(Path.ChangeExtension(dngPath, ".xmp"), $"""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {crsAttributes}/>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+
+    private static DngImageDecoder Dec(DngDecodeOptions options, List<string>? notes = null) =>
+        new(acceleratedBackend: null, notes is null ? null : notes.Add, options);
+
+    private static DecodedImage Run(DngImageDecoder decoder, string path)
+    {
+        using var stream = File.OpenRead(path);
+        return decoder.Decode(stream, new DecodeContext(path));
+    }
+
+    private static PreparedNegative Prepare(string sample)
+    {
+        using var file = File.OpenRead(GoldenData.SamplePath(sample));
+        using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
+        return DngRenderer.Prepare(stream, DngContainer.Parse(stream), DngImageDecoder.CreateCodecRegistry());
+    }
+
+    private static double Mean(DecodedImage image) => image.Pixels.Average(b => (double)b);
+
+    [GoldenFact]
+    public void Sidecar_exposure_equals_cli_exposure_exactly()
+    {
+        string a = Copy("21_orientation_1"), b = Copy("21_orientation_1");
+        Sidecar(a, """crs:Exposure2012="+1.00" """);
+        Assert.Equal(Run(Dec(new(Exposure: 1.0)), b).Pixels, Run(Dec(new(ApplyXmpDevelop: true)), a).Pixels);
+    }
+
+    [GoldenFact]
+    public void Positive_exposure_brightens()
+    {
+        string p = Copy("21_orientation_1");
+        Assert.True(Mean(Run(Dec(new(Exposure: 1.0)), p)) > Mean(Run(Dec(DngDecodeOptions.Default), p)) + 5);
+    }
+
+    [GoldenFact]
+    public void Sidecar_is_ignored_without_xmp_develop()
+    {
+        string p = Copy("21_orientation_1");
+        Sidecar(p, """crs:Exposure2012="+2.00" """);
+        Assert.Equal(Run(Dec(DngDecodeOptions.Default), Copy("21_orientation_1")).Pixels, Run(Dec(DngDecodeOptions.Default), p).Pixels);
+    }
+
+    [GoldenFact]
+    public void Corrupt_sidecar_falls_back_with_one_note()
+    {
+        string p = Copy("21_orientation_1");
+        File.WriteAllText(Path.ChangeExtension(p, ".xmp"), "<x:xmpmeta><rdf:RDF");
+        var notes = new List<string>();
+        var img = Run(Dec(new(ApplyXmpDevelop: true), notes), p);
+        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, img.Pixels);
+        Assert.Single(notes);
+        Assert.Contains(".xmp", notes[0]);
+    }
+
+    [GoldenFact]
+    public void Sample_premises_hold()
+    {
+        // The sidecar tests use 21_orientation_1 because the file itself carries no XMP to interfere.
+        Assert.True(Prepare("21_orientation_1").Xmp.IsEmpty);
+        Assert.True(Prepare("16_synthetic_rgbtables_background").Xmp.IsEmpty);
+        Assert.False(Prepare("05_PGTM2_unsigned8").Xmp.IsEmpty);
+    }
+
+    [GoldenFact]
+    public void Embedded_xmp_without_camera_raw_settings_renders_as_without_the_flag()
+    {
+        // 05_PGTM2_unsigned8 has an XMP packet (cr_validate history) with no crs: settings.
+        string p = Copy("05_PGTM2_unsigned8");
+        var notes = new List<string>();
+        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, Run(Dec(new(ApplyXmpDevelop: true), notes), p).Pixels);
+        Assert.Empty(notes);
+    }
+
+    [GoldenFact]
+    public void No_xmp_at_all_renders_as_without_the_flag()
+    {
+        // The plan named 05_PGTM2_unsigned8, but it carries an XMP packet; this sample has none.
+        string p = Copy("16_synthetic_rgbtables_background");
+        var notes = new List<string>();
+        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, Run(Dec(new(ApplyXmpDevelop: true), notes), p).Pixels);
+        Assert.Empty(notes);
+    }
+
+    [GoldenFact]
+    public void Overrides_win_over_the_sidecar()
+    {
+        string a = Copy("21_orientation_1"), b = Copy("21_orientation_1");
+        Sidecar(a, """crs:Exposure2012="+2.00" """);
+        var overrides = new Dictionary<string, string> { ["Exposure2012"] = "0.5" };
+        Assert.Equal(Run(Dec(new(Exposure: 0.5)), b).Pixels, Run(Dec(new(ApplyXmpDevelop: true, Overrides: overrides)), a).Pixels);
+    }
+
+    [GoldenFact]
+    public void Unapplied_settings_are_reported_once()
+    {
+        string p = Copy("21_orientation_1");
+        Sidecar(p, """crs:Contrast2012="+20" crs:Vibrance="+10" """);
+        var notes = new List<string>();
+        Run(Dec(new(ApplyXmpDevelop: true), notes), p);
+        Assert.Equal("Dng decoder: Camera Raw settings not applied: Contrast2012, Vibrance", Assert.Single(notes));
+    }
+
+    [GoldenFact]
+    public void Sidecar_crop_is_applied_after_orientation_and_unapplied_settings_are_reported()
+    {
+        string p = Copy("21_orientation_6"); // upright size 64 x 96
+        Assert.Equal((64, 96), Size(Run(Dec(DngDecodeOptions.Default), p)));
+        Sidecar(p, """crs:HasCrop="True" crs:CropTop="0" crs:CropLeft="0" crs:CropBottom="0.5" crs:CropRight="0.5" crs:Contrast2012="+20" """);
+        var notes = new List<string>();
+        var img = Run(Dec(new(ApplyXmpDevelop: true), notes), p);
+        Assert.Equal((32, 48), Size(img));
+        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels[..3], img.Pixels[..3]); // same top-left pixel
+        Assert.Contains(notes, n => n.Contains("not applied") && n.Contains("Contrast2012"));
+    }
+
+    [ReferenceSetTheory] // the user's reference set; sizes are the reference JPEGs'
+    [InlineData("IMG_9630-HDR.dng", 3037, 4556)]
+    [InlineData("IMG_0983-HDR.dng", 5061, 3374)]
+    public void Embedded_crop_gives_the_reference_jpeg_size(string file, int width, int height)
+    {
+        var img = Run(Dec(new(ApplyXmpDevelop: true)), ReferenceSet.Path(file));
+        Assert.InRange(img.Width, width - 1, width + 1);
+        Assert.InRange(img.Height, height - 1, height + 1);
+    }
+
+    [GpuTheory]
+    [InlineData("21_orientation_6")]
+    public void Develop_render_on_gpu_equals_cpu_within_2_codes(string name)
+    {
+        string p = Copy(name);
+        Sidecar(p, """crs:Exposure2012="+0.75" crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.2" crs:CropBottom="0.9" crs:CropRight="0.7" """);
+        using var gpu = new GpuDngRenderBackend();
+        Assert.True(gpu.IsAvailable, "GPU backend reports no device");
+        var notes = new List<string>();
+        var onGpu = Run(new DngImageDecoder(gpu, notes.Add, new DngDecodeOptions(ApplyXmpDevelop: true)), p);
+        var onCpu = Run(Dec(new(ApplyXmpDevelop: true)), p);
+        Assert.DoesNotContain(notes, n => n.Contains("using the CPU"));
+        var stats = ImageDiff.Compare(onGpu, onCpu);
+        Assert.True(stats.Max <= 2, $"{name}: GPU vs CPU max {stats.Max}, mean {stats.Mean:0.000}");
+    }
+
+    private static (int, int) Size(DecodedImage image) => (image.Width, image.Height);
+}
