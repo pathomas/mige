@@ -31,7 +31,16 @@ public static class DevelopRenderer
 
         if (!settings.Packet.IsEmpty)
         {
-            var look = CreativeLook.FromXmp(settings.Packet.Span, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
+            CreativeLook? look = null;
+            try
+            {
+                look = CreativeLook.FromXmp(settings.Packet.Span, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+            {
+                notes.Add($"look could not be read: {ex.Message}");
+            }
+
             if (look is not null)
             {
                 renderSettings = renderSettings with { Look = look };

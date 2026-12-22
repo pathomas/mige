@@ -7,17 +7,33 @@ namespace Mige.Codecs.Dng.Develop;
 /// Camera Raw's crop rectangle: fractions of the upright image, measured from its top-left.
 /// The crop angle is not applied.
 /// </summary>
-public sealed class CropStep(double top, double left, double bottom, double right) : IPostRenderStep
+public sealed class CropStep : IPostRenderStep
 {
+    private readonly double _top, _left, _bottom, _right;
+
+    public CropStep(double top, double left, double bottom, double right)
+    {
+        static bool InRange(double v) => v >= 0 && v <= 1; // false for NaN too
+        if (!InRange(top)) throw new ArgumentOutOfRangeException(nameof(top), top, "must be within 0..1");
+        if (!InRange(left)) throw new ArgumentOutOfRangeException(nameof(left), left, "must be within 0..1");
+        if (!InRange(bottom)) throw new ArgumentOutOfRangeException(nameof(bottom), bottom, "must be within 0..1");
+        if (!InRange(right)) throw new ArgumentOutOfRangeException(nameof(right), right, "must be within 0..1");
+        if (right <= left) throw new ArgumentOutOfRangeException(nameof(right), right, "must be greater than left");
+        if (bottom <= top) throw new ArgumentOutOfRangeException(nameof(bottom), bottom, "must be greater than top");
+        (_top, _left, _bottom, _right) = (top, left, bottom, right);
+    }
+
     public string Name => "crop";
 
     /// <summary>The crop in <paramref name="s"/>, or null with a <paramref name="problem"/> when it is unusable.</summary>
     public static CropStep? TryCreate(DevelopSettings s, out string? problem)
     {
-        double top = s.GetDouble("CropTop", 0);
-        double left = s.GetDouble("CropLeft", 0);
-        double bottom = s.GetDouble("CropBottom", 1);
-        double right = s.GetDouble("CropRight", 1);
+        problem = null;
+        if (!Read(s, "CropTop", 0, out double top, ref problem) | !Read(s, "CropLeft", 0, out double left, ref problem)
+            | !Read(s, "CropBottom", 1, out double bottom, ref problem) | !Read(s, "CropRight", 1, out double right, ref problem))
+        {
+            return null;
+        }
 
         static bool InRange(double v) => v >= 0 && v <= 1; // false for NaN too
         if (!InRange(top) || !InRange(left) || !InRange(bottom) || !InRange(right) || right <= left || bottom <= top)
@@ -31,12 +47,26 @@ public sealed class CropStep(double top, double left, double bottom, double righ
         return new CropStep(top, left, bottom, right);
     }
 
-    public DecodedImage Apply(DecodedImage image)
+    // A missing value is the full-frame default; a present one must be a finite number.
+    private static bool Read(DevelopSettings s, string name, double fallback, out double value, ref string? problem)
     {
-        int x0 = Px(left, image.Width), x1 = Px(right, image.Width);
-        int y0 = Px(top, image.Height), y1 = Px(bottom, image.Height);
+        value = fallback;
+        if (s.GetString(name) is null) return true;
+        if (s.TryGetDouble(name, out value) && double.IsFinite(value)) return true;
+        problem = $"crop ignored: {name} is not a number";
+        return false;
+    }
+
+    public DecodedImage Apply(DecodedImage image, Action<string> note)
+    {
+        int x0 = Px(_left, image.Width), x1 = Px(_right, image.Width);
+        int y0 = Px(_top, image.Height), y1 = Px(_bottom, image.Height);
         int w = x1 - x0, h = y1 - y0;
-        if (w <= 0 || h <= 0) return image;
+        if (w <= 0 || h <= 0)
+        {
+            note("crop ignored: smaller than one pixel");
+            return image;
+        }
         if (w == image.Width && h == image.Height) return image;
 
         var pixels = new byte[checked(w * h * 3)];

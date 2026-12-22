@@ -7,5 +7,6 @@ public interface IPostRenderStep
 {
     string Name { get; }
 
-    DecodedImage Apply(DecodedImage image);
+    /// <param name="note">Receives a message when the step could not do what was asked.</param>
+    DecodedImage Apply(DecodedImage image, Action<string> note);
 }
