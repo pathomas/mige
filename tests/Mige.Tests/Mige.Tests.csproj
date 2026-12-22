@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- No PublishAot: ILGPU fails to initialize under AOT. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="BitMiracle.LibTiff.NET" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mige.Core\Mige.Core.csproj" />
+    <ProjectReference Include="..\..\src\Mige.Codecs.Dng\Mige.Codecs.Dng.csproj" />
+    <ProjectReference Include="..\..\src\Mige.Codecs.Dng.Gpu\Mige.Codecs.Dng.Gpu.csproj" />
+    <ProjectReference Include="..\..\src\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
+    <ProjectReference Include="..\..\src\Mige.Cli\Mige.Cli.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

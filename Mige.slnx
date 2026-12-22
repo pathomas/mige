@@ -11,4 +11,7 @@
     <Project Path="src/Mige.Codecs.LibRaw/Mige.Codecs.LibRaw.csproj" />
     <Project Path="src/Mige.Core/Mige.Core.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Mige.Tests/Mige.Tests.csproj" />
+  </Folder>
 </Solution>

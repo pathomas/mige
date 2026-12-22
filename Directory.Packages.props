@@ -18,5 +18,10 @@
     <!-- GPU render backend (ILGPU). Pins DngSharp.Dng.Sdk to the exact same
          version: always bump the two together. -->
     <PackageVersion Include="DngSharp.Dng.Sdk.Gpu" Version="0.2.2" />
+    <!-- Test project (tests/Mige.Tests). -->
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageVersion Include="BitMiracle.LibTiff.NET" Version="2.4.649" />
   </ItemGroup>
 </Project>
