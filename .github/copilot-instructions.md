@@ -17,8 +17,23 @@ dotnet build Mige.slnx
 dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>]
 ```
 
-There is **no test project yet**. There is no separate lint step — `dotnet
-build` (Nullable enabled, `LangVersion=latest`) is the only gate.
+```powershell
+dotnet test Mige.slnx
+```
+
+runs the xUnit project `tests\Mige.Tests`. There is no separate lint step —
+`dotnet build` (Nullable enabled, `LangVersion=latest`, 0 warnings) and the
+tests are the gate.
+
+Render tests read the DNG SDK samples and native `dng_validate` references
+from a dngSharp checkout at `..\dngSharp` (next to this repo) or at
+`MIGE_DNGSHARP_ROOT`; they skip when it is absent (a set but invalid
+`MIGE_DNGSHARP_ROOT` does not fall back to the sibling folder). Set
+`MIGE_GOLDEN_REQUIRED=1` to make a missing checkout a failure instead, so a
+misconfigured machine cannot report green by skipping. GPU parity tests skip
+without a CUDA/OpenCL device. CI has neither a checkout nor a GPU, so it runs
+only the fake-based and option-parsing tests; run the full set locally.
+Don't copy Adobe's samples or dngSharp's golden TIFFs into this repo.
 
 A normal `dotnet build` never touches git/CMake/native toolchains and never
 needs the optional codec tools below to be present — every native codec
@@ -40,11 +55,12 @@ in it (read other versions with `git show <tag>:<path>`).
 (`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8` →
 `OrientedImage.Rotate`), not by re-wiring dngSharp's pipeline stages itself:
 `DngRenderer` is what dngSharp validates against native `dng_validate`. To
-check a change, render the DNG SDK samples
-(`H:\git\dngSharp\dng_sdk_1_7_1\sample_files\*.dng`) to PNG with
-`--gpu off` and `--gpu auto` and diff them against dngSharp's native renders
-(`H:\git\dngSharp\tests\golden\<sample>\rendered.tif`); today both paths are
-within 1 code on all 14.
+check a change, run `dotnet test Mige.slnx` with the dngSharp checkout
+present: it renders the DNG SDK samples on the CPU and (with a device) the
+GPU and diffs them against dngSharp's native renders
+(`tests\golden\<sample>\rendered.tif`); both paths are within 1 code on all
+14. With no `--gpu` option Mige renders on the GPU when one is available
+(default `auto`), falling back to the CPU.
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
 conversion fail: no device, a declined file (`CanRender` false) or a GPU

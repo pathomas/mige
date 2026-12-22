@@ -445,8 +445,25 @@ needed to add a new format.
 - Validated against native `dng_validate` renders of the DNG SDK sample files
   (dngSharp's `tests/golden/*/rendered.tif`): within 1 code on all 14, CPU
   and GPU.
-- No test project yet — can be added following `Dng.Sdk.Tests`'s xUnit setup
-  if/when needed.
+- xUnit tests in `tests\Mige.Tests` cover the golden DNG renders, GPU/CPU
+  parity, decoder failure behaviour and CLI option parsing (see **Tests**).
+
+## Tests
+
+```powershell
+dotnet test Mige.slnx
+```
+
+- Render tests compare against Adobe's native `dng_validate` output using the
+  DNG SDK samples and golden TIFFs from a dngSharp checkout at `..\dngSharp`
+  (next to this repo) or at the path in `MIGE_DNGSHARP_ROOT`. They skip when
+  no checkout is found. A set but invalid `MIGE_DNGSHARP_ROOT` does not fall
+  back to the sibling folder.
+- `MIGE_GOLDEN_REQUIRED=1` turns a missing checkout into a failure, so a
+  misconfigured machine cannot report green by skipping everything.
+- GPU parity tests skip when there is no CUDA/OpenCL device.
+- CI has neither a dngSharp checkout nor a GPU, so it runs only the
+  fake-based and option-parsing tests.
 
 ## Build / run
 

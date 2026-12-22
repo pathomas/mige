@@ -22,3 +22,8 @@ jobs:
 
       - name: Build
         run: dotnet build Mige.slnx --no-restore -c Release
+
+      # No dngSharp checkout and no GPU here, so the golden render and GPU
+      # parity tests skip; the fake-based and option-parsing tests run.
+      - name: Test
+        run: dotnet test Mige.slnx --no-build -c Release

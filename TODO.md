@@ -19,11 +19,10 @@ Built from a review of dngSharp `v0.1.4..v0.2.1` (188 commits), updated for
   decoder's diagnostics callback; the CLI prints them as `note:` lines.
 - [x] **`DngException` → `MigeConversionException`** (with the inner
   exception).
-- [ ] **Regression test project.** Still none. Turn the manual check (render
-  samples to PNG, diff against `H:\git\dngSharp\tests\golden\*\rendered.tif`,
-  ≤ 1 code) into an xUnit golden test, plus a GPU-vs-CPU test skipped when
-  no hardware device is present. Needs a TIFF reader for the goldens
-  (LibTiff.NET worked for the manual check).
+- [x] **Regression test project** (`tests\Mige.Tests`, xUnit). Golden test
+  of the 14 DNG SDK samples against dngSharp's native renders (≤ 1 code),
+  GPU-vs-CPU parity (skipped with no device), decoder failure and CLI option
+  tests. Golden tests skip without a dngSharp checkout; see README "Tests".
 - [ ] **HDR profiles render to linear light** (native behaviour, now Mige's
   too), but the 8-bit encoders treat output as sRGB, so such files likely
   look dark (not yet checked by eye).
@@ -193,9 +192,6 @@ All are opt-in fields on `RenderSettings`; defaults match native.
 
 ## P4 — Housekeeping
 
-- [ ] Update `DngImageDecoder`'s doc comment and README ("Transparency-mask
-  compositing is intentionally not ported"): no longer true once
-  `DngRenderer` is used.
 - [ ] Known upstream gaps Mige inherits (no action here, track on upgrade):
   only Bayer CFA demosaic (bilinear); ShadowScale and Stage3Gain fixed at
   1.0; per-profile gain maps in `ExtraCameraProfiles` not read; saturated
