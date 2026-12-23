@@ -82,9 +82,11 @@ new RAW-ish decoders.
 
 `--xmp-develop` (and `--set`) apply Camera Raw `crs:` settings.
 `DevelopRenderer.Plan` turns `DevelopSettings` plus `DngDecodeOptions` into a
-`DevelopPlan`; `DngImageDecoder` executes it on the GPU or CPU backend. A new
-slider is added by extending `Plan`, never by editing the decoder or CLI. It
-plugs into one of four places, the first three of which run on both backends:
+`DevelopPlan`; `DngDevelop.Render` applies the `--set` overrides and executes
+the plan on the GPU or CPU backend. `DngImageDecoder` picks the settings source
+(sidecar or embedded XMP) and adds the file-name prefix and dedup to the notes.
+A new slider is added by extending `Plan`, never by editing the decoder or CLI.
+It plugs into one of four places, the first three of which run on both backends:
 
 1. `RenderSettings` (`Exposure`, `Look`, `RecoverHighlights`, ...).
 2. A profile override: a copy of the camera profile with a changed tone curve

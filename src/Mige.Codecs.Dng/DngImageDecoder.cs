@@ -104,12 +104,11 @@ public sealed class DngImageDecoder : IImageDecoder
         }
 
         var settings = _options.DevelopEnabled ? ReadSettings(prepared, context, Note) : DevelopSettings.Empty;
-        if (_options.Overrides is { } overrides) settings = settings.With(overrides);
 
         return DngDevelop.Render(prepared, settings, _options, _accelerated, Note);
     }
 
-    // Settings source order (the caller applies overrides on top): sidecar, then embedded XMP.
+    // Settings source order (DngDevelop.Render applies overrides on top): sidecar, then embedded XMP.
     // A sidecar that cannot be read or parsed, or that has no crs: content at all, falls back to the
     // embedded XMP with one note; embedded XMP that cannot be parsed gives no settings with one note.
     // Neither fails the conversion.

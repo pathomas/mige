@@ -43,9 +43,9 @@ public static class DngDevelop
     /// </summary>
     /// <param name="negative">From <see cref="Prepare"/>.</param>
     /// <param name="settings">
-    /// The Camera Raw settings to apply, already merged with any overrides
-    /// (<see cref="DngDecodeOptions.Overrides"/> is read only to report unapplied names);
-    /// <see cref="DevelopSettings.Empty"/> renders without develop processing.
+    /// The Camera Raw settings, applied only when <see cref="DngDecodeOptions.DevelopEnabled"/> is true.
+    /// <see cref="DngDecodeOptions.Overrides"/> are applied on top here, so they need not be merged in;
+    /// <see cref="DevelopSettings.Empty"/> renders with the overrides alone.
     /// </param>
     /// <param name="options">Render and develop options.</param>
     /// <param name="backend">Optional accelerated backend tried before the CPU.</param>
@@ -60,6 +60,8 @@ public static class DngDevelop
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(note);
+
+        if (options.Overrides is { } overrides) settings = settings.With(overrides);
 
         if (negative.MaskWarning is { } maskWarning) note(maskWarning);
         if (negative.SemanticMaskWarning is { } semanticWarning) note(semanticWarning);

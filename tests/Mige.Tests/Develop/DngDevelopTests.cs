@@ -24,6 +24,22 @@ public sealed class DngDevelopTests
     }
 
     [GoldenFact]
+    public void Render_applies_the_overrides_to_unmerged_settings()
+    {
+        const string sample = "21_orientation_6";
+        var options = new DngDecodeOptions(
+            Overrides: new Dictionary<string, string> { ["Exposure2012"] = "+1" }, LookDirectories: []);
+        var viaDecoder = DecodeWith(new DngImageDecoder(null, _ => { }, options), sample);
+        using var s = File.OpenRead(GoldenData.SamplePath(sample));
+        var n = DngDevelop.Prepare(s);
+
+        var viaApi = DngDevelop.Render(n, DevelopSettings.Parse(n.Xmp.Span), options, null, _ => { });
+
+        Assert.Equal(viaDecoder.Width, viaApi.Width);
+        Assert.Equal(viaDecoder.Pixels, viaApi.Pixels);
+    }
+
+    [GoldenFact]
     public void One_prepared_negative_renders_twice_identically()
     {
         using var s = File.OpenRead(GoldenData.SamplePath("21_orientation_6"));

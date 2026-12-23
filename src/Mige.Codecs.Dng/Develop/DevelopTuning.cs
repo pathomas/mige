@@ -1,0 +1,58 @@
+namespace Mige.Codecs.Dng.Develop;
+
+/// <summary>A named, tunable coefficient of the develop processing.</summary>
+/// <param name="Name"><c>&lt;Family&gt;.&lt;Coefficient&gt;</c>, PascalCase both sides.</param>
+/// <param name="Default">The value used when none is set.</param>
+/// <param name="Min">Smallest value allowed.</param>
+/// <param name="Max">Largest value allowed.</param>
+/// <param name="Description">What the coefficient does.</param>
+public sealed record TuningParameter(string Name, double Default, double Min, double Max, string Description);
+
+/// <summary>
+/// Values for the coefficients in <see cref="Known"/>: each is its default unless set with
+/// <see cref="With"/>. Immutable. Names are matched case-sensitively.
+/// </summary>
+public sealed class DevelopTuning
+{
+    /// <summary>Every coefficient there is. A new one is added to this list.</summary>
+    public static IReadOnlyList<TuningParameter> Known { get; } = Array.AsReadOnly<TuningParameter>(
+    [
+        new("Fit.Probe", 0, -1, 1, "No effect. Lets the harness test sweeps and fits."),
+    ]);
+
+    /// <summary>Every coefficient at its default.</summary>
+    public static DevelopTuning Defaults { get; } = new(new Dictionary<string, double>(StringComparer.Ordinal));
+
+    private readonly Dictionary<string, double> _overrides;
+
+    private DevelopTuning(Dictionary<string, double> overrides)
+    {
+        _overrides = overrides;
+        Overrides = overrides.AsReadOnly();
+    }
+
+    /// <summary>The values set with <see cref="With"/>, by name.</summary>
+    public IReadOnlyDictionary<string, double> Overrides { get; }
+
+    /// <summary>The value set for <paramref name="name"/>, else its default.</summary>
+    /// <exception cref="KeyNotFoundException"><paramref name="name"/> is not in <see cref="Known"/>.</exception>
+    public double this[string name] => _overrides.TryGetValue(name, out double value) ? value : Find(name).Default;
+
+    /// <summary>A copy with <paramref name="name"/> set to <paramref name="value"/>.</summary>
+    /// <exception cref="KeyNotFoundException"><paramref name="name"/> is not in <see cref="Known"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is outside the coefficient's range.</exception>
+    public DevelopTuning With(string name, double value)
+    {
+        var parameter = Find(name);
+        // Written so that NaN is rejected too.
+        if (!(value >= parameter.Min && value <= parameter.Max))
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), value, $"{name} must be between {parameter.Min} and {parameter.Max}.");
+        }
+
+        return new DevelopTuning(new Dictionary<string, double>(_overrides, StringComparer.Ordinal) { [name] = value });
+    }
+
+    private static TuningParameter Find(string name) =>
+        Known.FirstOrDefault(p => p.Name == name) ?? throw new KeyNotFoundException($"Unknown tuning name '{name}'.");
+}

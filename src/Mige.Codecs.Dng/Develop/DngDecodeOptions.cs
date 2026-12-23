@@ -7,13 +7,15 @@ namespace Mige.Codecs.Dng.Develop;
 /// <param name="LinearNegativeExposure">dngSharp linear-negative exposure mode.</param>
 /// <param name="Overrides">Settings that win over the file's; supplying any enables develop processing.</param>
 /// <param name="LookDirectories">Where to search for look tables; null for Camera Raw's default folders.</param>
+/// <param name="Tuning">Develop coefficients; null for <see cref="DevelopTuning.Defaults"/>.</param>
 public sealed record DngDecodeOptions(
     bool ApplyXmpDevelop = false,
     double Exposure = 0.0,
     bool RecoverHighlights = false,
     bool LinearNegativeExposure = false,
     IReadOnlyDictionary<string, string>? Overrides = null,
-    IReadOnlyList<string>? LookDirectories = null)
+    IReadOnlyList<string>? LookDirectories = null,
+    DevelopTuning? Tuning = null)
 {
     public static DngDecodeOptions Default { get; } = new();
 

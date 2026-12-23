@@ -1,0 +1,49 @@
+using System.Text.RegularExpressions;
+using Mige.Codecs.Dng.Develop;
+
+namespace Mige.Tests.Develop;
+
+public sealed class DevelopTuningTests
+{
+    [Fact]
+    public void Defaults_return_each_default()
+    {
+        Assert.NotEmpty(DevelopTuning.Known);
+        Assert.All(DevelopTuning.Known, p => Assert.Equal(p.Default, DevelopTuning.Defaults[p.Name]));
+        Assert.Empty(DevelopTuning.Defaults.Overrides);
+    }
+
+    [Fact]
+    public void With_overrides_one_value_and_keeps_the_rest()
+    {
+        var tuned = DevelopTuning.Defaults.With("Fit.Probe", 0.5);
+
+        Assert.Equal(0.5, tuned["Fit.Probe"]);
+        Assert.Equal(new Dictionary<string, double> { ["Fit.Probe"] = 0.5 }, tuned.Overrides);
+        Assert.All(DevelopTuning.Known.Where(p => p.Name != "Fit.Probe"), p => Assert.Equal(p.Default, tuned[p.Name]));
+        Assert.Equal(0, DevelopTuning.Defaults["Fit.Probe"]);
+        Assert.Empty(DevelopTuning.Defaults.Overrides);
+    }
+
+    [Fact]
+    public void Unknown_names_throw()
+    {
+        Assert.Throws<KeyNotFoundException>(() => DevelopTuning.Defaults["Nope.X"]);
+        Assert.Throws<KeyNotFoundException>(() => DevelopTuning.Defaults.With("Nope.X", 0));
+    }
+
+    [Theory]
+    [InlineData(-1.001)]
+    [InlineData(1.001)]
+    [InlineData(double.NaN)]
+    public void Out_of_range_throws(double value) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => DevelopTuning.Defaults.With("Fit.Probe", value));
+
+    [Fact]
+    public void Names_are_unique_and_family_dot_name()
+    {
+        var names = DevelopTuning.Known.Select(p => p.Name).ToList();
+        Assert.Equal(names.Count, names.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(names, n => Assert.Matches(new Regex(@"^[A-Z][A-Za-z0-9]*\.[A-Z][A-Za-z0-9]*$"), n));
+    }
+}
