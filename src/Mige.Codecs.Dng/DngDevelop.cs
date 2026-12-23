@@ -10,11 +10,14 @@ namespace Mige.Codecs.Dng;
 /// <summary>
 /// The DNG decoder's develop path as an API: <see cref="Prepare"/> reads a file once, and
 /// <see cref="Render"/> renders the prepared negative with given Camera Raw settings, any number of
-/// times. <see cref="DngImageDecoder"/> is <see cref="Prepare"/> plus settings selection (sidecar,
-/// embedded XMP, overrides) plus <see cref="Render"/>.
+/// times. <see cref="DngImageDecoder"/> is <see cref="Prepare"/> plus settings selection (sidecar or
+/// embedded XMP) plus <see cref="Render"/>, which applies <see cref="DngDecodeOptions.Overrides"/>.
 /// </summary>
 public static class DngDevelop
 {
+    /// <summary>The text in the note <see cref="Render"/> gives when the backend failed and the CPU rendered.</summary>
+    public const string GpuFallbackMarker = "render failed, using the CPU";
+
     /// <summary>
     /// Parses the DNG container in <paramref name="dng"/> and runs <see cref="DngRenderer.Prepare"/>
     /// (decode, opcodes, linearize, demosaic, crop, masks). The stream is left open.
@@ -102,7 +105,7 @@ public static class DngDevelop
             {
                 // Typically out of device memory on a very large file. The CPU
                 // path has no such limit, so the conversion still succeeds.
-                note($"{backend.Name} render failed, using the CPU: {ex.Message}");
+                note($"{backend.Name} {GpuFallbackMarker}: {ex.Message}");
             }
         }
 

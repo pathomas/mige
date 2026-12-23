@@ -126,6 +126,35 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains("- a: sidecar 'a.xmp' ignored", summary);
     }
 
+    [GoldenFact]
+    public void Settings_that_were_not_applied_are_reported()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+        File.WriteAllText(Path.Combine(Set, "b.xmp"), """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+               crs:LensProfileEnable="1" crs:NoSuchSlider="3"/>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+
+        Assert.Equal(0, Run());
+
+        var rows = Csv("results.csv");
+        Assert.Equal("", rows[0]["Reason"]);
+        Assert.Equal("not applied: LensProfileEnable; unrecognised: NoSuchSlider", rows[1]["Reason"]);
+        string summary = Text("summary.md").ReplaceLineEndings("\n");
+        Assert.Contains("## Not applied\n\n- LensProfileEnable: 1 file\n", summary);
+        Assert.Contains("| all | 2 |", summary); // reported, not excluded
+
+        // A sweep records the same.
+        Assert.Equal(0, Run("--sweep", "Fit.Probe=0:0:1"));
+        Assert.Equal("not applied: LensProfileEnable; unrecognised: NoSuchSlider", Csv("results.csv")[1]["Reason"]);
+        Assert.Contains("- LensProfileEnable: 1 file", Text("summary.md"));
+    }
+
     [Theory]
     [InlineData("--tune", "Fit.Nope=1")]
     [InlineData("--sweep", "Fit.Nope=0:1:0.5")]

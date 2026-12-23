@@ -1,3 +1,4 @@
+using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Core;
@@ -37,6 +38,39 @@ public sealed class DngDevelopTests
 
         Assert.Equal(viaDecoder.Width, viaApi.Width);
         Assert.Equal(viaDecoder.Pixels, viaApi.Pixels);
+        // Both sides could drop the overrides alike, so they must also change the render.
+        var without = DngDevelop.Render(
+            n, DevelopSettings.Parse(n.Xmp.Span), options with { Overrides = new Dictionary<string, string>() }, null, _ => { });
+        Assert.NotEqual(without.Pixels, viaApi.Pixels);
+    }
+
+    [Fact]
+    public void Effective_tuning_is_the_given_one_or_the_defaults()
+    {
+        var tuning = DevelopTuning.Defaults.With("Fit.Probe", 0.5);
+        Assert.Same(tuning, new DngDecodeOptions(Tuning: tuning).EffectiveTuning);
+        Assert.Same(DevelopTuning.Defaults, DngDecodeOptions.Default.EffectiveTuning);
+    }
+
+    [GoldenFact]
+    public void A_failing_backend_is_noted_with_the_shared_marker()
+    {
+        using var s = File.OpenRead(GoldenData.SamplePath("21_orientation_6"));
+        var n = DngDevelop.Prepare(s);
+        var notes = new List<string>();
+
+        DngDevelop.Render(n, DevelopSettings.Empty, DngDecodeOptions.Default, new ThrowingBackend(), notes.Add);
+
+        Assert.Contains(notes, note => note.Contains(DngDevelop.GpuFallbackMarker, StringComparison.Ordinal));
+    }
+
+    private sealed class ThrowingBackend : IRenderBackend
+    {
+        public string Name => "throwing";
+
+        public bool CanRender(PreparedNegative prepared, RenderSettings settings) => true;
+
+        public byte[] RenderRgb8(PreparedNegative prepared, RenderSettings settings) => throw new InvalidOperationException("no memory");
     }
 
     [GoldenFact]

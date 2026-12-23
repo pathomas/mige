@@ -21,4 +21,7 @@ public sealed record DngDecodeOptions(
 
     /// <summary>True when Camera Raw settings (from the file or from <see cref="Overrides"/>) are applied.</summary>
     public bool DevelopEnabled => ApplyXmpDevelop || Overrides is not null;
+
+    /// <summary>The coefficients a render uses: <see cref="Tuning"/>, or <see cref="DevelopTuning.Defaults"/>.</summary>
+    public DevelopTuning EffectiveTuning => Tuning ?? DevelopTuning.Defaults;
 }

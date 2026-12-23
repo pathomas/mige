@@ -266,7 +266,7 @@ public static class ColorMetrics
         return Unnamed;
     }
 
-    /// <summary>Sum of the squared 4-neighbour Laplacian of Y over one inner row.</summary>
+    /// <summary>Sum of the squared 4-neighbour Laplacian of Y (times 10000) over one inner row.</summary>
     private static double RowDetail(DecodedImage image, int y, int width)
     {
         byte[] p = image.Pixels;
@@ -275,14 +275,16 @@ public static class ColorMetrics
         for (int x = 1; x < width - 1; x++)
         {
             int i = y * stride + x * 3;
-            double laplacian = 4 * Luma(p, i) - Luma(p, i - 3) - Luma(p, i + 3) - Luma(p, i - stride) - Luma(p, i + stride);
-            sum += laplacian * laplacian;
+            int laplacian = 4 * Luma(p, i) - Luma(p, i - 3) - Luma(p, i + 3) - Luma(p, i - stride) - Luma(p, i + stride);
+            sum += (double)laplacian * laplacian;
         }
 
         return sum;
     }
 
-    private static double Luma(byte[] p, int i) => 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
+    // Rec. 709 luma times 10000. In integers, so that a flat area has a Laplacian of exactly 0; only
+    // ratios of the energy are used, so the scale does not matter.
+    private static int Luma(byte[] p, int i) => 2126 * p[i] + 7152 * p[i + 1] + 722 * p[i + 2];
 
     /// <summary>The lower edge of the bin that holds the 99th percentile, so identical images give 0.</summary>
     private static double Percentile99(long[] histogram, long total)

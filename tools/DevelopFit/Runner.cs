@@ -112,6 +112,80 @@ public static class Runner
         return Normal(path).StartsWith(Normal(folder), comparison);
     }
 
+    // The search assumes one minimum in [Min, Max] and narrows to 1% of the range.
+    internal static (double Value, double Objective) GoldenSection(TuningParameter parameter, Func<double, double> objective)
+    {
+        double ratio = (Math.Sqrt(5) - 1) / 2;
+        double low = parameter.Min, high = parameter.Max, tolerance = 0.01 * (high - low);
+        (double Value, double Objective) best = (double.NaN, double.PositiveInfinity);
+
+        // Six significant digits, so that the printed value is the value used.
+        double Try(double x)
+        {
+            double value = double.Parse(x.ToString("G6", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            value = Math.Clamp(value, parameter.Min, parameter.Max);
+            double result = objective(value);
+            if (result < best.Objective) best = (value, result);
+            return result;
+        }
+
+        double a = high - ratio * (high - low), b = low + ratio * (high - low);
+        double atA = Try(a), atB = Try(b);
+        while (high - low > tolerance)
+        {
+            if (atA <= atB)
+            {
+                (high, b, atB) = (b, a, atA);
+                a = high - ratio * (high - low);
+                atA = Try(a);
+            }
+            else
+            {
+                (low, a, atA) = (a, b, atB);
+                b = low + ratio * (high - low);
+                atB = Try(b);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Coordinate descent from <paramref name="start"/>: each pass runs <see cref="GoldenSection"/> on one
+    /// parameter after the other, and a value moves only on a strict gain. <paramref name="onPass"/> gets
+    /// the start as pass 0, then each pass, with the values and the objective reached.
+    /// </summary>
+    internal static (double[] Values, double Objective) Descend(
+        IReadOnlyList<TuningParameter> parameters, IReadOnlyList<double> start, int passes,
+        Func<double[], double> objective, Action<int, double[], double> onPass)
+    {
+        double[] values = [.. start];
+        double best = objective(values);
+        onPass(0, values, best);
+        for (int pass = 1; pass <= passes; pass++)
+        {
+            for (int i = 0; i < parameters.Count; i++)
+            {
+                var (value, result) = GoldenSection(parameters[i], v =>
+                {
+                    double[] candidate = [.. values];
+                    candidate[i] = v;
+                    return objective(candidate);
+                });
+                // Only a strict gain moves a value, so a coefficient without effect keeps what it had.
+                if (result < best)
+                {
+                    best = result;
+                    values[i] = value;
+                }
+            }
+
+            onPass(pass, values, best);
+        }
+
+        return (values, best);
+    }
+
     /// <summary>A case held for a sweep or fit: its proxy (or full negative) and the reference of the same size.</summary>
     /// <param name="Settings">For a proxy of a cropped file, without the crop: see <paramref name="Crop"/>.</param>
     /// <param name="Crop">What to keep of the render, in its pixels, or null for all of it.</param>
@@ -179,7 +253,7 @@ public static class Runner
                             new PngImageEncoder().Encode(image, new EncodeOptions()));
                     }
 
-                    row = new ResultRow(item, "NoReference") { Width = image.Width, Height = image.Height, Hdr = IsHdr(negative, settings, render) };
+                    row = Planned(new ResultRow(item, "NoReference") { Width = image.Width, Height = image.Height }, negative, settings, render);
                     if (item.JpegPath is { } jpeg)
                     {
                         var reference = ColorMetrics.LoadJpeg(jpeg, out string colorSpace);
@@ -220,7 +294,7 @@ public static class Runner
                         var (negative, settings) = Load(item);
                         var reference = ColorMetrics.LoadJpeg(item.JpegPath, out string colorSpace);
                         var full = Render(item, negative, settings, baseline);
-                        row = new ResultRow(item, "Skipped") { Hdr = IsHdr(negative, settings, start), RefColorSpace = colorSpace };
+                        row = Planned(new ResultRow(item, "Skipped") { RefColorSpace = colorSpace }, negative, settings, start);
 
                         var atFullSize = ColorMetrics.Compare(full, reference);
                         if (atFullSize.Status != "Compared")
@@ -357,7 +431,6 @@ public static class Runner
                 throw new UsageException("nothing to fit: no selected case could be compared");
             }
 
-            var tuning = options.Fit.Aggregate(options.Tuning, (t, name) => t.With(name, t[name]));
             var seen = new Dictionary<string, double>(StringComparer.Ordinal);
             double Objective(DevelopTuning candidate)
             {
@@ -372,32 +445,32 @@ public static class Runner
                 return value;
             }
 
-            double best = Objective(tuning);
+            var parameters = options.Fit.Select(n => DevelopTuning.Known.First(p => p.Name == n)).ToList();
+            // Every fitted name is set, even at its default, so the reports name it.
+            DevelopTuning Tuned(double[] values) =>
+                options.Fit.Select((name, i) => (name, i)).Aggregate(options.Tuning, (t, p) => t.With(p.name, values[p.i]));
+
             var report = new StringBuilder();
             report.AppendLine("# DevelopFit fit").AppendLine();
             report.AppendLine($"Fitted: {string.Join(", ", options.Fit)}. Cases: {prepared.Count}. Proxy factor: {options.Proxy}.");
             report.AppendLine("Objective: mean MeanDeltaE over the cases.").AppendLine();
-            report.AppendLine($"Start: {Values(tuning)}; objective {Reports.Number(best)}");
 
-            for (int pass = 1; pass <= options.Iterations; pass++)
-            {
-                foreach (string name in options.Fit)
+            var (fitted, _) = Descend(parameters, options.Fit.Select(n => options.Tuning[n]).ToList(), options.Iterations,
+                values => Objective(Tuned(values)),
+                (pass, values, best) =>
                 {
-                    var parameter = DevelopTuning.Known.First(p => p.Name == name);
-                    var (value, objective) = GoldenSection(parameter, v => Objective(tuning.With(name, v)));
-                    // Only a strict gain moves a value, so a coefficient without effect keeps what it had.
-                    if (objective < best)
+                    if (pass == 0)
                     {
-                        best = objective;
-                        tuning = tuning.With(name, value);
+                        report.AppendLine($"Start: {Values(Tuned(values))}; objective {Reports.Number(best)}");
+                        return;
                     }
-                }
 
-                string line = $"Pass {pass}: {Values(tuning)}; objective {Reports.Number(best)}";
-                report.AppendLine(line);
-                output.WriteLine(line);
-                File.WriteAllText(Out("fit.md"), report.ToString(), Reports.Utf8);
-            }
+                    string line = $"Pass {pass}: {Values(Tuned(values))}; objective {Reports.Number(best)}";
+                    report.AppendLine(line);
+                    output.WriteLine(line);
+                    File.WriteAllText(Out("fit.md"), report.ToString(), Reports.Utf8);
+                });
+            var tuning = Tuned(fitted);
 
             string reproduce = string.Join(' ', tuning.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal)
                 .Select(p => $"--tune {p.Key}={Text(p.Value)}"));
@@ -410,44 +483,6 @@ public static class Runner
             return Finish(RunFullSize(tuning, proxies), orphans, proxy: null);
 
             string Values(DevelopTuning t) => string.Join(", ", options.Fit.Select(n => $"{n}={Text(t[n])}"));
-        }
-
-        // The search assumes one minimum in [Min, Max] and narrows to 1% of the range.
-        private static (double Value, double Objective) GoldenSection(TuningParameter parameter, Func<double, double> objective)
-        {
-            double ratio = (Math.Sqrt(5) - 1) / 2;
-            double low = parameter.Min, high = parameter.Max, tolerance = 0.01 * (high - low);
-            (double Value, double Objective) best = (double.NaN, double.PositiveInfinity);
-
-            // Six significant digits, so that the printed value is the value used.
-            double Try(double x)
-            {
-                double value = double.Parse(x.ToString("G6", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-                value = Math.Clamp(value, parameter.Min, parameter.Max);
-                double result = objective(value);
-                if (result < best.Objective) best = (value, result);
-                return result;
-            }
-
-            double a = high - ratio * (high - low), b = low + ratio * (high - low);
-            double atA = Try(a), atB = Try(b);
-            while (high - low > tolerance)
-            {
-                if (atA <= atB)
-                {
-                    (high, b, atB) = (b, a, atA);
-                    a = high - ratio * (high - low);
-                    atA = Try(a);
-                }
-                else
-                {
-                    (low, a, atA) = (a, b, atB);
-                    b = low + ratio * (high - low);
-                    atB = Try(b);
-                }
-            }
-
-            return best;
         }
 
         // The aggregate over the held cases; Complete is false when one failed to render or compare.
@@ -489,16 +524,22 @@ public static class Runner
             DngDevelop.Render(negative, settings, render, gpu, note =>
             {
                 // Of the render's notes only a GPU fallback matters here; each once.
-                if (note.Contains("render failed, using the CPU", StringComparison.Ordinal) && _renderNotes.Add($"{item.Name}: {note}"))
+                if (note.Contains(DngDevelop.GpuFallbackMarker, StringComparison.Ordinal) && _renderNotes.Add($"{item.Name}: {note}"))
                 {
                     error.WriteLine($"{item.Name}: {note}");
                 }
             });
 
-        private static bool IsHdr(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render)
+        // What the plan says of the case: whether it renders as HDR, and which settings it leaves out.
+        private static ResultRow Planned(ResultRow row, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render)
         {
             var plan = DevelopRenderer.Plan(negative, settings, render);
-            return DngRenderer.IsHdrOutput(plan.Negative, plan.Settings);
+            return row with
+            {
+                Hdr = DngRenderer.IsHdrOutput(plan.Negative, plan.Settings),
+                Unapplied = plan.Unapplied,
+                Unrecognised = plan.Unrecognised,
+            };
         }
 
         private static ResultRow Compared(ResultRow row, ImageComparison metrics) =>

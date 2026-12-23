@@ -5,7 +5,10 @@ using System.Text;
 namespace Mige.DevelopFit;
 
 /// <summary>One line of <c>results.csv</c>.</summary>
-/// <param name="Status">"Compared", "Skipped", "Failed", "NoReference", or "Excluded" (not rendered, sweeps and fits only).</param>
+/// <param name="Status">
+/// "Compared", "Skipped", "Failed", "NoReference" or, in a sweep, "Excluded" (not rendered). A plain run
+/// and the full-size run that ends a fit render excluded cases too; only their reason says so.
+/// </param>
 internal sealed record ResultRow(ReferenceCase Case, string Status)
 {
     /// <summary>The comparison, when the status is "Compared".</summary>
@@ -21,6 +24,12 @@ internal sealed record ResultRow(ReferenceCase Case, string Status)
     /// <summary>Why the case was skipped or failed, else null.</summary>
     public string? Problem { get; init; }
 
+    /// <summary>Active Camera Raw settings that the develop plan did not apply.</summary>
+    public IReadOnlyList<string> Unapplied { get; init; } = [];
+
+    /// <summary>Camera Raw settings that the develop plan did not recognise.</summary>
+    public IReadOnlyList<string> Unrecognised { get; init; } = [];
+
     public bool Aggregated => Status == "Compared" && Case.ExcludeReason is null;
 
     public string Reason => string.Join("; ", new[]
@@ -28,6 +37,8 @@ internal sealed record ResultRow(ReferenceCase Case, string Status)
         Problem,
         Case.ExcludeReason is { } excluded ? $"excluded: {excluded}" : null,
         Case.SidecarNote,
+        Unapplied.Count > 0 ? $"not applied: {string.Join(", ", Unapplied)}" : null,
+        Unrecognised.Count > 0 ? $"unrecognised: {string.Join(", ", Unrecognised)}" : null,
     }.Where(r => r is not null));
 }
 
@@ -127,6 +138,10 @@ internal static class Reports
                 .Concat(orphans.Select(o => $"orphan JPEG: {Path.GetFileName(o)}")));
         List("Proxy fallbacks", rows.Where(r => r.Proxy.StartsWith("full:", StringComparison.Ordinal))
             .Select(r => $"{r.Case.Name}: {r.Proxy["full:".Length..]}"));
+        List("Not applied", rows.SelectMany(r => r.Unapplied)
+            .GroupBy(name => name, StringComparer.Ordinal)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{g.Key}: {g.Count()} {(g.Count() == 1 ? "file" : "files")}"));
         List("Sidecar notes", rows.Where(r => r.Case.SidecarNote is not null).Select(r => $"{r.Case.Name}: {r.Case.SidecarNote}"));
 
         File.WriteAllText(path, text.ToString(), Utf8);
@@ -161,8 +176,8 @@ internal static class Reports
     private static string CommandLine(IReadOnlyList<string> args) =>
         string.Join(' ', args.Select(a => a.Length == 0 || a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a));
 
-    // The commit of the code that is running, marked "-dirty" with uncommitted changes: git is asked from the tool's own folder, never from the
-    // current one, which could be the reference set's checkout.
+    // The commit of the code that is running, marked "-dirty" with uncommitted changes: git is asked
+    // from the tool's own folder, never from the current one, which could be the reference set's checkout.
     private static string Commit()
     {
         try

@@ -79,6 +79,20 @@ public sealed class ColorMetricsTests
         Assert.True(double.IsNaN(result.DetailRatio));
     }
 
+    [Theory]
+    [InlineData(255, 255, 255)]
+    [InlineData(128, 128, 128)]
+    [InlineData(200, 60, 20)]
+    public void A_flat_reference_has_no_detail_ratio(byte r, byte g, byte b)
+    {
+        var pixels = new byte[8 * 8 * 3];
+        for (int i = 0; i < pixels.Length; i += 3) (pixels[i], pixels[i + 1], pixels[i + 2]) = (r, g, b);
+
+        var result = ColorMetrics.Compare(Noise(8, 8), new DecodedImage(8, 8, pixels));
+
+        Assert.True(double.IsNaN(result.DetailRatio), $"DetailRatio {result.DetailRatio}");
+    }
+
     [Fact]
     public void A_blurred_render_has_a_detail_ratio_below_one()
     {
