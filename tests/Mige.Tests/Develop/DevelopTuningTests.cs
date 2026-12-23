@@ -16,12 +16,12 @@ public sealed class DevelopTuningTests
     [Fact]
     public void With_overrides_one_value_and_keeps_the_rest()
     {
-        var tuned = DevelopTuning.Defaults.With("Fit.Probe", 0.5);
+        var tuned = DevelopTuning.Defaults.With("Tone.ContrastStrength", 1.5);
 
-        Assert.Equal(0.5, tuned["Fit.Probe"]);
-        Assert.Equal(new Dictionary<string, double> { ["Fit.Probe"] = 0.5 }, tuned.Overrides);
-        Assert.All(DevelopTuning.Known.Where(p => p.Name != "Fit.Probe"), p => Assert.Equal(p.Default, tuned[p.Name]));
-        Assert.Equal(0, DevelopTuning.Defaults["Fit.Probe"]);
+        Assert.Equal(1.5, tuned["Tone.ContrastStrength"]);
+        Assert.Equal(new Dictionary<string, double> { ["Tone.ContrastStrength"] = 1.5 }, tuned.Overrides);
+        Assert.All(DevelopTuning.Known.Where(p => p.Name != "Tone.ContrastStrength"), p => Assert.Equal(p.Default, tuned[p.Name]));
+        Assert.Equal(0.5, DevelopTuning.Defaults["Tone.ContrastStrength"]);
         Assert.Empty(DevelopTuning.Defaults.Overrides);
     }
 
@@ -33,11 +33,11 @@ public sealed class DevelopTuningTests
     }
 
     [Theory]
-    [InlineData(-1.001)]
-    [InlineData(1.001)]
+    [InlineData(-0.001)]
+    [InlineData(2.001)]
     [InlineData(double.NaN)]
     public void Out_of_range_throws(double value) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => DevelopTuning.Defaults.With("Fit.Probe", value));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DevelopTuning.Defaults.With("Tone.ContrastStrength", value));
 
     [Fact]
     public void Names_are_unique_and_family_dot_name()

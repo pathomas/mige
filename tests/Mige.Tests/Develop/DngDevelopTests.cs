@@ -47,7 +47,7 @@ public sealed class DngDevelopTests
     [Fact]
     public void Effective_tuning_is_the_given_one_or_the_defaults()
     {
-        var tuning = DevelopTuning.Defaults.With("Fit.Probe", 0.5);
+        var tuning = DevelopTuning.Defaults.With("Tone.ContrastStrength", 1);
         Assert.Same(tuning, new DngDecodeOptions(Tuning: tuning).EffectiveTuning);
         Assert.Same(DevelopTuning.Defaults, DngDecodeOptions.Default.EffectiveTuning);
     }

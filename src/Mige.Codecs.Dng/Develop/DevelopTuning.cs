@@ -17,7 +17,16 @@ public sealed class DevelopTuning
     /// <summary>Every coefficient there is. A new one is added to this list.</summary>
     public static IReadOnlyList<TuningParameter> Known { get; } = Array.AsReadOnly<TuningParameter>(
     [
-        new("Fit.Probe", 0, -1, 1, "No effect. Lets the harness test sweeps and fits."),
+        new("Tone.WhitesStrength", 0.25, 0, 1, "How far Whites2012 at 100 moves white."),
+        new("Tone.WhitesPower", 3, 1, 8, "How tightly Whites2012 stays at the bright end."),
+        new("Tone.BlacksStrength", 0.12, 0, 1, "How far Blacks2012 at 100 moves black."),
+        new("Tone.BlacksPower", 4, 1, 8, "How tightly Blacks2012 stays at the dark end."),
+        new("Tone.ShadowsStrength", 0.15, 0, 0.5, "Peak change of Shadows2012 at 100."),
+        new("Tone.ShadowsEnd", 0.6, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
+        new("Tone.HighlightsStrength", 0.15, 0, 0.5, "Peak change of Highlights2012 at 100."),
+        new("Tone.HighlightsStart", 0.4, 0, 0.8, "Gamma value below which Highlights2012 changes nothing."),
+        new("Tone.ContrastStrength", 0.5, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
+        new("Tone.ContrastPivot", 0.46, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>

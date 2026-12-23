@@ -9,6 +9,8 @@ namespace Mige.Tests.DevelopFit;
 
 public sealed class RunnerTests : IDisposable
 {
+    // The sweeps and fits below rely on Tone.* coefficients changing nothing: none of the samples used
+    // has a tone slider in its XMP, and no test sets one. Keep it that way.
     private const string Plain = "21_orientation_1";
     private const string Rotated = "21_orientation_6";
     private const string Masked = "17_synthetic_rgbtables_weighted";
@@ -150,32 +152,32 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains("| all | 2 |", summary); // reported, not excluded
 
         // A sweep records the same.
-        Assert.Equal(0, Run("--sweep", "Fit.Probe=0:0:1"));
+        Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
         Assert.Equal("not applied: LensProfileEnable; unrecognised: NoSuchSlider", Csv("results.csv")[1]["Reason"]);
         Assert.Contains("- LensProfileEnable: 1 file", Text("summary.md"));
     }
 
     [Theory]
-    [InlineData("--tune", "Fit.Nope=1")]
-    [InlineData("--sweep", "Fit.Nope=0:1:0.5")]
-    [InlineData("--fit", "Fit.Probe,Fit.Nope")]
+    [InlineData("--tune", "Tone.Nope=1")]
+    [InlineData("--sweep", "Tone.Nope=0:1:0.5")]
+    [InlineData("--fit", "Tone.ContrastStrength,Tone.Nope")]
     public void Unknown_tune_name_is_a_usage_error(string option, string value)
     {
         Assert.Equal(2, Run(option, value));
 
-        Assert.Contains("Fit.Nope", _error.ToString());
-        Assert.Contains("Fit.Probe", _error.ToString());
+        Assert.Contains("Tone.Nope", _error.ToString());
+        Assert.Contains("Tone.ContrastStrength", _error.ToString());
         Assert.False(Directory.Exists(Out));
     }
 
     [Theory]
-    [InlineData("--tune Fit.Probe=2")]
-    [InlineData("--tune Fit.Probe")]
-    [InlineData("--sweep Fit.Probe=0:1:0")]
-    [InlineData("--sweep Fit.Probe=-2:1:0.5")]
-    [InlineData("--sweep Fit.Probe=0:1:0.5 --fit Fit.Probe")]
+    [InlineData("--tune Tone.ContrastStrength=3")]
+    [InlineData("--tune Tone.ContrastStrength")]
+    [InlineData("--sweep Tone.ContrastStrength=0:1:0")]
+    [InlineData("--sweep Tone.ContrastStrength=-2:1:0.5")]
+    [InlineData("--sweep Tone.ContrastStrength=0:1:0.5 --fit Tone.ContrastStrength")]
     [InlineData("--proxy 2")]
-    [InlineData("--fit Fit.Probe --proxy 0")]
+    [InlineData("--fit Tone.ContrastStrength --proxy 0")]
     [InlineData("--limit 0")]
     [InlineData("--gpu maybe")]
     [InlineData("--bogus")]
@@ -211,10 +213,10 @@ public sealed class RunnerTests : IDisposable
     {
         ThreeCases();
 
-        Assert.Equal(0, Run("--sweep", "Fit.Probe=-1:1:0.5"));
+        Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0:2:0.5"));
 
-        var rows = Csv("sweep-Fit.Probe.csv");
-        Assert.Equal(["-1", "-0.5", "0", "0.5", "1"], rows.Select(r => r["Value"]));
+        var rows = Csv("sweep-Tone.ContrastStrength.csv");
+        Assert.Equal(["0", "0.5", "1", "1.5", "2"], rows.Select(r => r["Value"]));
         Assert.All(rows, r => Assert.Equal("3", r["Files"]));
         Assert.Single(rows.Select(r => r["MeanDeltaE"]).Distinct());
         Assert.All(Csv("results.csv"), r => Assert.Equal("exact", r["Proxy"]));
@@ -225,14 +227,14 @@ public sealed class RunnerTests : IDisposable
     {
         ThreeCases();
 
-        Assert.Equal(0, Run("--fit", "Fit.Probe", "--iterations", "1"));
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
 
         string fit = Text("fit.md");
-        Assert.Contains("--tune Fit.Probe=0", fit);
+        Assert.Contains("--tune Tone.ContrastStrength=0.5", fit);
         Assert.Contains("Pass 1", fit);
         var rows = Csv("results.csv"); // the full-size run with the fitted values
         Assert.Equal(3, rows.Count);
-        Assert.All(rows, r => Assert.Equal("Fit.Probe=0", r["Tuning"]));
+        Assert.All(rows, r => Assert.Equal("Tone.ContrastStrength=0.5", r["Tuning"]));
         Assert.All(rows, r => Assert.Equal("exact", r["Proxy"]));
     }
 
@@ -242,7 +244,7 @@ public sealed class RunnerTests : IDisposable
         Case("a", Plain);
         Case("h", HardMasked);
 
-        Assert.Equal(0, Run("--fit", "Fit.Probe", "--iterations", "1"));
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
 
         var rows = File.ReadAllLines(Path.Combine(Out, "results.csv"));
         Assert.Contains(",exact,", rows[1]);
@@ -256,7 +258,7 @@ public sealed class RunnerTests : IDisposable
     {
         Case("c", Masked); // its proxy is about 0.16 from the downscaled full render
 
-        Assert.Equal(0, Run(new RunnerSettings { ProxyErrorLimit = 0.01 }, "--sweep", "Fit.Probe=0:0:1"));
+        Assert.Equal(0, Run(new RunnerSettings { ProxyErrorLimit = 0.01 }, "--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
 
         var row = Assert.Single(Csv("results.csv"));
         Assert.StartsWith("full:proxy mean dE 0.", row["Proxy"]);
@@ -264,7 +266,7 @@ public sealed class RunnerTests : IDisposable
         // Rendered at full size, not a quarter of it.
         int full = int.Parse(row["Width"]);
         File.Delete(Path.Combine(Out, "results.csv"));
-        Assert.Equal(0, Run("--sweep", "Fit.Probe=0:0:1"));
+        Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
         Assert.Equal(full / 4, int.Parse(Assert.Single(Csv("results.csv"))["Width"]));
     }
 
@@ -285,7 +287,7 @@ public sealed class RunnerTests : IDisposable
             """);
         Case("a", sample);
 
-        Assert.Equal(0, Run("--sweep", "Fit.Probe=0:0:1"));
+        Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
 
         var row = Assert.Single(Csv("results.csv"));
         Assert.Equal("exact", row["Proxy"]);
@@ -297,7 +299,7 @@ public sealed class RunnerTests : IDisposable
     {
         Case("a", Plain);
 
-        Assert.Equal(2, Run(new RunnerSettings { MemoryBudgetBytes = 100 }, "--fit", "Fit.Probe"));
+        Assert.Equal(2, Run(new RunnerSettings { MemoryBudgetBytes = 100 }, "--fit", "Tone.ContrastStrength"));
 
         Assert.Contains("--limit", _error.ToString());
         Assert.Contains("--proxy", _error.ToString());

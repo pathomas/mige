@@ -3,8 +3,7 @@
 `tools/DevelopFit` renders a folder of DNGs with `--xmp-develop`, compares
 each render with Camera Raw's own JPEG of the same file, and reports the
 difference per file and per slider group. It can also sweep or fit the
-coefficients in `DevelopTuning.Known`. No slider reads a coefficient yet: the
-only one is `Fit.Probe`, a placeholder. It renders through `DngDevelop`, the
+coefficients in `DevelopTuning.Known`. It renders through `DngDevelop`, the
 same code `mige --xmp-develop` runs.
 
 The measured starting point is in
@@ -59,19 +58,21 @@ with `--tune`):
 **Sweep:** one coefficient over a range, everything else fixed:
 
 ```powershell
-& $fit $set --out C:\temp\fit\sweep --limit 3 --sweep Fit.Probe=-1:1:0.5
+& $fit $set --out C:\temp\fit\sweep --limit 3 --sweep Tone.ContrastStrength=0:2:0.5
 ```
 
 **Fit:** one or more coefficients, then a full-size run with the fitted
 values:
 
 ```powershell
-& $fit $set --out C:\temp\fit\fit --limit 3 --fit Fit.Probe --iterations 2
+& $fit $set --out C:\temp\fit\fit --limit 3 --fit Tone.ContrastStrength --iterations 2
 ```
 
-`Fit.Probe` has no effect; it is there so that sweeps and fits can be tried
-before any slider has a coefficient. Replace it with real names from
-`DevelopTuning.Known`. An unknown name is an error that lists the known ones.
+The names come from `DevelopTuning.Known`; an unknown name is an error that
+lists the known ones. The `Tone.*` coefficients act only on files with a tone
+slider (`Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`,
+`Blacks2012`), which renders apply from M4 Task 3 onwards. Until then they
+change nothing.
 
 Selecting cases:
 
