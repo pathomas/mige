@@ -119,6 +119,7 @@ public sealed class ReferenceSetScanTests : IDisposable
     [InlineData("CircularGradientBasedCorrections")]
     [InlineData("PaintBasedCorrections")]
     [InlineData("RetouchAreas")]
+    [InlineData("RemoveAreas")]
     public void Masks_exclude_the_case(string name)
     {
         Dng("a");
@@ -161,7 +162,10 @@ public sealed class ReferenceSetScanTests : IDisposable
 
         File.WriteAllText(Path.Combine(_dir, "a.xmp"), "<not xml");
 
-        Assert.Equal(embedded, Single().Group);
+        var found = Single();
+
+        Assert.Equal(embedded, found.Group);
+        Assert.StartsWith("sidecar 'a.xmp' ignored", found.SidecarNote);
     }
 
     [Fact]

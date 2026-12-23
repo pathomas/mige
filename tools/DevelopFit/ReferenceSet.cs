@@ -10,8 +10,9 @@ namespace Mige.DevelopFit;
 /// <summary>One DNG of a reference folder, with its Camera Raw JPEG when there is one.</summary>
 /// <param name="Name">The file name without its extension.</param>
 /// <param name="Group">The active <see cref="ReferenceSet.GroupNames"/> (and <c>Look</c>) joined with <c>+</c>, or <c>"none"</c>.</param>
-/// <param name="ExcludeReason">Why the case is left out of aggregates and fits (it is still rendered), or null.</param>
-public sealed record ReferenceCase(string Name, string DngPath, string? JpegPath, string Group, string? ExcludeReason);
+/// <param name="ExcludeReason">Why the case is left out of aggregates and fits (a plain run still renders it), or null.</param>
+/// <param name="SidecarNote">What was wrong with the sidecar or the XMP when the settings were read, or null.</param>
+public sealed record ReferenceCase(string Name, string DngPath, string? JpegPath, string Group, string? ExcludeReason, string? SidecarNote = null);
 
 /// <summary>A folder of DNG + Camera Raw JPEG pairs. Only ever reads the folder.</summary>
 public static class ReferenceSet
@@ -26,7 +27,7 @@ public static class ReferenceSet
     private static readonly string[] LocalAdjustments =
     [
         "MaskGroupBasedCorrections", "GradientBasedCorrections", "CircularGradientBasedCorrections",
-        "PaintBasedCorrections", "RetouchAreas", "PointColors", "LensBlur",
+        "PaintBasedCorrections", "RetouchAreas", "RemoveAreas", "PointColors", "LensBlur",
     ];
 
     /// <summary>
@@ -78,7 +79,8 @@ public static class ReferenceSet
     {
         string name = Path.GetFileNameWithoutExtension(dngPath);
         string jpeg = Path.ChangeExtension(dngPath, ".jpg");
-        var settings = Settings(dngPath);
+        var notes = new List<string>();
+        var settings = Settings(dngPath, notes.Add);
 
         var active = GroupNames.Where(n => CameraRawDefaults.IsActive(settings, n)).ToList();
         if (settings.Structured.ContainsKey("Look") || settings.GetString("Look") is not null) active.Add("Look");
@@ -90,11 +92,12 @@ public static class ReferenceSet
             dngPath,
             File.Exists(jpeg) && !IsTestJpeg(jpeg) ? jpeg : null,
             active.Count > 0 ? string.Join('+', active) : "none",
-            local.Count > 0 ? $"local adjustments: {string.Join(", ", local)}" : null);
+            local.Count > 0 ? $"local adjustments: {string.Join(", ", local)}" : null,
+            notes.Count > 0 ? string.Join("; ", notes) : null);
     }
 
     // The settings the decoder would use for this file.
-    private static DevelopSettings Settings(string dngPath)
+    private static DevelopSettings Settings(string dngPath, Action<string> note)
     {
         ReadOnlyMemory<byte> embedded = ReadOnlyMemory<byte>.Empty;
         try
@@ -106,6 +109,6 @@ public static class ReferenceSet
             // Unreadable or corrupt: a sidecar still applies.
         }
 
-        return XmpSidecar.ReadSettings(dngPath, embedded, _ => { });
+        return XmpSidecar.ReadSettings(dngPath, embedded, note);
     }
 }
