@@ -99,13 +99,13 @@ uses the same profile and settings:
 | Camera Raw setting (`crs:`) | Hook | GPU | Fidelity tier |
 |---|---|---|---|
 | Exposure2012 | 1 | yes | exact (native exposure) |
-| Look / profile (`Look`) | 1 | yes | dngSharp's; add Look `Amount` by blending the table |
+| Look / profile (`Look`) | 1 | yes | dngSharp's; Look `Amount` scales its table and curve. **Done (M5)** |
 | Temperature, Tint (custom WB), `WhiteBalance` presets | 3 | yes | well defined: Temperature/Tint → xy (dngSharp has the `dng_temperature` port) → camera neutral → red/blue gains |
 | Contrast2012 | 2 | yes | global S-curve around mid-grey; fit |
 | Whites2012, Blacks2012 | 2 | yes | curve end points / toe and shoulder; fit |
 | Highlights2012, Shadows2012 | 2, then 4 | yes / no | phase 1: global curve (fast, GPU); phase 2: local, edge-aware (guided or bilateral filter on luminance) as in PV2012 |
 | ToneCurvePV2012 (+ Red/Green/Blue), parametric curve (`ParametricShadows`…, split points) | 2 | yes | exact maths, placement approximated (dngSharp already does this for a Look's curve) |
-| Saturation, Vibrance | 2 | yes | look-table sat scale; Vibrance weighted towards low saturation with skin-hue protection |
+| Saturation, Vibrance | 2 | yes | look-table sat scale; Vibrance weighted towards low saturation with skin-hue protection. **Done (M5)** |
 | HSL: `HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*` (8 colours) | 2 | yes | look-table cells by hue band; good fit expected |
 | Colour grading / split toning (`SplitToning*`, `ColorGrade*`) | 2 or 4 | partly | tint by luminance band |
 | ConvertToGrayscale, B&W mix (`GrayMixer*`) | 2 or 4 | partly | |
@@ -158,6 +158,7 @@ items below are scheduled in
 - [ ] Implementation order (most used first, cheapest first, GPU-friendly
   first):
   1. Exposure + Look (+ Look amount) + Crop/angle — mostly wiring.
+     Done (M2; Look amount M5) except the crop angle (M8).
   2. Temperature/Tint and WB presets.
   3. Whites, Blacks, Contrast, then Highlights/Shadows as global curves.
      Done (M4) as one curve, but Contrast and Whites fitted to near zero, so
@@ -166,6 +167,8 @@ items below are scheduled in
      `docs/develop-baseline-2026-12.md`).
   4. Tone curve panel (point and parametric, per channel).
   5. Saturation, Vibrance, HSL.
+     Saturation and Vibrance done (M5,
+     `docs/develop-baseline-2026-12.md`); HSL is M8.
   6. Vignette, grain, grayscale/B&W mix, colour grading.
   7. Sharpening, Clarity, Texture, Dehaze, local Highlights/Shadows.
   8. Noise reduction.

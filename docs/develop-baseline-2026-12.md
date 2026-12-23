@@ -1,4 +1,4 @@
-# Camera Raw develop baseline (M2, M3, M4)
+# Camera Raw develop baseline (M2, M3, M4, M5)
 
 Measured 2026-12-22, code at commit `6c77ea7`, on the GPU (RTX 3060).
 These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
@@ -252,3 +252,116 @@ Tone sliders (M3 -> M4):
 - `Contrast2012` and `Whites2012` have almost no effect (see above).
 - The curve is global. Camera Raw's local (edge-aware) Highlights and Shadows
   of process version 2012 are M9.
+
+## M5: colour
+
+Measured 2026-12-23 with the `Color.*` defaults of commit `fe29b43`, on the GPU
+(RTX 3060). `Vibrance` and `Saturation` are applied as one edit of the
+profile's look table, and the look's `Amount` scales its table and curve. Over
+the whole set "all" `MeanDeltaE` goes from 7.9712 (M4) to 7.9408, and the 166
+files with a colour slider from 8.7641 to 8.7196. The gain is small: 94 of
+those files have a lower `MeanDeltaE` than at M4 and 72 a higher one.
+
+### Fit
+
+```
+tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe H:\git\dngSharp\tests\testdata --out <scratch>\m5-fit
+  --limit 48 --proxy 4 --group-contains Vibrance --sdr-only --exclude-setting LensProfileEnable
+  --fit Color.SaturationStrength,Color.VibranceStrength,Color.VibranceFalloff,Color.VibranceSkinProtect
+  --iterations 3
+```
+
+The `Tone.*` coefficients stayed at their M4 defaults. 67 files were fitted
+(`--exclude-setting` left out 46 of the 171 with `Vibrance`; the limit left
+out more). `fit.md`:
+
+    Start: Color.SaturationStrength=1, Color.VibranceStrength=1, Color.VibranceFalloff=2, Color.VibranceSkinProtect=0.5; objective 7.6047
+    Pass 1: Color.SaturationStrength=0.196601, Color.VibranceStrength=2.31619, Color.VibranceFalloff=1.43659, Color.VibranceSkinProtect=0.326238; objective 7.5544
+    Pass 2: Color.SaturationStrength=0.875388, Color.VibranceStrength=1.98182, Color.VibranceFalloff=1.16828, Color.VibranceSkinProtect=0.257354; objective 7.5468
+    Pass 3: Color.SaturationStrength=0.839027, Color.VibranceStrength=1.79956, Color.VibranceFalloff=0.995935, Color.VibranceSkinProtect=0.249224; objective 7.5443
+
+    Reproduce with:
+
+    --tune Color.SaturationStrength=0.839027 --tune Color.VibranceFalloff=0.995935 --tune Color.VibranceSkinProtect=0.249224 --tune Color.VibranceStrength=1.79956
+
+No value is on a bound. Each coefficient was then swept over its whole range in
+eight steps, on the same files, with the other three at their fitted values:
+
+| Coefficient | Range of the objective | Default |
+|---|---|---|
+| `Color.SaturationStrength` | 7.5443 - 7.5479 (0.004) | keeps 1.0 |
+| `Color.VibranceStrength` | 7.5454 - 7.6911 (0.146) | 1.80 |
+| `Color.VibranceFalloff` | 7.5454 - 7.6489 (0.104) | 0.996 |
+| `Color.VibranceSkinProtect` | 7.5443 - 7.5575 (0.013) | 0.249 |
+
+`Color.SaturationStrength` moves the objective by less than 0.01, so the set
+does not determine it and it keeps its default. `Color.VibranceSkinProtect` is
+only just above that threshold.
+
+On the 67 fitted files at full size, mean `MeanDeltaE` goes from 8.102 (M4) to
+8.028.
+
+### Results
+
+The full-size run, with the same command as M3 and `--out <scratch>\m5-final`.
+Each cell is M4 -> M5. The 95 rows with neither `Vibrance` nor `Saturation`
+have the same status, size and metrics as at M4.
+
+| Group | Files | MeanDeltaE | P99DeltaE | MeanAbs | DetailRatio |
+|---|---:|---:|---:|---:|---:|
+| Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.6675 -> 3.5581 | 11.68 -> 11.34 | 8.4096 -> 7.8076 | 0.1854 -> 0.1843 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.7576 -> 9.7461 | 30.2368 -> 30.4237 | 24.9997 -> 24.8441 | 0.2534 -> 0.2552 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 123 | 8.6643 -> 8.6123 | 20.0683 -> 20.2244 | 24.0784 -> 23.6108 | 0.2586 -> 0.2699 |
+| Exposure2012+Highlights2012+Shadows2012+Look | 2 | 5.8006 | 18.1 | 15.1328 | 0.2521 |
+| Look | 59 | 6.2023 | 13.9898 | 16.5983 | 0.2572 |
+| none | 16 | 6.5383 | 12.7063 | 18.0523 | 0.2142 |
+| Vibrance or Saturation | 166 | 8.7641 -> 8.7196 | 22.1434 -> 22.2916 | 23.8174 -> 23.4171 | 0.2553 -> 0.2639 |
+| neither | 77 | 6.2617 | 13.8299 | 16.8624 | 0.2481 |
+| all | 243 | 7.9712 -> 7.9408 | 19.5091 -> 19.6103 | 21.6135 -> 21.3401 | 0.253 -> 0.2589 |
+
+`P99DeltaE` rises slightly over the set.
+
+### Lens-profile files
+
+The tone and colour files, split by `LensProfileEnable`. Files that have it
+carry a lens correction that Mige does not apply; they were left out of the
+fit.
+
+| Files | Count | M4 MeanDeltaE | M5 MeanDeltaE | M5 better / worse |
+|---|---:|---:|---:|---:|
+| colour sliders, with `LensProfileEnable` | 45 | 9.4873 | 9.4906 | 19 / 26 |
+| colour sliders, without | 121 | 8.4952 | 8.4329 | 75 / 46 |
+| tone sliders, with `LensProfileEnable` | 45 | 9.4873 | 9.4906 | |
+| tone sliders, without | 123 | 8.4513 | 8.3901 | |
+
+### Five worst files
+
+Neither colour slider (unchanged): `IMG_8563-HDR` 9.83, `IMG_8569-HDR` 9.53,
+`IMG_8572-HDR` 9.36, `IMG_8566-HDR` 9.31, `IMG_9359-HDR` 7.85.
+
+With a colour slider (M4 -> M5), also the worst of the whole set:
+
+| File | MeanDeltaE |
+|---|---|
+| IMG_0926-HDR | 28.18 -> 28.14 |
+| IMG_0911-HDR | 25.72 -> 25.60 |
+| IMG_0914-HDR | 25.17 -> 25.05 |
+| IMG_0950-HDR | 24.46 -> 24.09 |
+| IMG_0923-HDR | 24.03 -> 23.93 |
+
+### Look Amount
+
+Of the 248 looks in the reference set, 0 have an `Amount` other than 1, so
+`Amount` is applied but not exercised by the set. It is covered by unit tests
+only, and has not been compared with Camera Raw.
+
+### Limits
+
+- Fitted on `Vibrance` +8 to +15 and `Saturation` -5 to +3 only. The strengths
+  at large or negative values are untested. With the fitted
+  `Color.VibranceStrength` of 1.8, `Vibrance` -100 turns muted colours (up to
+  about 0.44 saturation, outside skin hues) fully grey, and +100 scales
+  near-greys by up to 2.8; neither is verified against Camera Raw.
+- Exports of `Vibrance` and `Saturation` alone at +/-50 and +/-100 (roadmap,
+  "Still needed from the user", item 1) would separate the two and test the range.
+- HSL is M8.
