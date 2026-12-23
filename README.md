@@ -449,12 +449,16 @@ and applies the ones it supports:
   reported, with the note `tone sliders not applied: HDR profile` (and
   `... no camera profile` for a file that has none). Camera Raw adjusts
   highlights and shadows locally; a single global curve only approximates it.
+  `Contrast2012` and `Whites2012` currently have almost no visible effect,
+  because their fitted strengths are near zero (see
+  `docs/develop-baseline-2026-12.md`).
 - **Reported, not applied:** these are named in one line on stderr,
   `note: Camera Raw settings not applied: ...`, when present and not at their
   default:
   - every other numeric setting in the list below (texture, clarity, dehaze,
-    vibrance, saturation, HSL, parametric curve, vignette, grain, colour grading, calibration, crop
-    angle, lens profile and corrections, perspective, HDR edit mode).
+    vibrance, saturation, HSL, parametric curve, vignette, grain, colour
+    grading, calibration, crop angle, lens profile and corrections,
+    perspective, HDR edit mode).
     `Sharpness` and `ColorNoiseReduction` are reported whenever non-zero,
     because Mige does no sharpening or noise reduction yet. A colour-grade or
     split-toning hue counts only when its saturation is non-zero; Temperature

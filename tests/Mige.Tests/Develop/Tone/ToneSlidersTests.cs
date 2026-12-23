@@ -55,8 +55,12 @@ public sealed class ToneSlidersTests
     [Fact]
     public void Whites_and_blacks_move_the_ends()
     {
-        Assert.True(Curve("""crs:Whites2012="+100" """)(0.9) > 0.9);
-        Assert.True(Curve("""crs:Blacks2012="-100" """)(0.1) < 0.1);
+        // A refit may take a default strength to 0, so the direction is pinned with its own coefficients.
+        var tuning = DevelopTuning.Defaults
+            .With("Tone.WhitesStrength", 0.25).With("Tone.WhitesPower", 3)
+            .With("Tone.BlacksStrength", 0.12).With("Tone.BlacksPower", 4);
+        Assert.True(ToneSliders.Build(Xmp("""crs:Whites2012="+100" """), tuning)!(0.9) > 0.9);
+        Assert.True(ToneSliders.Build(Xmp("""crs:Blacks2012="-100" """), tuning)!(0.1) < 0.1);
     }
 
     [Fact]

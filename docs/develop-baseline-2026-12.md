@@ -138,11 +138,12 @@ is the likely cause; not verified.
 
 ## M4: global tone
 
-Measured 2026-12-23 on the GPU (RTX 3060). The five tone sliders are applied as
-one global curve. Over the whole set "all" `MeanDeltaE` goes from 8.1454 (M3) to
-7.9712, and the 168 files with tone sliders from 8.9808 to 8.7288. The files
-without a lens profile improve; those with one get worse (see "Lens-profile
-files").
+Measured 2026-12-23, code at commit `f753ebc` (whose `Tone.*` defaults are Pass 3
+below to 3 significant figures), on the GPU (RTX 3060). The five tone sliders are
+applied as one global curve. Over the whole set "all" `MeanDeltaE` goes from
+8.1454 (M3) to 7.9712, and the 168 files with tone sliders from 8.9808 to 8.7288.
+The files without a lens profile improve; those with one get worse (see
+"Lens-profile files").
 
 **`Contrast2012` and `Whites2012` currently have almost no effect.** Their
 strengths fitted to near zero (0.0062 and 0.0031), although both count as

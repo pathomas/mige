@@ -135,10 +135,10 @@ public static class DevelopRenderer
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
     // Applied so far: Exposure2012, the tone sliders when their curve was built, the look, and the crop
-    // names when HasCrop is True. CropAngle stays
-    // listed because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks,
-    // then any other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does
-    // not apply is listed unless its value is the one that does nothing, so an explicit override is never dropped silently.
+    // names when HasCrop is True. CropAngle stays listed because the crop is applied without its
+    // rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends
+    // CameraProfile last). A --set name the plan does not apply is listed unless its value is the one
+    // that does nothing, so an explicit override is never dropped silently.
     private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied)
     {
         bool Applied(string name) =>
