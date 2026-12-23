@@ -160,6 +160,9 @@ items below are scheduled in
   1. Exposure + Look (+ Look amount) + Crop/angle — mostly wiring.
   2. Temperature/Tint and WB presets.
   3. Whites, Blacks, Contrast, then Highlights/Shadows as global curves.
+     Done (M4) as one curve, but over the reference set it does not yet beat
+     the M3 ΔE2000: lens-profile files get worse, and Contrast and Whites are
+     not fitted (`docs/develop-baseline-2026-12.md`).
   4. Tone curve panel (point and parametric, per channel).
   5. Saturation, Vibrance, HSL.
   6. Vignette, grain, grayscale/B&W mix, colour grading.
