@@ -21,19 +21,101 @@ public sealed class ProxyNegativeTests
     }
 
     [GoldenFact]
-    public void Proxy_render_matches_the_downscaled_full_render()
+    public void Proxy_render_matches_the_downscaled_full_render() => AssertProxyMatches("21_orientation_1", 1.0);
+
+    [GoldenFact]
+    public void Gain_map_proxy_matches()
     {
-        using var stream = File.OpenRead(GoldenData.SamplePath("21_orientation_1"));
-        PreparedNegative n = DngDevelop.Prepare(stream);
+        PreparedNegative n = AssertProxyMatches("04_PGTM2_per_profile", 1.5);
+        Assert.NotNull(n.Profile?.GainMap);
+    }
 
-        DecodedImage full = Render(n);
-        DecodedImage proxy = Render(ProxyNegative.Downscale(n, 4));
-        DecodedImage expected = ProxyNegative.DownscaleReference(full, 4);
+    [GoldenFact]
+    public void Semantic_mask_proxy_matches()
+    {
+        PreparedNegative n = AssertProxyMatches("17_synthetic_rgbtables_weighted", 1.5);
+        Assert.NotEmpty(n.SemanticMasks);
+        Assert.Null(ProxyNegative.Unsupported(n));
+    }
 
-        Assert.Equal((full.Width / 4, full.Height / 4), (proxy.Width, proxy.Height));
-        ImageComparison result = ColorMetrics.Compare(proxy, expected);
-        Assert.Equal("Compared", result.Status);
-        Assert.True(result.MeanDeltaE < 1.0, $"mean deltaE {result.MeanDeltaE}");
+    [GoldenFact]
+    public void Transparency_mask_proxy_matches()
+    {
+        PreparedNegative n = AssertProxyMatches("02_jxl_linear_raw_float", 1.5);
+        SimpleImage mask = ProxyNegative.Downscale(n, 4).Mask!;
+        SimpleImage stage3 = ProxyNegative.Downscale(n, 4).Stage3;
+        Assert.Equal((stage3.Bounds.W, stage3.Bounds.H), (mask.Bounds.W, mask.Bounds.H));
+    }
+
+    // Fixture 23's masks are a step and a checkerboard; 22's are ramps.
+    [GoldenTheory]
+    [InlineData("23_synthetic_rgbtables_oddmask", false)]
+    [InlineData("18_synthetic_rgbtables_sequential", true)]
+    [InlineData("22_synthetic_rgbtables_halfmask", true)]
+    [InlineData("04_PGTM2_per_profile", true)]
+    public void Hard_edged_semantic_masks_have_no_proxy(string sample, bool supported)
+    {
+        using var stream = File.OpenRead(GoldenData.SamplePath(sample));
+
+        string? reason = ProxyNegative.Unsupported(DngDevelop.Prepare(stream));
+
+        Assert.Equal(supported, reason is null);
+    }
+
+    [GoldenFact]
+    public void Rotated_proxy_matches()
+    {
+        // Factor 3 leaves a row over, so the choice of dropped edge takes part.
+        PreparedNegative n = AssertProxyMatches("21_orientation_6", 1.5, factor: 3);
+        Assert.Equal(6u, n.Orientation);
+    }
+
+    // A 9x7 image, factor 2: one column and one row are left over. Dropping the upright bottom and right
+    // of the rotated image says which sensor edges the proxy has to drop.
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    [InlineData(3u)]
+    [InlineData(4u)]
+    [InlineData(5u)]
+    [InlineData(6u)]
+    [InlineData(7u)]
+    [InlineData(8u)]
+    public void Remainder_is_dropped_from_the_upright_bottom_and_right(uint orientation)
+    {
+        var sensor = new byte[9 * 7 * 3];
+        for (int i = 0; i < 9 * 7; i++) (sensor[i * 3], sensor[i * 3 + 1]) = ((byte)(i / 9), (byte)(i % 9));
+        var (upright, width, height) = OrientedImage.Rotate(sensor, 9, 7, 3, DngOrientation.FromTiff(orientation));
+        int firstRow = int.MaxValue, firstCol = int.MaxValue;
+        for (int y = 0; y < height / 2 * 2; y++)
+        for (int x = 0; x < width / 2 * 2; x++)
+        {
+            firstRow = Math.Min(firstRow, upright[(y * width + x) * 3]);
+            firstCol = Math.Min(firstCol, upright[(y * width + x) * 3 + 1]);
+        }
+
+        PreparedNegative n = Negative(new DngRect(0, 0, 7, 9), orientation);
+
+        SimpleImage stage3 = ProxyNegative.Downscale(n, 2).Stage3;
+
+        Assert.Equal(10 * (firstRow + 0.5f) + (firstCol + 0.5f), stage3.Buffer.AsTypedSpan<float>()[0]);
+    }
+
+    [Fact]
+    public void Transparency_mask_is_averaged_with_the_image()
+    {
+        // An 8-bit mask the size of Stage 3.
+        var bounds = new DngRect(0, 0, 2, 4);
+        var mask = new SimpleImage(bounds, 1, PixelType.UInt8);
+        new byte[] { 255, 255, 0, 0, 255, 255, 0, 255 }.CopyTo(mask.Buffer.AsByteSpan());
+        PreparedNegative n = Negative(bounds, mask: mask);
+
+        SimpleImage result = ProxyNegative.Downscale(n, 2).Mask!;
+
+        Assert.Equal(new DngRect(0, 0, 1, 2), result.Bounds);
+        Assert.Equal(PixelType.Float32, result.PixelType);
+        Assert.Equal(new float[] { 1f, 0.25f }, result.Buffer.AsTypedSpan<float>().ToArray());
+        Assert.Null(ProxyNegative.Unsupported(n));
     }
 
     [Fact]
@@ -73,10 +155,26 @@ public sealed class ProxyNegativeTests
         Assert.Equal(new byte[] { 1, 1, 2 }, result.Pixels);
     }
 
+    private static PreparedNegative AssertProxyMatches(string sample, double tolerance, int factor = 4)
+    {
+        using var stream = File.OpenRead(GoldenData.SamplePath(sample));
+        PreparedNegative n = DngDevelop.Prepare(stream);
+
+        DecodedImage full = Render(n);
+        DecodedImage proxy = Render(ProxyNegative.Downscale(n, factor));
+        DecodedImage expected = ProxyNegative.DownscaleReference(full, factor);
+
+        Assert.Equal((full.Width / factor, full.Height / factor), (proxy.Width, proxy.Height));
+        ImageComparison result = ColorMetrics.Compare(proxy, expected);
+        Assert.Equal("Compared", result.Status);
+        Assert.True(result.MeanDeltaE < tolerance, $"{sample}: mean deltaE {result.MeanDeltaE}");
+        return n;
+    }
+
     private static DecodedImage Render(PreparedNegative n) =>
         DngDevelop.Render(n, DevelopSettings.Empty, new DngDecodeOptions(), null, _ => { });
 
-    private static PreparedNegative Negative(DngRect bounds)
+    private static PreparedNegative Negative(DngRect bounds, uint orientation = 1, SimpleImage? mask = null)
     {
         var stage3 = new SimpleImage(bounds, 3, PixelType.Float32);
         Span<float> samples = stage3.Buffer.AsTypedSpan<float>();
@@ -88,6 +186,6 @@ public sealed class ProxyNegativeTests
                 100 * plane + 10 * (row - bounds.T) + (col - bounds.L);
         }
 
-        return new PreparedNegative { Stage3 = stage3, Shared = new DngShared() };
+        return new PreparedNegative { Stage3 = stage3, Shared = new DngShared(), Orientation = orientation, Mask = mask };
     }
 }
