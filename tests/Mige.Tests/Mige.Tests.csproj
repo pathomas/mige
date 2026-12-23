@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\Mige.Codecs.Dng.Gpu\Mige.Codecs.Dng.Gpu.csproj" />
     <ProjectReference Include="..\..\src\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
     <ProjectReference Include="..\..\src\Mige.Cli\Mige.Cli.csproj" />
+    <ProjectReference Include="..\..\tools\DevelopFit\DevelopFit.csproj" />
   </ItemGroup>
 
   <ItemGroup>

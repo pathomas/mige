@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Mige.DevelopFit</RootNamespace>
+    <AssemblyName>DevelopFit</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- No PublishAot: ILGPU fails to initialize under AOT. -->
+    <PublishAot>false</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mige.Codecs.Dng\Mige.Codecs.Dng.csproj" />
+    <ProjectReference Include="..\..\src\Mige.Codecs.Dng.Gpu\Mige.Codecs.Dng.Gpu.csproj" />
+    <ProjectReference Include="..\..\src\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
+  </ItemGroup>
+
+</Project>
