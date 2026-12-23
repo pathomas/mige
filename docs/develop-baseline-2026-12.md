@@ -359,9 +359,13 @@ only, and has not been compared with Camera Raw.
 
 - Fitted on `Vibrance` +8 to +15 and `Saturation` -5 to +3 only. The strengths
   at large or negative values are untested. With the fitted
-  `Color.VibranceStrength` of 1.8, `Vibrance` -100 turns muted colours (up to
-  about 0.44 saturation, outside skin hues) fully grey, and +100 scales
-  near-greys by up to 2.8; neither is verified against Camera Raw.
+  `Color.VibranceStrength` of 1.8, `Vibrance` +100 scales near-greys by up to
+  2.8. Negative `Vibrance` does not use the fitted strength but
+  `Color.VibranceNegativeStrength`, which is unfitted at 1.0: at -100 muted
+  colours lose most of their saturation, but outside skin hues only true greys
+  reach zero. Neither end is verified against Camera Raw. The set has no
+  negative `Vibrance`, so that parameter, added after this run, does not change
+  the results above.
 - Exports of `Vibrance` and `Saturation` alone at +/-50 and +/-100 (roadmap,
   "Still needed from the user", item 1) would separate the two and test the range.
 - HSL is M8.

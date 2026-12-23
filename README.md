@@ -454,8 +454,11 @@ and applies the ones it supports:
   `Contrast2012` and `Whites2012` currently have almost no visible effect,
   because their fitted strengths are near zero (see
   `docs/develop-baseline-2026-12.md`).
-  `Vibrance` and `Saturation` are fitted on small values only; a large
-  negative `Vibrance` turns muted colours fully grey, which has not been
+  Only the `Vibrance` coefficients are fitted, on small positive values.
+  The fit did not determine `Saturation`'s strength, which stays at the
+  hand-set 1.0. Negative `Vibrance` uses a separate, unfitted strength of
+  1.0: at -100 muted colours lose most of their saturation, but outside skin
+  hues only true greys reach zero. Large and negative values have not been
   compared with Camera Raw.
 - **Reported, not applied:** these are named in one line on stderr,
   `note: Camera Raw settings not applied: ...`, when present and not at their

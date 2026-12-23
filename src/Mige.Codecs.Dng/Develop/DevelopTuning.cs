@@ -29,6 +29,8 @@ public sealed class DevelopTuning
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
         new("Color.SaturationStrength", 1.0, 0, 2, "How far Saturation at 100 scales saturation."),
         new("Color.VibranceStrength", 1.8, 0, 3, "How far Vibrance at 100 scales the saturation of a grey."),
+        new("Color.VibranceNegativeStrength", 1.0, 0, 1,
+            "How far Vibrance at -100 scales the saturation of a grey. Not fitted: the reference set has no negative Vibrance."),
         new("Color.VibranceFalloff", 0.996, 0.5, 6, "How fast Vibrance fades as saturation rises."),
         new("Color.VibranceSkinProtect", 0.249, 0, 1, "Fraction of Vibrance withheld from skin hues."),
     ]);

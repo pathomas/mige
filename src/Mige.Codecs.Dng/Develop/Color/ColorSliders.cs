@@ -19,7 +19,8 @@ public static class ColorSliders
     /// <summary>
     /// The edit for the sliders in <paramref name="settings"/>, as for <see cref="LookTableBuilder.Compose"/>:
     /// it scales saturation by a factor that is never negative and leaves hue and value alone. Vibrance
-    /// weighs less the more saturated the colour is. Null when both are 0 or absent.
+    /// weighs less the more saturated the colour is, and has a separate strength below 0. Null when both
+    /// are 0 or absent.
     /// </summary>
     public static Func<double, double, double, HueSatMap.HsbModify>? Build(DevelopSettings settings, DevelopTuning tuning)
     {
@@ -28,7 +29,7 @@ public static class ColorSliders
         if (vibrance == 0 && saturation == 0) return null;
 
         double saturationStrength = tuning["Color.SaturationStrength"];
-        double vibranceStrength = tuning["Color.VibranceStrength"];
+        double vibranceStrength = tuning[vibrance < 0 ? "Color.VibranceNegativeStrength" : "Color.VibranceStrength"];
         double falloff = tuning["Color.VibranceFalloff"];
         double skinProtect = tuning["Color.VibranceSkinProtect"];
 

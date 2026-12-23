@@ -17,6 +17,7 @@ public sealed class ColorSlidersTests
     private static readonly DevelopTuning Round = DevelopTuning.Defaults
         .With("Color.SaturationStrength", 1)
         .With("Color.VibranceStrength", 1)
+        .With("Color.VibranceNegativeStrength", 1)
         .With("Color.VibranceFalloff", 2)
         .With("Color.VibranceSkinProtect", 0.5);
 
@@ -74,6 +75,33 @@ public sealed class ColorSlidersTests
     [Fact]
     public void Negative_vibrance_desaturates_low_saturation() =>
         Assert.Equal(0f, E("""crs:Vibrance="-100" """)(200, 0, 1).SatScale, 6);
+
+    [Fact]
+    public void Negative_vibrance_at_minus_100_keeps_muted_colours()
+    {
+        var e = ColorSliders.Build(Xmp("""crs:Vibrance="-100" """), DevelopTuning.Defaults)!;
+        Assert.True(e(200, 0.3, 1).SatScale > 0);
+    }
+
+    [Fact]
+    public void Negative_vibrance_uses_its_own_strength()
+    {
+        var tuning = Round.With("Color.VibranceNegativeStrength", 0.5);
+        var e = ColorSliders.Build(Xmp("""crs:Vibrance="-100" """), tuning)!;
+        Assert.Equal(0.5f, e(200, 0, 1).SatScale, 6);
+    }
+
+    [Fact]
+    public void Positive_vibrance_ignores_the_negative_strength()
+    {
+        var settings = Xmp("""crs:Vibrance="+100" """);
+        var expected = ColorSliders.Build(settings, DevelopTuning.Defaults)!;
+        var changed = ColorSliders.Build(settings, DevelopTuning.Defaults.With("Color.VibranceNegativeStrength", 0))!;
+        foreach (var (h, s) in Cells)
+        {
+            Assert.Equal(expected(h, s, 1).SatScale, changed(h, s, 1).SatScale);
+        }
+    }
 
     [Fact]
     public void Factors_multiply() =>

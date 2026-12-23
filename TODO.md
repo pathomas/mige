@@ -172,6 +172,9 @@ items below are scheduled in
   6. Vignette, grain, grayscale/B&W mix, colour grading.
   7. Sharpening, Clarity, Texture, Dehaze, local Highlights/Shadows.
   8. Noise reduction.
+- [ ] **Fit negative Vibrance.** `Color.VibranceNegativeStrength` is a
+  hand-set 1.0 because the reference set has no negative `Vibrance`. Fit it
+  once Camera Raw references at Vibrance -50 and -100 exist.
 - [ ] **Why do Contrast and Whites fit to ~0?** Evidence: a fit allowed below
   zero reverses both (Contrast -0.45, Whites -0.29) and lowers ΔE2000 over the
   set from 7.97 to 7.59, so something else (likely the base render's
