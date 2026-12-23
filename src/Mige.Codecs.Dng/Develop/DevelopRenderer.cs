@@ -56,18 +56,36 @@ public static class DevelopRenderer
             }
         }
 
-        if (settings.GetBool("HasCrop"))
+        // A crop with HasCrop=True is either applied or noted; its values are dealt with either way.
+        bool cropHandled = settings.GetBool("HasCrop");
+        if (cropHandled)
         {
             if (CropStep.TryCreate(settings, out string? problem) is { } crop) steps.Add(crop);
             else if (problem is not null) notes.Add(problem);
         }
 
-        // Exposure2012 is the only slider applied so far; crop is not a slider. CropAngle stays listed
-        // because the crop is applied without its rotation.
-        var unapplied = CameraRawDefaults.KnownSliders
-            .Where(name => name != "Exposure2012" && CameraRawDefaults.IsActive(settings, name))
-            .ToList();
-
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled);
         return new DevelopPlan(negative, renderSettings, steps, unapplied, notes);
+    }
+
+    // Applied so far: Exposure2012, the look, and the crop names when HasCrop is True. CropAngle stays
+    // listed because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks,
+    // then any other --set name, ordinal. A --set name the plan does not apply is listed even when it
+    // is at its default, so an explicit override is never dropped silently.
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled)
+    {
+        bool Applied(string name) =>
+            name == "Exposure2012" || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
+        bool Overridden(string name) => overrides is not null && overrides.ContainsKey(name) && !Applied(name);
+
+        var unapplied = CameraRawDefaults.KnownSliders.Concat(CameraRawDefaults.OtherChecks)
+            .Where(name => !Applied(name) && (CameraRawDefaults.IsActive(settings, name) || Overridden(name)))
+            .ToList();
+        if (overrides is not null)
+        {
+            unapplied.AddRange(overrides.Keys.Where(Overridden).Except(unapplied).Order(StringComparer.Ordinal));
+        }
+
+        return unapplied;
     }
 }

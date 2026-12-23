@@ -69,6 +69,112 @@ public class DevelopRendererTests
         Assert.Single(p.Notes);
     }
 
+    // As the decoder does: the overrides are applied on top of the file's settings and also passed in the options.
+    private static DevelopPlan PlanWithOverrides(DevelopSettings file, params (string, string)[] overrides)
+    {
+        var o = overrides.ToDictionary(v => v.Item1, v => v.Item2);
+        return DevelopRenderer.Plan(N, file.With(o), new(Overrides: o, LookDirectories: []));
+    }
+
+    private static DevelopSettings Xmp(string crsAttributes, string children = "") => DevelopSettings.Parse(Encoding.UTF8.GetBytes($"""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {crsAttributes}>{children}</rdf:Description>
+        </rdf:RDF></x:xmpmeta>
+        """));
+
+    private static IReadOnlyList<string> Unapplied(DevelopSettings s) =>
+        DevelopRenderer.Plan(N, s, new(ApplyXmpDevelop: true, LookDirectories: [])).Unapplied;
+
+    [GoldenFact]
+    public void An_override_that_is_not_applied_is_reported()
+    {
+        // As Shot: the file's own Temperature/Tint are not an edit, but an explicit --set is.
+        var file = Settings(("WhiteBalance", "As Shot"), ("Temperature", 5200), ("Tint", 3));
+        Assert.Empty(Unapplied(file));
+        Assert.Equal(["Temperature", "Tint"], PlanWithOverrides(file, ("Tint", "10"), ("Temperature", "4000")).Unapplied);
+    }
+
+    [GoldenFact]
+    public void Applied_overrides_are_not_reported() =>
+        Assert.Empty(PlanWithOverrides(DevelopSettings.Empty, ("Exposure2012", "1"), ("HasCrop", "True"), ("CropTop", "0.1")).Unapplied);
+
+    [GoldenFact]
+    public void Overrides_are_reported_in_known_order_then_ordinal()
+    {
+        var p = PlanWithOverrides(DevelopSettings.Empty,
+            ("HasCrop", "False"), ("WhiteBalance", "Daylight"), ("Contrast2012", "0"), ("Exposure2012", "1"), ("CropLeft", "0.2"), ("Vibrance", "5"));
+        Assert.Equal(["Contrast2012", "Vibrance", "WhiteBalance", "CropLeft", "HasCrop"], p.Unapplied);
+    }
+
+    [GoldenFact]
+    public void White_balance_other_than_as_shot_is_reported()
+    {
+        Assert.Equal(["WhiteBalance"], PlanWithOverrides(DevelopSettings.Empty, ("WhiteBalance", "Daylight")).Unapplied);
+        Assert.Equal(["Temperature", "Tint", "WhiteBalance"], Unapplied(Settings(("WhiteBalance", "Custom"), ("Temperature", 6000), ("Tint", 10))));
+        Assert.Empty(Unapplied(Settings(("WhiteBalance", "As Shot"))));
+    }
+
+    [GoldenFact]
+    public void Crop_values_without_has_crop_are_reported()
+    {
+        var p = PlanWithOverrides(DevelopSettings.Empty, ("CropTop", "0.1"), ("CropBottom", "0.9"));
+        Assert.Empty(p.PostSteps);
+        Assert.Equal(["CropBottom", "CropTop"], p.Unapplied);
+    }
+
+    [GoldenFact]
+    public void A_bad_crop_override_is_noted_not_reported()
+    {
+        var p = PlanWithOverrides(DevelopSettings.Empty, ("HasCrop", "True"), ("CropTop", "0.9"), ("CropBottom", "0.1"));
+        Assert.Single(p.Notes);
+        Assert.Empty(p.Unapplied);
+    }
+
+    private const string Identity = "<rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq>";
+    private const string SCurve = "<rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>64, 50</rdf:li><rdf:li>192, 205</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq>";
+
+    [GoldenFact]
+    public void Identity_tone_curves_are_not_reported_and_a_real_one_is()
+    {
+        Assert.Empty(Unapplied(Xmp("", $"""
+            <crs:ToneCurvePV2012>{Identity}</crs:ToneCurvePV2012><crs:ToneCurvePV2012Red>{Identity}</crs:ToneCurvePV2012Red>
+            <crs:ToneCurvePV2012Green>{Identity}</crs:ToneCurvePV2012Green><crs:ToneCurvePV2012Blue>{Identity}</crs:ToneCurvePV2012Blue>
+            """)));
+        Assert.Equal(["ToneCurvePV2012", "ToneCurvePV2012Blue"], Unapplied(Xmp("", $"""
+            <crs:ToneCurvePV2012>{SCurve}</crs:ToneCurvePV2012><crs:ToneCurvePV2012Red>{Identity}</crs:ToneCurvePV2012Red>
+            <crs:ToneCurvePV2012Blue>{SCurve}</crs:ToneCurvePV2012Blue>
+            """)));
+    }
+
+    [GoldenFact]
+    public void Non_empty_masks_and_retouching_are_reported()
+    {
+        const string Item = "<rdf:Seq><rdf:li><rdf:Description crs:What=\"Correction\"/></rdf:li></rdf:Seq>";
+        Assert.Equal(["MaskGroupBasedCorrections", "RetouchAreas"], Unapplied(Xmp("", $"""
+            <crs:RetouchAreas>{Item}</crs:RetouchAreas><crs:MaskGroupBasedCorrections>{Item}</crs:MaskGroupBasedCorrections>
+            <crs:PaintBasedCorrections><rdf:Seq/></crs:PaintBasedCorrections>
+            """)));
+    }
+
+    [GoldenFact]
+    public void Grayscale_conversion_is_reported()
+    {
+        Assert.Equal(["ConvertToGrayscale"], Unapplied(Xmp("""crs:ConvertToGrayscale="True" """)));
+        Assert.Empty(Unapplied(Xmp("""crs:ConvertToGrayscale="False" """)));
+    }
+
+    [GoldenFact]
+    public void A_hue_only_colour_grade_is_not_reported()
+    {
+        Assert.Empty(Unapplied(Settings(("ColorGradeGlobalHue", 120), ("ColorGradeMidtoneHue", 40), ("SplitToningShadowHue", 200))));
+        Assert.Equal(["ColorGradeGlobalHue", "ColorGradeGlobalSat"], Unapplied(Settings(("ColorGradeGlobalHue", 120), ("ColorGradeGlobalSat", 15))));
+    }
+
+    [GoldenFact]
+    public void Structured_settings_are_not_read_without_develop() =>
+        Assert.Empty(DevelopRenderer.Plan(N, Xmp("""crs:ConvertToGrayscale="True" """, $"<crs:ToneCurvePV2012>{SCurve}</crs:ToneCurvePV2012>"),
+            DngDecodeOptions.Default).Unapplied);
+
     private const string Digest = "0123456789ABCDEF0123456789ABCDEF";
 
     private static DevelopSettings WithLook(string parameters) => DevelopSettings.Parse(Encoding.UTF8.GetBytes($"""

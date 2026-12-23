@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Mige.Codecs.Dng.Develop;
 
 /// <summary>The value at which each Camera Raw setting does nothing, and which settings Mige reports on.</summary>
@@ -10,8 +12,63 @@ public static class CameraRawDefaults
     public static IReadOnlyDictionary<string, double> Defaults { get; } = BuildDefaults();
 
     /// <summary>
-    /// True when <paramref name="name"/> is present, numeric (or <c>LensProfileEnable</c> = 1) and
-    /// different from its default.
+    /// Settings outside <see cref="KnownSliders"/> that <see cref="IsActive"/> also checks: a white
+    /// balance other than As Shot, grayscale conversion, the point tone curves (when not the identity),
+    /// local corrections and retouching (when non-empty), point colour and lens blur.
+    /// </summary>
+    public static IReadOnlyList<string> OtherChecks { get; } =
+    [
+        "WhiteBalance", "ConvertToGrayscale",
+        "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue",
+        "MaskGroupBasedCorrections", "GradientBasedCorrections", "CircularGradientBasedCorrections",
+        "PaintBasedCorrections", "RetouchAreas", "RemoveAreas", "PointColors", "LensBlur",
+    ];
+
+    /// <summary>
+    /// <c>crs:</c> names that change nothing on their own, so they are never reported: metadata
+    /// (versions, file names, digests, profile and lens-profile identification, crop constraints) and
+    /// modifiers that only shape another setting which is itself reported when active (sharpening
+    /// radius and detail, noise-reduction detail, parametric splits, grain size, vignette shape, defringe
+    /// hue ranges, colour-grade blending and balance, the SDR sliders of HDR editing, point-colour variance).
+    /// The reference-set closure test fails on any non-default name in none of: applied, reported, this list.
+    /// </summary>
+    public static IReadOnlySet<string> NoEffect { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        // metadata
+        "Version", "CompatibleVersion", "ProcessVersion", "RawFileName", "HasSettings", "AlreadyApplied",
+        "CameraProfile", "CameraProfileDigest", "AutoToneDigest", "AutoToneDigestNoSat", "ToneCurveName2012",
+        "LookTable", "UUID", "DepthMapInfo", "CropConstrainToUnitSquare", "CropConstrainToWarp",
+        "LensProfileSetup", "LensProfileName", "LensProfileFilename", "LensProfileDigest", "LensProfileIsEmbedded",
+        // modifiers of a reported setting
+        "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
+        "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
+        "LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast",
+        "ParametricShadowSplit", "ParametricMidtoneSplit", "ParametricHighlightSplit",
+        "ColorGradeBlending", "SplitToningBalance", "GrainSize", "GrainFrequency",
+        "PostCropVignetteMidpoint", "PostCropVignetteFeather", "PostCropVignetteRoundness",
+        "PostCropVignetteStyle", "PostCropVignetteHighlightContrast", "OverrideLookVignette",
+        "DefringePurpleHueLo", "DefringePurpleHueHi", "DefringeGreenHueLo", "DefringeGreenHueHi",
+        "LensProfileDistortionScale", "LensProfileVignettingScale", "LensProfileChromaticAberrationScale",
+        "HDRMaxValue", "SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend",
+        "ColorVariance",
+    };
+
+    // A hue does nothing while its saturation is zero, so a hue-only setting is not active.
+    private static readonly Dictionary<string, string> HueSaturation = new(StringComparer.Ordinal)
+    {
+        ["ColorGradeGlobalHue"] = "ColorGradeGlobalSat",
+        ["ColorGradeMidtoneHue"] = "ColorGradeMidtoneSat",
+        ["SplitToningShadowHue"] = "SplitToningShadowSaturation",
+        ["SplitToningHighlightHue"] = "SplitToningHighlightSaturation",
+    };
+
+    /// <summary>
+    /// True when <paramref name="name"/> (a <see cref="KnownSliders"/> or <see cref="OtherChecks"/> name)
+    /// is present and changes the image: a number different from its default (<c>LensProfileEnable</c> = 1;
+    /// a colour-grade or split-toning hue only with its saturation non-zero; Temperature and Tint only
+    /// with a white balance other than As Shot), a white balance other than As Shot,
+    /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity, a non-empty list of local
+    /// corrections or retouch spots, point colours other than Camera Raw's -1 placeholder, or an active lens blur.
     /// </summary>
     public static bool IsActive(DevelopSettings s, string name)
     {
@@ -23,7 +80,23 @@ public static class CameraRawDefaults
                 break;
             case "LensProfileEnable":
                 return s.TryGetDouble(name, out double enable) && enable == 1;
+            case "WhiteBalance":
+                return s.GetString(name) is { } balance && balance != "As Shot";
+            case "ConvertToGrayscale":
+                return s.GetBool(name);
+            case "ToneCurvePV2012" or "ToneCurvePV2012Red" or "ToneCurvePV2012Green" or "ToneCurvePV2012Blue":
+                return s.Structured.TryGetValue(name, out var curve) && !IsIdentityCurve(curve.Items);
+            case "MaskGroupBasedCorrections" or "GradientBasedCorrections" or "CircularGradientBasedCorrections"
+                or "PaintBasedCorrections" or "RetouchAreas" or "RemoveAreas":
+                return s.Structured.TryGetValue(name, out var list) && list.Items.Count > 0;
+            case "PointColors":
+                return s.Structured.TryGetValue(name, out var points) && !points.Items.All(IsPointColorPlaceholder);
+            case "LensBlur":
+                return s.Structured.TryGetValue(name, out var blur)
+                    && !(blur.Fields.TryGetValue("Active", out string? active) && active is "false" or "False");
         }
+
+        if (HueSaturation.TryGetValue(name, out string? saturation) && !IsActive(s, saturation)) return false;
 
         if (!s.TryGetDouble(name, out double value)) return false;
 
@@ -51,6 +124,18 @@ public static class CameraRawDefaults
             "PostCropVignetteAmount", "GrainAmount",
             "SplitToningShadowSaturation", "SplitToningHighlightSaturation", "ColorGradeMidtoneSat",
             "CropAngle", "LensProfileEnable", "PerspectiveRotate",
+            // colour grading beyond the midtone saturation (hues need their saturation, see IsActive)
+            "ColorGradeGlobalHue", "ColorGradeGlobalSat", "ColorGradeGlobalLum", "ColorGradeMidtoneHue",
+            "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum",
+            "SplitToningShadowHue", "SplitToningHighlightHue",
+            // lens corrections and perspective
+            "PerspectiveVertical", "PerspectiveHorizontal", "PerspectiveAspect", "PerspectiveScale",
+            "PerspectiveX", "PerspectiveY", "PerspectiveUpright", "LensManualDistortionAmount",
+            "VignetteAmount", "AutoLateralCA", "DefringePurpleAmount", "DefringeGreenAmount",
+            // camera calibration
+            "ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation",
+            // HDR editing (its SDR sliders only matter in this mode)
+            "HDREditMode",
         ]);
         return [.. names];
     }
@@ -77,6 +162,24 @@ public static class CameraRawDefaults
         d["GrainFrequency"] = 50;
         d["PostCropVignetteMidpoint"] = 50;
         d["PostCropVignetteFeather"] = 50;
+        d["PerspectiveScale"] = 100;
+        d["DefringePurpleHueLo"] = 30;
+        d["DefringePurpleHueHi"] = 70;
+        d["DefringeGreenHueLo"] = 40;
+        d["DefringeGreenHueHi"] = 60;
+        d["LensProfileDistortionScale"] = 100;
+        d["LensProfileVignettingScale"] = 100;
         return d;
     }
+
+    // Every point on the diagonal (x = y): the curve maps each value to itself.
+    private static bool IsIdentityCurve(IReadOnlyList<string> points) =>
+        points.All(p => p.Split(',') is [var x, var y]
+            && double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out double px)
+            && double.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out double py)
+            && px == py);
+
+    // Camera Raw writes an unused point-colour slot as a list of -1 values.
+    private static bool IsPointColorPlaceholder(string item) =>
+        item.Split(',').All(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && d == -1);
 }

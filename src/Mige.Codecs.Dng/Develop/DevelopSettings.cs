@@ -6,9 +6,9 @@ namespace Mige.Codecs.Dng.Develop;
 
 /// <summary>
 /// The Camera Raw (<c>crs:</c>) develop settings of an image: an immutable, case-sensitive map of
-/// property local names to their string values (scalar properties only; curves, masks and other
-/// structured data are not in the map), plus the raw XMP packet they came from, which
-/// <c>CreativeLook.FromXmp</c> needs for the look.
+/// scalar property local names to their string values, the structured properties that have content
+/// (<see cref="Structured"/>: curves, masks and the like), plus the raw XMP packet they came from,
+/// which <c>CreativeLook.FromXmp</c> needs for the look.
 /// </summary>
 public sealed class DevelopSettings
 {
@@ -18,21 +18,32 @@ public sealed class DevelopSettings
     private static readonly byte[] XmpMetaEnd = "</x:xmpmeta>"u8.ToArray();
 
     private readonly Dictionary<string, string> _values;
+    private readonly Dictionary<string, StructuredSetting> _structured;
 
-    private DevelopSettings(Dictionary<string, string> values, ReadOnlyMemory<byte> packet)
+    private DevelopSettings(Dictionary<string, string> values, Dictionary<string, StructuredSetting> structured, ReadOnlyMemory<byte> packet)
     {
         _values = values;
+        _structured = structured;
         Packet = packet;
     }
 
     /// <summary>No settings and no packet.</summary>
-    public static DevelopSettings Empty { get; } = new(new Dictionary<string, string>(StringComparer.Ordinal), ReadOnlyMemory<byte>.Empty);
+    public static DevelopSettings Empty { get; } = new(
+        new Dictionary<string, string>(StringComparer.Ordinal),
+        new Dictionary<string, StructuredSetting>(StringComparer.Ordinal),
+        ReadOnlyMemory<byte>.Empty);
 
     /// <summary>The packet these settings were parsed from (empty for <see cref="Empty"/>).</summary>
     public ReadOnlyMemory<byte> Packet { get; }
 
     /// <summary>The names of all scalar properties present.</summary>
     public IReadOnlyCollection<string> Names => _values.Keys;
+
+    /// <summary>
+    /// The structured top-level <c>crs:</c> properties that have content (items or fields), by local name.
+    /// Empty ones (an <c>rdf:Seq</c> with no items) are left out.
+    /// </summary>
+    public IReadOnlyDictionary<string, StructuredSetting> Structured => _structured;
 
     /// <summary>
     /// Parses an XMP packet (UTF-8, optionally with a BOM and the <c>xpacket</c> wrapper). An empty span
@@ -46,6 +57,7 @@ public sealed class DevelopSettings
 
         byte[] packet = xmpPacket.ToArray();
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var structured = new Dictionary<string, StructuredSetting>(StringComparer.Ordinal);
 
         ReadOnlySpan<byte> xml = xmpPacket;
         if (xml.StartsWith("\uFEFF"u8)) xml = xml[3..];
@@ -77,14 +89,40 @@ public sealed class DevelopSettings
             foreach (var child in description.Elements())
             {
                 if (child.Name.Namespace != Crs) continue;
-                // Structured values (rdf:Seq, rdf:Description, rdf:parseType) are not scalars.
-                if (child.HasElements || child.Attributes().Any(a => a.Name.Namespace == Rdf)) continue;
+                // Structured values (rdf:Seq, rdf:Description, rdf:parseType, or crs: fields as
+                // attributes, like crs:LensBlur) are not scalars.
+                if (child.HasElements || child.Attributes().Any(a => a.Name.Namespace == Rdf || a.Name.Namespace == Crs))
+                {
+                    if (ReadStructured(child) is { } value) structured[child.Name.LocalName] = value;
+                    continue;
+                }
+
                 string text = child.Value;
                 if (text.Length > 0) values[child.Name.LocalName] = text;
             }
         }
 
-        return new DevelopSettings(values, packet);
+        return new DevelopSettings(values, structured, packet);
+    }
+
+    // Items: the rdf:li of a direct rdf:Seq/Bag/Alt (the text of a leaf item, "" for a structured one).
+    // Fields: crs: attributes and leaf crs: elements of the property or of its direct rdf:Description.
+    private static StructuredSetting? ReadStructured(XElement property)
+    {
+        var items = property.Elements()
+            .Where(e => e.Name == Rdf + "Seq" || e.Name == Rdf + "Bag" || e.Name == Rdf + "Alt")
+            .SelectMany(list => list.Elements(Rdf + "li"))
+            .Select(li => li.HasElements ? "" : li.Value.Trim())
+            .ToList();
+
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var holder in property.Elements(Rdf + "Description").Prepend(property))
+        {
+            foreach (var a in holder.Attributes().Where(a => a.Name.Namespace == Crs)) fields[a.Name.LocalName] = a.Value;
+            foreach (var e in holder.Elements().Where(e => e.Name.Namespace == Crs && !e.HasElements)) fields[e.Name.LocalName] = e.Value;
+        }
+
+        return items.Count == 0 && fields.Count == 0 ? null : new StructuredSetting(items, fields);
     }
 
     public bool TryGetDouble(string name, out double value)
@@ -112,6 +150,11 @@ public sealed class DevelopSettings
     {
         var values = new Dictionary<string, string>(_values, StringComparer.Ordinal);
         foreach (var (name, value) in overrides) values[name] = value;
-        return new DevelopSettings(values, Packet);
+        return new DevelopSettings(values, _structured, Packet);
     }
 }
+
+/// <summary>A structured <c>crs:</c> property: its list items and its named fields.</summary>
+/// <param name="Items">The <c>rdf:li</c> values in order (a point <c>"x, y"</c> for a tone curve; "" for a structured item such as a mask).</param>
+/// <param name="Fields">The property's own <c>crs:</c> fields (e.g. <c>Active</c> of <c>crs:LensBlur</c>).</param>
+public sealed record StructuredSetting(IReadOnlyList<string> Items, IReadOnlyDictionary<string, string> Fields);

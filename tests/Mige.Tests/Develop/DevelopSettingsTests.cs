@@ -25,6 +25,28 @@ public class DevelopSettingsTests
     [Fact] public void Skips_structured_children() =>
         Assert.DoesNotContain("ToneCurvePV2012", P("", "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li></rdf:Seq></crs:ToneCurvePV2012>").Names);
 
+    [Fact] public void Records_structured_children_that_have_content()
+    {
+        var s = P("", """
+            <crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>
+            <crs:RetouchAreas><rdf:Seq><rdf:li><rdf:Description crs:SpotType="heal"/></rdf:li></rdf:Seq></crs:RetouchAreas>
+            <crs:LensBlur crs:Version="1" crs:Active="true"/>
+            <crs:PaintBasedCorrections><rdf:Seq/></crs:PaintBasedCorrections>
+            """);
+        Assert.Equal(["0, 0", "255, 255"], s.Structured["ToneCurvePV2012"].Items);
+        Assert.Single(s.Structured["RetouchAreas"].Items);
+        Assert.Equal("true", s.Structured["LensBlur"].Fields["Active"]);
+        Assert.DoesNotContain("PaintBasedCorrections", s.Structured.Keys); // no content
+        Assert.DoesNotContain("LensBlur", s.Names);
+    }
+
+    [Fact] public void Overrides_keep_the_structured_children()
+    {
+        var s = P("", "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 10</rdf:li></rdf:Seq></crs:ToneCurvePV2012>");
+        Assert.Contains("ToneCurvePV2012", s.With(new Dictionary<string, string> { ["Vibrance"] = "1" }).Structured.Keys);
+        Assert.Empty(DevelopSettings.Empty.Structured);
+    }
+
     [Fact] public void Ignores_nested_descriptions_inside_structured_values()
     {
         var s = P("""crs:ConvertToGrayscale="False" crs:Exposure2012="+0.50" """,
@@ -98,6 +120,15 @@ public class DevelopSettingsTests
     [InlineData("""crs:LensProfileEnable="0" """, "LensProfileEnable", false)]
     [InlineData("""crs:Contrast2012="abc" """, "Contrast2012", false)]
     [InlineData("", "Vibrance", false)]
+    [InlineData("""crs:ColorGradeGlobalHue="120" """, "ColorGradeGlobalHue", false)] // hue only: no effect
+    [InlineData("""crs:ColorGradeGlobalHue="120" crs:ColorGradeGlobalSat="20" """, "ColorGradeGlobalHue", true)]
+    [InlineData("""crs:SplitToningShadowHue="200" """, "SplitToningShadowHue", false)]
+    [InlineData("""crs:PerspectiveScale="100" """, "PerspectiveScale", false)]
+    [InlineData("""crs:PerspectiveScale="90" """, "PerspectiveScale", true)]
+    [InlineData("""crs:WhiteBalance="As Shot" """, "WhiteBalance", false)]
+    [InlineData("""crs:WhiteBalance="Daylight" """, "WhiteBalance", true)]
+    [InlineData("""crs:ConvertToGrayscale="False" """, "ConvertToGrayscale", false)]
+    [InlineData("""crs:ConvertToGrayscale="True" """, "ConvertToGrayscale", true)]
     public void IsActive(string attrs, string name, bool expected) =>
         Assert.Equal(expected, CameraRawDefaults.IsActive(P(attrs), name));
 
@@ -111,9 +142,34 @@ public class DevelopSettingsTests
         Assert.Equal(0, CameraRawDefaults.Defaults["Exposure2012"]);
     }
 
+    [Fact] public void No_effect_names_are_neither_sliders_nor_checks()
+    {
+        Assert.Empty(CameraRawDefaults.NoEffect.Intersect(CameraRawDefaults.KnownSliders));
+        Assert.Empty(CameraRawDefaults.NoEffect.Intersect(CameraRawDefaults.OtherChecks));
+        Assert.Empty(CameraRawDefaults.OtherChecks.Intersect(CameraRawDefaults.KnownSliders));
+    }
+
+    [Theory]
+    [InlineData("<rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li>", false)]
+    [InlineData("<rdf:li>0, 0</rdf:li><rdf:li>128, 128</rdf:li><rdf:li>255, 255</rdf:li>", false)]
+    [InlineData("<rdf:li>0, 0</rdf:li><rdf:li>128, 150</rdf:li><rdf:li>255, 255</rdf:li>", true)]
+    [InlineData("<rdf:li>0, 20</rdf:li><rdf:li>255, 255</rdf:li>", true)]
+    [InlineData("<rdf:li>not a point</rdf:li>", true)]
+    public void Tone_curve_is_active_unless_identity(string items, bool expected) =>
+        Assert.Equal(expected, CameraRawDefaults.IsActive(
+            P("", $"<crs:ToneCurvePV2012Red><rdf:Seq>{items}</rdf:Seq></crs:ToneCurvePV2012Red>"), "ToneCurvePV2012Red"));
+
+    [Theory]
+    [InlineData("-1.000000, -1.000000, -1.000000", false)] // Camera Raw's unused placeholder
+    [InlineData("-1.000000, 0.350000, -1.000000", true)]
+    public void Point_colors_are_active_unless_placeholder(string item, bool expected) =>
+        Assert.Equal(expected, CameraRawDefaults.IsActive(
+            P("", $"<crs:PointColors><rdf:Seq><rdf:li>{item}</rdf:li></rdf:Seq></crs:PointColors>"), "PointColors"));
+
     // 13 basics + 24 colour mixer + 4 parametric + Sharpness, LuminanceSmoothing, ColorNoiseReduction
     // + PostCropVignetteAmount, GrainAmount + 3 colour grading + CropAngle, LensProfileEnable, PerspectiveRotate
-    private const int KnownSlidersCount = 13 + 24 + 4 + 3 + 2 + 3 + 3;
+    // + 9 colour grading (hues, global, luminance) + 12 lens and perspective + 7 calibration + HDREditMode
+    private const int KnownSlidersCount = 13 + 24 + 4 + 3 + 2 + 3 + 3 + 9 + 12 + 7 + 1;
 
     [ReferenceSetFact]
     public void Parses_a_real_camera_raw_packet()

@@ -127,6 +127,22 @@ public sealed class DevelopDecodeTests : IDisposable
     }
 
     [GoldenFact]
+    public void Sidecar_settings_beat_the_embedded_settings()
+    {
+        // 01_jxl_linear_raw_integer embeds WhiteBalance=Custom, Temperature, Tint and Exposure2012=+0.50.
+        string a = Copy("01_jxl_linear_raw_integer"), b = Copy("01_jxl_linear_raw_integer");
+        var embedded = new List<string>();
+        Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), embedded), b);
+        Assert.Contains(embedded, n => n.Contains("not applied") && n.Contains("WhiteBalance"));
+
+        Sidecar(a, """crs:Exposure2012="-1.00" crs:Vibrance="+10" """);
+        var notes = new List<string>();
+        var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), a);
+        Assert.Equal(Run(Dec(new(Exposure: -1.0)), b).Pixels, img.Pixels); // the sidecar's exposure, not the file's +0.50
+        Assert.Equal("Dng decoder: Camera Raw settings not applied: Vibrance", Assert.Single(notes));
+    }
+
+    [GoldenFact]
     public void Unapplied_settings_are_reported_once()
     {
         string p = Copy("21_orientation_1");

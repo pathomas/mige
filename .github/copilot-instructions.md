@@ -94,11 +94,20 @@ plugs into one of four places, the first three of which run on both backends:
 
 **Never silently ignore a setting.** A setting that is present, non-default and
 not applied must appear in the single `Camera Raw settings not applied: ...`
-note (`CameraRawDefaults.IsActive` decides "active"). Only
-`CameraRawDefaults.KnownSliders` are checked today: the point tone curve,
-grayscale conversion, masks and other `crs:` settings outside it are not yet
-detected, so add them there. When a slider becomes
-applied, remove it from that list in the same change. Source order: `--set` >
+note; look and crop problems are separate notes of their own.
+`DevelopRenderer.Plan` builds the list from `CameraRawDefaults.IsActive` over
+`CameraRawDefaults.KnownSliders` (numeric sliders, with a default each; a
+colour-grade or split-toning hue counts only with its saturation) and
+`CameraRawDefaults.OtherChecks` (white balance other than As Shot,
+`ConvertToGrayscale`, non-identity point tone curves, and non-empty masks,
+retouching, point colour and lens blur, read from
+`DevelopSettings.Structured`), plus every `--set` name the plan did not apply.
+Names that change nothing on their own (metadata, and modifiers of a reported
+slider) are listed in `CameraRawDefaults.NoEffect`. The reference-set test
+`CameraRawClosureTests` fails when any `crs:` name with a non-default value in
+the 266 reference DNGs is in none of applied, reported or `NoEffect`; extend
+one of those lists when it does. When a slider becomes applied, remove it from
+the reported checks in the same change. Source order: `--set` >
 sidecar `<name>.xmp` > embedded XMP; a broken sidecar falls back to the
 embedded XMP with a note and never fails the conversion. The `--set` names in
 the README come from `CameraRawDefaults.KnownSliders` plus the crop and

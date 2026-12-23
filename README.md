@@ -429,25 +429,44 @@ and unregistered output formats.
 
 ## Camera Raw settings
 
-By default a DNG renders exactly as Adobe's native `dng_validate` does. With
+By default a DNG renders as Adobe's native `dng_validate` does (within 1 code
+on the golden samples). With
 `--xmp-develop`, Mige also reads the Camera Raw (`crs:`) settings of the file
 and applies the ones it supports:
 
 - **Applied:** `Exposure2012`, the look (`crs:Look`, resolved from the Camera
   Raw profile folders or `--look-dir`) and the straight crop
   (`HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`; no angle).
-  Crop rectangles that are degenerate, outside 0-1 or smaller than a pixel are
-  ignored with a note.
-- **Reported, not applied:** every other setting in the list below that is
-  present and not at its default (contrast, highlights, shadows, whites, blacks, texture,
-  clarity, dehaze, vibrance, saturation, white balance, HSL, parametric
-  curve, sharpening, noise reduction, vignette, grain, colour grading, crop
-  angle, lens profile, perspective) is named in one line on stderr,
-  `note: Camera Raw settings not applied: ...`. Later milestones move settings
-  from this list to the applied one.
-- **Not detected yet:** settings outside the list below, such as the point
-  tone curve (`ToneCurvePV2012`), grayscale conversion and masks, are neither
-  applied nor reported.
+  The crop values apply only with `HasCrop=True`. Crop rectangles that are
+  degenerate, outside 0-1 or smaller than a pixel are ignored with a note.
+- **Reported, not applied:** these are named in one line on stderr,
+  `note: Camera Raw settings not applied: ...`, when present and not at their
+  default:
+  - every other numeric setting in the list below (contrast, highlights,
+    shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation,
+    HSL, parametric curve, vignette, grain, colour grading, calibration, crop
+    angle, lens profile and corrections, perspective, HDR edit mode).
+    `Sharpness` and `ColorNoiseReduction` are reported whenever non-zero,
+    because Mige does no sharpening or noise reduction yet. A colour-grade or
+    split-toning hue counts only when its saturation is non-zero; Temperature
+    and Tint count only with a white balance other than As Shot;
+  - a `WhiteBalance` other than `As Shot` (white balance arrives later);
+  - `ConvertToGrayscale=True`;
+  - a point tone curve (`ToneCurvePV2012`, `...Red`, `...Green`, `...Blue`)
+    that is not the identity;
+  - local corrections and retouching that are not empty
+    (`MaskGroupBasedCorrections`, `GradientBasedCorrections`,
+    `CircularGradientBasedCorrections`, `PaintBasedCorrections`,
+    `RetouchAreas`, `RemoveAreas`), point colour (`PointColors`) and lens blur
+    (`LensBlur`);
+  - every `--set` name that is not applied, even at its default value (for
+    example crop values without `HasCrop=True`).
+
+  Later milestones move settings from this list to the applied one.
+- **No effect:** metadata (versions, file name, digests, profile and lens
+  profile names, crop constraints) and modifiers that only shape a reported
+  setting (sharpening radius, noise-reduction detail, grain size, ...) are
+  never reported. Each one is listed in `CameraRawDefaults.NoEffect`.
 
 Where the settings come from, highest priority first:
 
@@ -471,7 +490,9 @@ leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 `--set` accepts these names (case-sensitive). Numeric names take a number;
 `HasCrop` takes `True` or `False`; `WhiteBalance` takes a name such as
 `As Shot`. Unknown names and non-numeric values are usage errors (exit 2).
-Names that are not yet applied are still accepted and are reported as above.
+Names that are not yet applied are still accepted and are reported in the
+"not applied" note, even when set to their default. The crop values need
+`HasCrop=True` to apply.
 
 - Tone and presence: `Exposure2012`, `Contrast2012`, `Highlights2012`,
   `Shadows2012`, `Whites2012`, `Blacks2012`, `Texture`, `Clarity2012`,
@@ -485,8 +506,18 @@ Names that are not yet applied are still accepted and are reported as above.
 - Detail: `Sharpness`, `LuminanceSmoothing`, `ColorNoiseReduction`
 - Effects: `PostCropVignetteAmount`, `GrainAmount`
 - Colour grading: `SplitToningShadowSaturation`,
-  `SplitToningHighlightSaturation`, `ColorGradeMidtoneSat`
-- Geometry and lens: `CropAngle`, `LensProfileEnable`, `PerspectiveRotate`
+  `SplitToningHighlightSaturation`, `ColorGradeMidtoneSat`,
+  `ColorGradeGlobalHue`, `ColorGradeGlobalSat`, `ColorGradeGlobalLum`,
+  `ColorGradeMidtoneHue`, `ColorGradeShadowLum`, `ColorGradeMidtoneLum`,
+  `ColorGradeHighlightLum`, `SplitToningShadowHue`, `SplitToningHighlightHue`
+- Geometry and lens: `CropAngle`, `LensProfileEnable`, `PerspectiveRotate`,
+  `PerspectiveVertical`, `PerspectiveHorizontal`, `PerspectiveAspect`,
+  `PerspectiveScale`, `PerspectiveX`, `PerspectiveY`, `PerspectiveUpright`,
+  `LensManualDistortionAmount`, `VignetteAmount`, `AutoLateralCA`,
+  `DefringePurpleAmount`, `DefringeGreenAmount`
+- Calibration: `ShadowTint`, `RedHue`, `RedSaturation`, `GreenHue`,
+  `GreenSaturation`, `BlueHue`, `BlueSaturation`
+- HDR: `HDREditMode`
 - Crop: `HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`
 
 The list is `CameraRawDefaults.KnownSliders` plus the crop and white-balance
