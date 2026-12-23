@@ -131,8 +131,15 @@ items below are scheduled in
   override > sidecar `<name>.xmp` > XMP embedded in the DNG. Every active
   slider in `CameraRawDefaults.KnownSliders` that is not applied is reported
   in one `note:` line.
-- [ ] **Report the rest.** The point tone curve, grayscale/B&W mix, masks and
-  other `crs:` settings outside `KnownSliders` are not detected yet.
+- [x] **Report the rest.** Settings outside `KnownSliders` are checked too:
+  `CameraRawDefaults.OtherChecks` (white balance, grayscale, point tone
+  curves, masks, retouching, point colour, lens blur) go in the "not applied"
+  note; `CameraRawDefaults.NoEffect` lists metadata and modifiers that change
+  nothing alone; any other `crs:` name with a value goes in a separate
+  "unrecognised Camera Raw settings" note (the catch-all), with a note for
+  pre-2012 process versions. `CameraRawClosureTests` checks every non-default
+  name in the 266 reference DNGs against these classes and fails on a gap or
+  on a catch-all report.
 - [x] **Develop pipeline** (exposure, look, crop wired; the sliders below
   plug into `DevelopRenderer.Plan`). One `DevelopRenderer` that turns
   `(PreparedNegative, DevelopSettings)` into gains (hook 3), a profile

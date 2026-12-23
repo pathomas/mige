@@ -90,6 +90,35 @@ public class RenderOptionsTests
         Assert.Equal(["a.dng", "b.jpg"], args);
     }
 
+    [Fact]
+    public void Look_dir_implies_develop()
+    {
+        string dir = Path.GetTempPath();
+        string[] args = ["a.dng", "--look-dir", dir, "b.jpg"];
+        var o = Extract(ref args);
+        Assert.True(o.ApplyXmpDevelop);
+        Assert.True(o.DevelopEnabled);
+        Assert.Null(o.Overrides);
+        Assert.Equal(["a.dng", "b.jpg"], args);
+    }
+
+    [Theory]
+    [InlineData("as shot")]
+    [InlineData("AS SHOT")]
+    [InlineData("As Shot")]
+    public void Set_white_balance_as_shot_is_normalised(string value)
+    {
+        string[] args = ["a.dng", "--set", "WhiteBalance=" + value, "b.jpg"];
+        Assert.Equal("As Shot", Extract(ref args).Overrides!["WhiteBalance"]);
+    }
+
+    [Fact]
+    public void Set_white_balance_other_values_are_kept()
+    {
+        string[] args = ["a.dng", "--set", "WhiteBalance=daylight", "b.jpg"];
+        Assert.Equal("daylight", Extract(ref args).Overrides!["WhiteBalance"]);
+    }
+
     [Theory]
     [InlineData(new[] { "a.dng", "--exposure" }, "--exposure requires a number")]
     [InlineData(new[] { "a.dng", "--exposure", "lots" }, "--exposure requires a number")]

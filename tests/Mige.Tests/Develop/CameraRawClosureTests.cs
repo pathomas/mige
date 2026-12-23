@@ -15,6 +15,8 @@ namespace Mige.Tests.Develop;
 /// "Never silently ignored", checked against the user's reference set: every <c>crs:</c> name that
 /// appears there with a non-default value must be applied, reported by the plan, or listed in
 /// <see cref="CameraRawDefaults.NoEffect"/>. A new Camera Raw setting in the set fails this test.
+/// The plan's catch-all for unrecognised names (<see cref="DevelopPlan.Unrecognised"/>) must report
+/// nothing on the set: every name there is known, so a report would be a false positive.
 /// </summary>
 public class CameraRawClosureTests(ITestOutputHelper output)
 {
@@ -37,6 +39,7 @@ public class CameraRawClosureTests(ITestOutputHelper output)
 
         var classes = new SortedDictionary<string, int>(StringComparer.Ordinal); // "name<TAB>class" -> files
         var unclassified = new List<string>();
+        var unrecognised = new List<string>(); // the plan's catch-all must stay quiet on the reference set
         string[] files = Directory.GetFiles(ReferenceSet.Root!, "*.dng");
         Assert.NotEmpty(files);
 
@@ -44,6 +47,11 @@ public class CameraRawClosureTests(ITestOutputHelper output)
         {
             var (settings, profileName) = EmbeddedXmp(path);
             var plan = DevelopRenderer.Plan(negative, settings, new(ApplyXmpDevelop: true, LookDirectories: []));
+            foreach (string name in plan.Unrecognised) unrecognised.Add($"{Path.GetFileName(path)}: {name}={settings.GetString(name) ?? "(structured)"}");
+            foreach (string note in plan.Notes.Where(n => n.StartsWith("process version", StringComparison.Ordinal)))
+            {
+                unrecognised.Add($"{Path.GetFileName(path)}: {note}");
+            }
             foreach (string name in settings.Names.Concat(settings.Structured.Keys).Distinct())
             {
                 if (!IsNonDefault(settings, name)) continue;
@@ -59,6 +67,7 @@ public class CameraRawClosureTests(ITestOutputHelper output)
         }
 
         foreach (var (key, count) in classes) output.WriteLine($"{key}\t{count}");
+        Assert.True(unrecognised.Count == 0, "the reference set has settings the plan reports as unrecognised:\n" + string.Join("\n", unrecognised.Distinct().Take(50)));
         Assert.True(unclassified.Count == 0, "crs: settings neither applied, reported nor listed as no effect:\n" + string.Join("\n", unclassified.Take(50)));
     }
 

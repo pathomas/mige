@@ -568,9 +568,11 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine();
-        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--gpu <mode>]");
-        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--gpu <mode>]");
-        Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>]");
+        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("render options: [--xmp-develop] [--exposure <n>] [--recover-highlights]");
+        Console.Error.WriteLine("       [--linear-negative-exposure] [--set <Name>=<value>]... [--look-dir <dir>]...");
         Console.Error.WriteLine();
         Console.Error.WriteLine("  <input>          path to the source image (e.g. photo.dng)");
         Console.Error.WriteLine("  <output>         path to write the converted image to (e.g. out.jpg)");
@@ -588,7 +590,8 @@ internal static class Program
         Console.Error.WriteLine("  --linear-negative-exposure  dngSharp linear-negative exposure mode");
         Console.Error.WriteLine("  --set <Name>=<value>        override one Camera Raw setting (repeatable;");
         Console.Error.WriteLine("                   implies --xmp-develop), e.g. --set Exposure2012=0.5");
-        Console.Error.WriteLine("  --look-dir <dir>            extra folder to search for look tables (repeatable)");
+        Console.Error.WriteLine("  --look-dir <dir>            extra folder to search for look tables (repeatable;");
+        Console.Error.WriteLine("                   implies --xmp-develop)");
         Console.Error.WriteLine("  The render options apply to every mode, including wildcard and benchmark.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("wildcard mode: when <input> contains * or ? (e.g. photos\\*.dng), every");

@@ -19,6 +19,20 @@ public class DevelopSettingsTests
     [Fact] public void Reads_attribute_form_with_leading_plus() =>
         Assert.Equal(0.5, P("""crs:Exposure2012="+0.50" """).GetDouble("Exposure2012", 0));
 
+    [Fact] public void Knows_whether_the_packet_has_any_camera_raw_content()
+    {
+        Assert.False(DevelopSettings.Empty.HasCameraRawContent);
+        Assert.False(DevelopSettings.Parse(Encoding.UTF8.GetBytes("""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" dc:format="image/dng"/>
+            </rdf:RDF></x:xmpmeta>
+            """)).HasCameraRawContent);
+        Assert.True(P("""crs:Exposure2012="0" """).HasCameraRawContent);
+        Assert.True(P("", "<crs:PaintBasedCorrections><rdf:Seq/></crs:PaintBasedCorrections>").HasCameraRawContent); // an empty crs: element
+        Assert.True(P("", "<crs:Exposure2012></crs:Exposure2012>").HasCameraRawContent);
+        Assert.True(DevelopSettings.Empty.With(new Dictionary<string, string> { ["Exposure2012"] = "1" }).HasCameraRawContent);
+    }
+
     [Fact] public void Reads_element_form() =>
         Assert.Equal(-1.25, P("", "<crs:Exposure2012>-1.25</crs:Exposure2012>").GetDouble("Exposure2012", 0));
 
@@ -169,7 +183,8 @@ public class DevelopSettingsTests
     // 13 basics + 24 colour mixer + 4 parametric + Sharpness, LuminanceSmoothing, ColorNoiseReduction
     // + PostCropVignetteAmount, GrainAmount + 3 colour grading + CropAngle, LensProfileEnable, PerspectiveRotate
     // + 9 colour grading (hues, global, luminance) + 12 lens and perspective + 7 calibration + HDREditMode
-    private const int KnownSlidersCount = 13 + 24 + 4 + 3 + 2 + 3 + 3 + 9 + 12 + 7 + 1;
+    // + Glow, ReshapeAmount
+    private const int KnownSlidersCount = 13 + 24 + 4 + 3 + 2 + 3 + 3 + 9 + 12 + 7 + 1 + 2;
 
     [ReferenceSetFact]
     public void Parses_a_real_camera_raw_packet()

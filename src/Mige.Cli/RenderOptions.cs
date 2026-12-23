@@ -6,7 +6,8 @@ namespace Mige.Cli;
 
 internal static class RenderOptions
 {
-    private static readonly HashSet<string> CropNames = new(StringComparer.Ordinal)
+    // --set names outside CameraRawDefaults.KnownSliders: the crop and the white balance.
+    private static readonly HashSet<string> ExtraSetNames = new(StringComparer.Ordinal)
     {
         "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "WhiteBalance",
     };
@@ -15,6 +16,7 @@ internal static class RenderOptions
     /// Removes the render options (<c>--xmp-develop</c>, <c>--exposure</c>, <c>--recover-highlights</c>,
     /// <c>--linear-negative-exposure</c>, <c>--set</c>, <c>--look-dir</c>) from <paramref name="args"/>.
     /// With none present, <paramref name="options"/> equals <see cref="DngDecodeOptions.Default"/>.
+    /// <c>--set</c> and <c>--look-dir</c> imply <c>--xmp-develop</c>.
     /// </summary>
     internal static bool TryExtract(ref string[] args, out DngDecodeOptions options, out string? error)
     {
@@ -82,7 +84,7 @@ internal static class RenderOptions
         if (lookDirs is not null) lookDirs.AddRange(XmpLook.DefaultSearchDirectories);
 
         options = new DngDecodeOptions(
-            ApplyXmpDevelop: develop || overrides is not null,
+            ApplyXmpDevelop: develop || overrides is not null || lookDirs is not null,
             Exposure: exposure,
             RecoverHighlights: recover,
             LinearNegativeExposure: linear,
@@ -105,7 +107,7 @@ internal static class RenderOptions
 
         name = text[..eq];
         value = text[(eq + 1)..];
-        if (!CameraRawDefaults.KnownSliders.Contains(name) && !CropNames.Contains(name))
+        if (!CameraRawDefaults.KnownSliders.Contains(name) && !ExtraSetNames.Contains(name))
         {
             error = $"unknown setting '{name}'; see README for supported names";
             return false;
@@ -119,6 +121,8 @@ internal static class RenderOptions
                     error = "--set WhiteBalance expects a value, e.g. 'As Shot' or 'Daylight'";
                     return false;
                 }
+                // Camera Raw writes exactly "As Shot"; accept it in any case so it reads as the default.
+                if (string.Equals(value, "As Shot", StringComparison.OrdinalIgnoreCase)) value = "As Shot";
                 break;
             case "HasCrop":
                 if (bool.TryParse(value, out bool b)) value = b ? "True" : "False";

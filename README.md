@@ -76,7 +76,9 @@ renders to linear light clipped to 0–1.
 
 dngSharp's warnings (a transparency or semantic mask it had to skip) and
 GPU fallbacks are passed to an optional diagnostics callback; the CLI
-prints them as `note:` lines on stderr.
+prints them as `note:` lines on stderr. Each note names the file
+(`Dng decoder: <file name>: ...`) when the source path is known, and is given
+at most once per file.
 
 ### `Mige.Codecs.Dng.Gpu`
 
@@ -451,7 +453,8 @@ and applies the ones it supports:
     `Sharpness` and `ColorNoiseReduction` are reported whenever non-zero,
     because Mige does no sharpening or noise reduction yet. A colour-grade or
     split-toning hue counts only when its saturation is non-zero; Temperature
-    and Tint count only with a white balance other than As Shot;
+    and Tint count only with a white balance other than As Shot; `CropAngle`
+    counts only with `HasCrop=True`;
   - a `WhiteBalance` other than `As Shot` (white balance arrives later);
   - `ConvertToGrayscale=True`;
   - a point tone curve (`ToneCurvePV2012`, `...Red`, `...Green`, `...Blue`)
@@ -468,6 +471,12 @@ and applies the ones it supports:
     or `HasCrop=False` are not reported).
 
   Later milestones move settings from this list to the applied one.
+- **Unrecognised:** any other `crs:` name with a value (not empty, not
+  `False`) that Mige does not know is named in a second line,
+  `note: unrecognised Camera Raw settings: ...`, in ordinal order. A
+  `ProcessVersion` below 6.7 (Camera Raw's pre-2012 processes, with sliders
+  such as `Exposure` and `FillLight`) adds the note
+  `process version <v> settings (pre-2012) are not supported`.
 - **No effect:** metadata (versions, file name, digests such as
   `CameraProfileDigest`, lens profile names, crop constraints) and modifiers that only shape a reported
   setting (sharpening radius, noise-reduction detail, grain size, ...) are
@@ -477,7 +486,8 @@ Where the settings come from, highest priority first:
 
 1. `--set Name=value` on the command line;
 2. a sidecar `<name>.xmp` next to the input file (it replaces the embedded
-   XMP entirely; a sidecar that is not valid XML is ignored with a note);
+   XMP entirely; a sidecar that is not valid XML, is larger than 4 MB or has no
+   `crs:` settings at all is ignored with a note, and the embedded XMP is used);
 3. the XMP embedded in the DNG.
 
 A DNG with no XMP renders as without the flag. Numbers may be written with a
@@ -485,16 +495,16 @@ leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 
 | Option | Effect |
 |---|---|
-| `--xmp-develop` | Apply the file's Camera Raw settings (implied by `--set`). |
+| `--xmp-develop` | Apply the file's Camera Raw settings (implied by `--set` and `--look-dir`). |
 | `--exposure <stops>` | Extra exposure in stops, -10 to 10 (added to the XMP exposure). |
 | `--recover-highlights` | Rebuild clipped channels instead of the camera-white clip (SDR only). |
 | `--linear-negative-exposure` | dngSharp's linear-negative exposure mode. |
 | `--set Name=value` | Override one setting (repeatable); beats the sidecar and the embedded XMP. |
-| `--look-dir <dir>` | Extra folder searched for Camera Raw look profiles (repeatable). |
+| `--look-dir <dir>` | Extra folder searched for Camera Raw look profiles (repeatable; implies `--xmp-develop`). |
 
 `--set` accepts these names (case-sensitive). Numeric names take a number;
 `HasCrop` takes `True` or `False`; `WhiteBalance` takes a name such as
-`As Shot`. Unknown names and non-numeric values are usage errors (exit 2).
+`As Shot` (matched in any case and written as `As Shot`). Unknown names and non-numeric values are usage errors (exit 2).
 Names that are not yet applied are still accepted and are reported in the
 "not applied" note unless set to the value that does nothing. The crop values need
 `HasCrop=True` to apply.
@@ -509,7 +519,7 @@ Names that are not yet applied are still accepted and are reported in the
 - Parametric curve: `ParametricShadows`, `ParametricDarks`,
   `ParametricLights`, `ParametricHighlights`
 - Detail: `Sharpness`, `LuminanceSmoothing`, `ColorNoiseReduction`
-- Effects: `PostCropVignetteAmount`, `GrainAmount`
+- Effects: `PostCropVignetteAmount`, `GrainAmount`, `Glow`, `ReshapeAmount`
 - Colour grading: `SplitToningShadowSaturation`,
   `SplitToningHighlightSaturation`, `ColorGradeMidtoneSat`,
   `ColorGradeGlobalHue`, `ColorGradeGlobalSat`, `ColorGradeGlobalLum`,

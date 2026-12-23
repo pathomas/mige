@@ -62,14 +62,6 @@ public static class CameraRawDefaults
     };
 
     /// <summary>
-    /// True when <paramref name="name"/> (a <see cref="KnownSliders"/> or <see cref="OtherChecks"/> name)
-    /// is present and changes the image: a number different from its default (<c>LensProfileEnable</c> = 1;
-    /// a colour-grade or split-toning hue only with its saturation non-zero; Temperature and Tint only
-    /// with a white balance other than As Shot), a white balance other than As Shot,
-    /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity, a non-empty list of local
-    /// corrections or retouch spots, point colours other than Camera Raw's -1 placeholder, or an active lens blur.
-    /// </summary>
-    /// <summary>
     /// True when <paramref name="value"/> is what <paramref name="name"/> holds when it does nothing:
     /// its number in <see cref="Defaults"/> (0 if unknown, and for Sharpness and ColorNoiseReduction; 1 for CropBottom/CropRight),
     /// False for HasCrop and ConvertToGrayscale, As Shot for WhiteBalance. Used for <c>--set</c> values.
@@ -104,6 +96,14 @@ public static class CameraRawDefaults
             && !string.Equals(wanted, renderedProfileName?.Trim(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// True when <paramref name="name"/> (a <see cref="KnownSliders"/> or <see cref="OtherChecks"/> name)
+    /// is present and changes the image: a number different from its default (<c>LensProfileEnable</c> = 1;
+    /// a colour-grade or split-toning hue only with its saturation non-zero; Temperature and Tint only
+    /// with a white balance other than As Shot; CropAngle only with HasCrop = True), a white balance other than As Shot,
+    /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity, a non-empty list of local
+    /// corrections or retouch spots, point colours other than Camera Raw's -1 placeholder, or an active lens blur.
+    /// </summary>
     public static bool IsActive(DevelopSettings s, string name)
     {
         switch (name)
@@ -111,6 +111,10 @@ public static class CameraRawDefaults
             case "Temperature" or "Tint":
                 // Only a custom white balance changes the render; the stored value of an as-shot file is not an edit.
                 if (s.GetString("WhiteBalance") is not { } wb || wb == "As Shot") return false;
+                break;
+            case "CropAngle":
+                // The angle belongs to the crop: without HasCrop=True there is no crop to rotate.
+                if (!s.GetBool("HasCrop")) return false;
                 break;
             case "LensProfileEnable":
                 return s.TryGetDouble(name, out double enable) && enable == 1;
@@ -170,6 +174,8 @@ public static class CameraRawDefaults
             "ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation",
             // HDR editing (its SDR sliders only matter in this mode)
             "HDREditMode",
+            // newer Camera Raw sliders, 0 in every file of the reference set (presumed to do nothing at 0)
+            "Glow", "ReshapeAmount",
         ]);
         return [.. names];
     }

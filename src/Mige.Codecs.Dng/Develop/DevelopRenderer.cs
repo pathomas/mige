@@ -23,11 +23,18 @@ public static class DevelopRenderer
 
         if (!develop)
         {
-            return new DevelopPlan(negative, renderSettings, [], [], []);
+            return new DevelopPlan(negative, renderSettings, [], [], [], []);
         }
 
         var notes = new List<string>();
         var steps = new List<IPostRenderStep>();
+
+        // Process versions before 2012 (PV2010 and older) use other sliders (Exposure, FillLight, ...),
+        // which the catch-all below lists as unrecognised.
+        if (settings.GetString("ProcessVersion") is { } pv && IsPre2012(pv))
+        {
+            notes.Add($"process version {pv.Trim()} settings (pre-2012) are not supported");
+        }
 
         if (!settings.Packet.IsEmpty)
         {
@@ -71,8 +78,34 @@ public static class DevelopRenderer
             unapplied.Add("CameraProfile");
         }
 
-        return new DevelopPlan(negative, renderSettings, steps, unapplied, notes);
+        return new DevelopPlan(negative, renderSettings, steps, unapplied, notes, Unrecognised(settings));
     }
+
+    // Names Plan applies outside KnownSliders and OtherChecks (CameraProfile goes with LookTable).
+    private static readonly HashSet<string> AppliedElsewhere = new(StringComparer.Ordinal)
+    {
+        "Exposure2012", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look", "CameraProfile", "LookTable",
+    };
+
+    // The catch-all: a crs: name, scalar or structured, present with a value that is not empty and
+    // not "False", that Mige neither applies, checks, nor knows to have no effect. Ordinal order.
+    private static List<string> Unrecognised(DevelopSettings settings)
+    {
+        bool Known(string name) => AppliedElsewhere.Contains(name) || CameraRawDefaults.NoEffect.Contains(name)
+            || CameraRawDefaults.KnownSliders.Contains(name) || CameraRawDefaults.OtherChecks.Contains(name);
+
+        return settings.Names
+            .Where(name => settings.GetString(name)!.Trim() is { Length: > 0 } value && value is not ("False" or "false"))
+            .Concat(settings.Structured.Keys)
+            .Where(name => !Known(name))
+            .Distinct()
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    // ProcessVersion 6.7 is PV2012; anything below is an older process.
+    private static bool IsPre2012(string processVersion) =>
+        Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
     // Applied so far: Exposure2012, the look, and the crop names when HasCrop is True. CropAngle stays
     // listed because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks,

@@ -20,21 +20,31 @@ public sealed class DevelopSettings
     private readonly Dictionary<string, string> _values;
     private readonly Dictionary<string, StructuredSetting> _structured;
 
-    private DevelopSettings(Dictionary<string, string> values, Dictionary<string, StructuredSetting> structured, ReadOnlyMemory<byte> packet)
+    private DevelopSettings(Dictionary<string, string> values, Dictionary<string, StructuredSetting> structured,
+        ReadOnlyMemory<byte> packet, bool hasCameraRawContent)
     {
         _values = values;
         _structured = structured;
         Packet = packet;
+        HasCameraRawContent = hasCameraRawContent;
     }
 
     /// <summary>No settings and no packet.</summary>
     public static DevelopSettings Empty { get; } = new(
         new Dictionary<string, string>(StringComparer.Ordinal),
         new Dictionary<string, StructuredSetting>(StringComparer.Ordinal),
-        ReadOnlyMemory<byte>.Empty);
+        ReadOnlyMemory<byte>.Empty,
+        hasCameraRawContent: false);
 
     /// <summary>The packet these settings were parsed from (empty for <see cref="Empty"/>).</summary>
     public ReadOnlyMemory<byte> Packet { get; }
+
+    /// <summary>
+    /// True when the packet has at least one <c>crs:</c> property (attribute or element, even an empty
+    /// one) in an <c>rdf:Description</c>, or overrides were applied with <see cref="With"/>. False for a
+    /// packet that only holds other metadata (<c>dc:</c>, <c>xmp:</c>, ...).
+    /// </summary>
+    public bool HasCameraRawContent { get; }
 
     /// <summary>The names of all scalar properties present.</summary>
     public IReadOnlyCollection<string> Names => _values.Keys;
@@ -58,6 +68,7 @@ public sealed class DevelopSettings
         byte[] packet = xmpPacket.ToArray();
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var structured = new Dictionary<string, StructuredSetting>(StringComparer.Ordinal);
+        bool hasCrs = false;
 
         ReadOnlySpan<byte> xml = xmpPacket;
         if (xml.StartsWith("\uFEFF"u8)) xml = xml[3..];
@@ -83,12 +94,15 @@ public sealed class DevelopSettings
         {
             foreach (var attribute in description.Attributes())
             {
-                if (attribute.Name.Namespace == Crs) values[attribute.Name.LocalName] = attribute.Value;
+                if (attribute.Name.Namespace != Crs) continue;
+                values[attribute.Name.LocalName] = attribute.Value;
+                hasCrs = true;
             }
 
             foreach (var child in description.Elements())
             {
                 if (child.Name.Namespace != Crs) continue;
+                hasCrs = true;
                 // Structured values (rdf:Seq, rdf:Description, rdf:parseType, or crs: fields as
                 // attributes, like crs:LensBlur) are not scalars.
                 if (child.HasElements || child.Attributes().Any(a => a.Name.Namespace == Rdf || a.Name.Namespace == Crs))
@@ -102,7 +116,7 @@ public sealed class DevelopSettings
             }
         }
 
-        return new DevelopSettings(values, structured, packet);
+        return new DevelopSettings(values, structured, packet, hasCrs);
     }
 
     // Items: the rdf:li of a direct rdf:Seq/Bag/Alt (the text of a leaf item, "" for a structured one).
@@ -150,7 +164,7 @@ public sealed class DevelopSettings
     {
         var values = new Dictionary<string, string>(_values, StringComparer.Ordinal);
         foreach (var (name, value) in overrides) values[name] = value;
-        return new DevelopSettings(values, _structured, Packet);
+        return new DevelopSettings(values, _structured, Packet, HasCameraRawContent || overrides.Count > 0);
     }
 }
 

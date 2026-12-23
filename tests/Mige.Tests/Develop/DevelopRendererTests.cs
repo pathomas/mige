@@ -62,6 +62,43 @@ public class DevelopRendererTests
     }
 
     [GoldenFact]
+    public void Crop_angle_counts_only_with_has_crop()
+    {
+        Assert.Empty(Unapplied(Settings(("CropAngle", 2.5))));
+        Assert.Empty(Unapplied(Settings(("HasCrop", "False"), ("CropAngle", 2.5))));
+        Assert.Equal(["CropAngle"], Unapplied(Settings(("HasCrop", "True"), ("CropAngle", 2.5))));
+    }
+
+    private static DevelopPlan PlanOf(DevelopSettings s) => DevelopRenderer.Plan(N, s, new(ApplyXmpDevelop: true, LookDirectories: []));
+
+    [GoldenFact]
+    public void A_legacy_pv2010_packet_is_reported_as_unrecognised_with_a_process_version_note()
+    {
+        var p = PlanOf(Xmp("""crs:ProcessVersion="5.7" crs:Exposure="+0.50" crs:FillLight="20" crs:Contrast2012="+10" """));
+        Assert.Equal(["Contrast2012"], p.Unapplied);
+        Assert.Equal(["Exposure", "FillLight"], p.Unrecognised);
+        Assert.Equal("process version 5.7 settings (pre-2012) are not supported", Assert.Single(p.Notes));
+    }
+
+    [GoldenFact]
+    public void Unknown_future_settings_are_reported_scalar_and_structured_in_ordinal_order()
+    {
+        var p = PlanOf(Xmp("""crs:ProcessVersion="15.4" crs:ZetaBoost="+12" crs:Empty="" crs:Off="False" crs:Version="15.4" """,
+            "<crs:AlphaMasks><rdf:Seq><rdf:li>1</rdf:li></rdf:Seq></crs:AlphaMasks><crs:Look><rdf:Description crs:Name=\"X\"/></crs:Look>"));
+        Assert.Equal(["AlphaMasks", "ZetaBoost"], p.Unrecognised);
+        Assert.Empty(p.Unapplied);
+        Assert.DoesNotContain(p.Notes, n => n.Contains("process version"));
+    }
+
+    [GoldenFact]
+    public void Known_and_applied_names_are_not_unrecognised() =>
+        Assert.Empty(PlanOf(Xmp("""crs:Exposure2012="+1" crs:Contrast2012="+5" crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0" crs:CropBottom="1" crs:CropRight="1" crs:CameraProfile="Adobe Standard" crs:LookTable="0123456789ABCDEF0123456789ABCDEF" crs:WhiteBalance="Daylight" crs:RawFileName="a.dng" """)).Unrecognised);
+
+    [GoldenFact]
+    public void Nothing_is_unrecognised_without_develop() =>
+        Assert.Empty(DevelopRenderer.Plan(N, Xmp("""crs:FillLight="20" crs:ProcessVersion="5.7" """), DngDecodeOptions.Default).Unrecognised);
+
+    [GoldenFact]
     public void Bad_crop_becomes_a_note_not_a_step()
     {
         var p = DevelopRenderer.Plan(N, Settings(("HasCrop", "True"), ("CropTop", 0.9), ("CropLeft", 0), ("CropBottom", 0.1), ("CropRight", 1)), new(ApplyXmpDevelop: true));

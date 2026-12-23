@@ -108,10 +108,12 @@ public sealed class DngImageDecoder : IImageDecoder
         }
 
         // Each note at most once per file: a step or the plan may report the same problem twice.
+        // With a source path every note names the file, since batch mode interleaves files.
         var noted = new HashSet<string>(StringComparer.Ordinal);
+        string prefix = string.IsNullOrEmpty(context.SourcePath) ? "Dng decoder: " : $"Dng decoder: {Path.GetFileName(context.SourcePath)}: ";
         void Note(string message)
         {
-            if (_diagnostics is { } sink && noted.Add(message)) sink($"Dng decoder: {message}");
+            if (_diagnostics is { } sink && noted.Add(message)) sink(prefix + message);
         }
 
         if (prepared.MaskWarning is { } maskWarning) Note(maskWarning);
@@ -123,8 +125,9 @@ public sealed class DngImageDecoder : IImageDecoder
         var plan = DevelopRenderer.Plan(prepared, settings, _options);
         foreach (string note in plan.Notes) Note(note);
         if (plan.Unapplied.Count > 0) Note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
+        if (plan.Unrecognised.Count > 0) Note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
 
-        byte[] rgb = Render(plan.Negative, plan.Settings);
+        byte[] rgb = Render(plan.Negative, plan.Settings, Note);
 
         int width = (int)plan.Negative.Stage3.Bounds.W;
         int height = (int)plan.Negative.Stage3.Bounds.H;
@@ -144,19 +147,23 @@ public sealed class DngImageDecoder : IImageDecoder
     }
 
     // Settings source order (the caller applies overrides on top): sidecar, then embedded XMP.
-    // A sidecar that cannot be read or parsed falls back to the embedded XMP with one note; embedded
-    // XMP that cannot be parsed gives no settings with one note. Neither fails the conversion.
+    // A sidecar that cannot be read or parsed, or that has no crs: content at all, falls back to the
+    // embedded XMP with one note; embedded XMP that cannot be parsed gives no settings with one note.
+    // Neither fails the conversion.
     private static DevelopSettings ReadSettings(PreparedNegative prepared, DecodeContext context, Action<string> note)
     {
-        if (XmpSidecar.TryRead(context.SourcePath, out byte[] sidecar, out string? problem))
+        if (XmpSidecar.TryRead(context.SourcePath, out byte[] sidecar, out string? sidecarPath, out string? problem))
         {
+            string name = Path.GetFileName(sidecarPath)!;
             try
             {
-                return DevelopSettings.Parse(sidecar);
+                var parsed = DevelopSettings.Parse(sidecar);
+                if (parsed.HasCameraRawContent) return parsed;
+                note($"sidecar '{name}' has no Camera Raw settings; using the XMP in the file");
             }
             catch (FormatException ex)
             {
-                note($"sidecar '{SidecarName(context.SourcePath)}' ignored, using the XMP in the file: {ex.Message}");
+                note($"sidecar '{name}' ignored, using the XMP in the file: {ex.Message}");
             }
         }
         else if (problem is not null)
@@ -175,10 +182,7 @@ public sealed class DngImageDecoder : IImageDecoder
         }
     }
 
-    private static string SidecarName(string? sourcePath) =>
-        Path.GetFileNameWithoutExtension(sourcePath) + ".xmp";
-
-    private byte[] Render(PreparedNegative prepared, RenderSettings settings)
+    private byte[] Render(PreparedNegative prepared, RenderSettings settings, Action<string> note)
     {
         if (_accelerated is { } backend && backend.CanRender(prepared, settings))
         {
@@ -190,7 +194,7 @@ public sealed class DngImageDecoder : IImageDecoder
             {
                 // Typically out of device memory on a very large file. The CPU
                 // path has no such limit, so the conversion still succeeds.
-                _diagnostics?.Invoke($"Dng decoder: {backend.Name} render failed, using the CPU: {ex.Message}");
+                note($"{backend.Name} render failed, using the CPU: {ex.Message}");
             }
         }
 
