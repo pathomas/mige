@@ -114,7 +114,7 @@ uses the same profile and settings:
 | LuminanceSmoothing, ColorNoiseReduction | 4 | no | approximate denoise; lowest priority |
 | PostCropVignette*, Grain* | 4 | no | well defined enough to match closely |
 | Crop (`CropTop/Left/Bottom/Right`, `CropAngle`), `HasCrop` | 4 | n/a | exact: crop and rotate after render (after orientation) |
-| Lens profile corrections, `PerspectiveUpright`, Transform | — | — | out of scope unless DNG opcodes carry them (those already apply) |
+| `PerspectiveUpright`, Transform | — | — | out of scope |
 | Masks, healing, AI features | — | — | out of scope |
 
 ### Steps
