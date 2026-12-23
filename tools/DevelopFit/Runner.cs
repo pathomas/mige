@@ -1,0 +1,480 @@
+using System.Globalization;
+using System.Text;
+using DngSharp.Dng.Sdk.Gpu;
+using DngSharp.Dng.Sdk.Imaging.Profile;
+using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Common;
+using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Gpu;
+using Mige.Core;
+
+namespace Mige.DevelopFit;
+
+/// <summary>Limits of a run that have no command-line option; tests lower them.</summary>
+public sealed record RunnerSettings
+{
+    /// <summary>
+    /// The largest mean ΔE2000 between a proxy's render and the downscaled full render (both with no
+    /// tuning) for which a sweep or fit uses the proxy. Ordinary files measure up to about 0.65 at a
+    /// factor of 8; a proxy that goes wrong (hard-edged masks) measures several units.
+    /// </summary>
+    public const double DefaultProxyErrorLimit = 1.0;
+
+    public double ProxyErrorLimit { get; init; } = DefaultProxyErrorLimit;
+
+    /// <summary>The most Stage 3 data a sweep or fit holds in memory: the sum of W×H×3×4 bytes of the negatives kept.</summary>
+    public long MemoryBudgetBytes { get; init; } = 8L << 30;
+}
+
+/// <summary>The DevelopFit command: a plain run, a sweep or a fit over a reference folder.</summary>
+public static class Runner
+{
+    /// <returns>0 when done (failures are listed), 1 for a failed case with <c>--strict</c>, 2 for a usage error.</returns>
+    public static int Run(string[] args, TextWriter output, TextWriter error, RunnerSettings? settings = null)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        try
+        {
+            var options = RunnerOptions.Parse(args);
+            var cases = Select(options);
+            using var gpu = OpenGpu(options.Gpu, error);
+            var session = new Session(args, options, settings ?? new RunnerSettings(), cases, gpu, output, error);
+            return session.Run();
+        }
+        catch (UsageException ex)
+        {
+            error.WriteLine($"error: {ex.Message}");
+            error.WriteLine(RunnerOptions.Usage);
+            return 2;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The set or the output folder; a problem with one case is a row, not this.
+            error.WriteLine($"error: {ex.Message}");
+            return 2;
+        }
+    }
+
+    private static GpuDngRenderBackend? OpenGpu(GpuMode mode, TextWriter error)
+    {
+        if (mode == GpuMode.Off) return null;
+        var gpu = new GpuDngRenderBackend(GpuBackend.Auto, error.WriteLine);
+        if (mode == GpuMode.On && !gpu.IsAvailable)
+        {
+            gpu.Dispose();
+            throw new UsageException("--gpu on: no usable GPU device");
+        }
+
+        return gpu;
+    }
+
+    private static IReadOnlyList<ReferenceCase> Select(RunnerOptions options)
+    {
+        if (!Directory.Exists(options.SetFolder)) throw new UsageException($"set folder not found: {options.SetFolder}");
+        if (IsInside(options.OutFolder, options.SetFolder))
+        {
+            throw new UsageException("--out must not be inside the set folder");
+        }
+
+        var cases = ReferenceSet.Scan(options.SetFolder, options.Files);
+        if (cases.Count == 0) throw new UsageException("no DNG files to run");
+
+        if (options.Group is { } group)
+        {
+            var groups = cases.Select(c => c.Group).Distinct().Order(StringComparer.Ordinal).ToList();
+            cases = cases.Where(c => c.Group == group).ToList();
+            if (cases.Count == 0) throw new UsageException($"no case in group '{group}'; groups here: {string.Join(", ", groups)}");
+        }
+
+        return options.Limit is { } limit ? Spread(cases, limit) : cases;
+    }
+
+    // Up to `limit` cases of each group, evenly spaced over the group's ordinal list.
+    private static List<ReferenceCase> Spread(IReadOnlyList<ReferenceCase> cases, int limit) =>
+        cases.GroupBy(c => c.Group)
+            .SelectMany(group =>
+            {
+                var members = group.ToList();
+                return members.Count <= limit
+                    ? members
+                    : Enumerable.Range(0, limit).Select(i => members[(int)((long)i * members.Count / limit)]);
+            })
+            .OrderBy(c => c.Name, StringComparer.Ordinal)
+            .ToList();
+
+    private static bool IsInside(string path, string folder)
+    {
+        static string Normal(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)) + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        return Normal(path).StartsWith(Normal(folder), comparison);
+    }
+
+    /// <summary>A case held for a sweep or fit: its proxy (or full negative) and the reference of the same size.</summary>
+    private sealed record Prepared(ReferenceCase Case, PreparedNegative Negative, DevelopSettings Settings, DecodedImage Reference);
+
+    private sealed class Session(
+        string[] args, RunnerOptions options, RunnerSettings limits, IReadOnlyList<ReferenceCase> cases,
+        GpuDngRenderBackend? gpu, TextWriter output, TextWriter error)
+    {
+        private readonly List<string> _lookDirectories =
+            options.LookDirectories.Count > 0 ? [.. options.LookDirectories, .. XmpLook.DefaultSearchDirectories] : [];
+        private readonly HashSet<string> _renderNotes = new(StringComparer.Ordinal);
+
+        private string Out(string file) => Path.Combine(options.OutFolder, file);
+
+        public int Run()
+        {
+            Directory.CreateDirectory(options.OutFolder);
+            var orphans = ReferenceSet.Orphans(options.SetFolder);
+
+            if (options.Sweep is { } sweep) return RunSweep(sweep, orphans);
+            if (options.Fit.Count > 0) return RunFit(orphans);
+
+            var rows = RunFullSize(options.Tuning, proxies: null);
+            return Finish(rows, orphans, proxy: null);
+        }
+
+        private int Finish(IReadOnlyList<ResultRow> rows, IReadOnlyList<string> orphans, int? proxy)
+        {
+            Reports.WriteSummary(Out("summary.md"), args, rows, orphans, proxy);
+
+            var all = Aggregate.Of(rows.Where(r => r.Aggregated).Select(r => r.Metrics!).ToList());
+            int failed = rows.Count(r => r.Status == "Failed");
+            output.WriteLine(
+                $"cases {rows.Count}, compared {rows.Count(r => r.Status == "Compared")}, skipped {rows.Count(r => r.Status == "Skipped")}, "
+                + $"failed {failed}, excluded {rows.Count(r => r.Case.ExcludeReason is not null)}");
+            output.WriteLine(
+                $"all ({all.Files} files): MeanDeltaE {Reports.Number(all.MeanDeltaE)}, P99DeltaE {Reports.Number(all.P99DeltaE)}, "
+                + $"MeanAbs {Reports.Number(all.MeanAbs)}, DetailRatio {Reports.Number(all.DetailRatio)}");
+            output.WriteLine($"reports in {Path.GetFullPath(options.OutFolder)}");
+            return options.Strict && failed > 0 ? 1 : 0;
+        }
+
+        // Every selected case at full size, one row each in results.csv.
+        private List<ResultRow> RunFullSize(DevelopTuning tuning, IReadOnlyDictionary<string, string>? proxies)
+        {
+            var render = Options(tuning);
+            if (options.SaveRenders) Directory.CreateDirectory(Out("renders"));
+
+            var rows = new List<ResultRow>();
+            using var csv = Reports.CreateCsv(Out("results.csv"), Reports.ResultsHeader);
+            foreach (var item in cases)
+            {
+                ResultRow row;
+                try
+                {
+                    var (negative, settings) = Load(item);
+                    var image = Render(item, negative, settings, render);
+                    if (options.SaveRenders)
+                    {
+                        File.WriteAllBytes(Out(Path.Combine("renders", item.Name + ".png")),
+                            new PngImageEncoder().Encode(image, new EncodeOptions()));
+                    }
+
+                    row = new ResultRow(item, "NoReference") { Width = image.Width, Height = image.Height, Hdr = IsHdr(negative, settings, render) };
+                    if (item.JpegPath is { } jpeg)
+                    {
+                        var reference = ColorMetrics.LoadJpeg(jpeg, out string colorSpace);
+                        row = Compared(row, ColorMetrics.Compare(image, reference)) with { RefColorSpace = colorSpace };
+                    }
+                }
+                catch (Exception ex) when (IsCaseFailure(ex))
+                {
+                    row = Failed(item, ex);
+                }
+
+                row = row with { Proxy = proxies?.GetValueOrDefault(item.Name) ?? "" };
+                Add(rows, csv, row, tuning);
+            }
+
+            return rows;
+        }
+
+        // Prepares what a sweep or fit renders over and over, and measures each case at the starting
+        // values. With csv, writes one row per case.
+        private (List<Prepared> Prepared, List<ResultRow> Rows) PrepareProxies(StreamWriter? csv)
+        {
+            var baseline = Options(DevelopTuning.Defaults);
+            var start = Options(options.Tuning);
+            var prepared = new List<Prepared>();
+            var rows = new List<ResultRow>();
+            long bytes = 0;
+
+            foreach (var item in cases)
+            {
+                ResultRow row;
+                if (item.ExcludeReason is not null) row = new ResultRow(item, "Excluded");
+                else if (item.JpegPath is null) row = new ResultRow(item, "NoReference");
+                else
+                {
+                    try
+                    {
+                        var (negative, settings) = Load(item);
+                        var reference = ColorMetrics.LoadJpeg(item.JpegPath, out string colorSpace);
+                        var full = Render(item, negative, settings, baseline);
+                        row = new ResultRow(item, "Skipped") { Hdr = IsHdr(negative, settings, start), RefColorSpace = colorSpace };
+
+                        var atFullSize = ColorMetrics.Compare(full, reference);
+                        if (atFullSize.Status != "Compared")
+                        {
+                            row = Compared(row with { Width = full.Width, Height = full.Height }, atFullSize);
+                        }
+                        else
+                        {
+                            var (proxy, decision) = ChooseProxy(item, negative, settings, full, baseline);
+                            bool isProxy = !ReferenceEquals(proxy, negative);
+                            long factor = isProxy ? options.Proxy : 1;
+                            bytes += (long)negative.Stage3.Bounds.W * negative.Stage3.Bounds.H * 3 * sizeof(float) / (factor * factor);
+                            if (bytes > limits.MemoryBudgetBytes)
+                            {
+                                throw new UsageException(string.Create(CultureInfo.InvariantCulture,
+                                    $"the prepared negatives need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB (reached at case {rows.Count + 1} of {cases.Count}); use --limit or a larger --proxy"));
+                            }
+
+                            var held = new Prepared(item, proxy, settings,
+                                isProxy ? ProxyNegative.DownscaleReference(reference, options.Proxy) : reference);
+                            var metrics = ColorMetrics.Compare(Render(item, held.Negative, settings, start), held.Reference);
+                            row = Compared(row, metrics) with { Proxy = decision };
+                            if (metrics.Status == "Compared") prepared.Add(held);
+                        }
+                    }
+                    catch (Exception ex) when (IsCaseFailure(ex) && ex is not UsageException)
+                    {
+                        row = Failed(item, ex);
+                    }
+                }
+
+                Add(rows, csv, row, options.Tuning);
+            }
+
+            return (prepared, rows);
+        }
+
+        // The proxy, when it renders close enough to the downscaled full render; else the full negative.
+        private (PreparedNegative Negative, string Decision) ChooseProxy(
+            ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DecodedImage full, DngDecodeOptions baseline)
+        {
+            int factor = options.Proxy;
+            if (factor == 1) return (negative, "exact");
+            if (ProxyNegative.Unsupported(negative, factor) is { } reason) return (negative, $"full:{reason}");
+
+            try
+            {
+                var proxy = ProxyNegative.Downscale(negative, factor);
+                var check = ColorMetrics.Compare(Render(item, proxy, settings, baseline), ProxyNegative.DownscaleReference(full, factor));
+                if (check.Status != "Compared") return (negative, $"full:proxy {check.Reason}");
+
+                // Written so that NaN (nothing left to compare) fails too.
+                return check.MeanDeltaE <= limits.ProxyErrorLimit
+                    ? (proxy, "exact")
+                    : (negative, string.Create(CultureInfo.InvariantCulture,
+                        $"full:proxy mean dE {check.MeanDeltaE:0.###} > {limits.ProxyErrorLimit:0.###}"));
+            }
+            catch (Exception ex) when (IsCaseFailure(ex))
+            {
+                return (negative, $"full:proxy render failed: {ex.Message}");
+            }
+        }
+
+        private int RunSweep(Sweep sweep, IReadOnlyList<string> orphans)
+        {
+            List<Prepared> prepared;
+            List<ResultRow> rows;
+            using (var results = Reports.CreateCsv(Out("results.csv"), Reports.ResultsHeader))
+            {
+                (prepared, rows) = PrepareProxies(results);
+            }
+
+            using var csv = Reports.CreateCsv(Out($"sweep-{sweep.Name}.csv"), Reports.SweepHeader);
+            foreach (double value in sweep.Values)
+            {
+                var (aggregate, _) = Evaluate(prepared, options.Tuning.With(sweep.Name, value));
+                Reports.WriteSweepRow(csv, value, aggregate);
+                output.WriteLine($"{sweep.Name}={Text(value)}: MeanDeltaE {Reports.Number(aggregate.MeanDeltaE)} over {aggregate.Files} files");
+            }
+
+            return Finish(rows, orphans, options.Proxy);
+        }
+
+        private int RunFit(IReadOnlyList<string> orphans)
+        {
+            var (prepared, baseRows) = PrepareProxies(csv: null);
+            if (prepared.Count == 0)
+            {
+                foreach (var row in baseRows.Where(r => r.Problem is not null)) error.WriteLine($"{row.Case.Name}: {row.Problem}");
+                throw new UsageException("nothing to fit: no selected case could be compared");
+            }
+
+            var tuning = options.Fit.Aggregate(options.Tuning, (t, name) => t.With(name, t[name]));
+            var seen = new Dictionary<string, double>(StringComparer.Ordinal);
+            double Objective(DevelopTuning candidate)
+            {
+                string key = Describe(candidate);
+                if (!seen.TryGetValue(key, out double value))
+                {
+                    var (aggregate, complete) = Evaluate(prepared, candidate);
+                    // A case that will not render must not make a candidate look better.
+                    seen[key] = value = complete ? aggregate.MeanDeltaE : double.PositiveInfinity;
+                }
+
+                return value;
+            }
+
+            double best = Objective(tuning);
+            var report = new StringBuilder();
+            report.AppendLine("# DevelopFit fit").AppendLine();
+            report.AppendLine($"Fitted: {string.Join(", ", options.Fit)}. Cases: {prepared.Count}. Proxy factor: {options.Proxy}.");
+            report.AppendLine("Objective: mean MeanDeltaE over the cases.").AppendLine();
+            report.AppendLine($"Start: {Values(tuning)}; objective {Reports.Number(best)}");
+
+            for (int pass = 1; pass <= options.Iterations; pass++)
+            {
+                foreach (string name in options.Fit)
+                {
+                    var parameter = DevelopTuning.Known.First(p => p.Name == name);
+                    var (value, objective) = GoldenSection(parameter, v => Objective(tuning.With(name, v)));
+                    // Only a strict gain moves a value, so a coefficient without effect keeps what it had.
+                    if (objective < best)
+                    {
+                        best = objective;
+                        tuning = tuning.With(name, value);
+                    }
+                }
+
+                string line = $"Pass {pass}: {Values(tuning)}; objective {Reports.Number(best)}";
+                report.AppendLine(line);
+                output.WriteLine(line);
+                File.WriteAllText(Out("fit.md"), report.ToString(), Reports.Utf8);
+            }
+
+            string reproduce = string.Join(' ', tuning.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Select(p => $"--tune {p.Key}={Text(p.Value)}"));
+            report.AppendLine().AppendLine("Reproduce with:").AppendLine().AppendLine($"    {reproduce}");
+            File.WriteAllText(Out("fit.md"), report.ToString(), Reports.Utf8);
+            output.WriteLine(reproduce);
+
+            var proxies = baseRows.ToDictionary(r => r.Case.Name, r => r.Proxy, StringComparer.Ordinal);
+            prepared.Clear(); // the full-size run does not need them
+            return Finish(RunFullSize(tuning, proxies), orphans, proxy: null);
+
+            string Values(DevelopTuning t) => string.Join(", ", options.Fit.Select(n => $"{n}={Text(t[n])}"));
+        }
+
+        // The search assumes one minimum in [Min, Max] and narrows to 1% of the range.
+        private static (double Value, double Objective) GoldenSection(TuningParameter parameter, Func<double, double> objective)
+        {
+            double ratio = (Math.Sqrt(5) - 1) / 2;
+            double low = parameter.Min, high = parameter.Max, tolerance = 0.01 * (high - low);
+            (double Value, double Objective) best = (double.NaN, double.PositiveInfinity);
+
+            // Six significant digits, so that the printed value is the value used.
+            double Try(double x)
+            {
+                double value = double.Parse(x.ToString("G6", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+                value = Math.Clamp(value, parameter.Min, parameter.Max);
+                double result = objective(value);
+                if (result < best.Objective) best = (value, result);
+                return result;
+            }
+
+            double a = high - ratio * (high - low), b = low + ratio * (high - low);
+            double atA = Try(a), atB = Try(b);
+            while (high - low > tolerance)
+            {
+                if (atA <= atB)
+                {
+                    (high, b, atB) = (b, a, atA);
+                    a = high - ratio * (high - low);
+                    atA = Try(a);
+                }
+                else
+                {
+                    (low, a, atA) = (a, b, atB);
+                    b = low + ratio * (high - low);
+                    atB = Try(b);
+                }
+            }
+
+            return best;
+        }
+
+        // The aggregate over the held cases; Complete is false when one failed to render or compare.
+        private (Aggregate Aggregate, bool Complete) Evaluate(IReadOnlyList<Prepared> prepared, DevelopTuning tuning)
+        {
+            var render = Options(tuning);
+            var comparisons = new List<ImageComparison>(prepared.Count);
+            foreach (var held in prepared)
+            {
+                try
+                {
+                    var metrics = ColorMetrics.Compare(Render(held.Case, held.Negative, held.Settings, render), held.Reference);
+                    if (metrics.Status == "Compared") comparisons.Add(metrics);
+                }
+                catch (Exception ex) when (IsCaseFailure(ex))
+                {
+                    error.WriteLine($"{held.Case.Name} failed with {Describe(tuning)}: {ex.Message}");
+                }
+            }
+
+            return (Aggregate.Of(comparisons), comparisons.Count == prepared.Count);
+        }
+
+        private DngDecodeOptions Options(DevelopTuning tuning) => new(
+            ApplyXmpDevelop: true,
+            LookDirectories: _lookDirectories.Count > 0 ? _lookDirectories : null,
+            Tuning: tuning);
+
+        // The negative and the settings the decoder would use for the case.
+        private static (PreparedNegative, DevelopSettings) Load(ReferenceCase item)
+        {
+            using var stream = File.OpenRead(item.DngPath);
+            var negative = DngDevelop.Prepare(stream);
+            // The sidecar notes are already on the case.
+            return (negative, XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { }));
+        }
+
+        private DecodedImage Render(ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render) =>
+            DngDevelop.Render(negative, settings, render, gpu, note =>
+            {
+                // Of the render's notes only a GPU fallback matters here; each once.
+                if (note.Contains("render failed, using the CPU", StringComparison.Ordinal) && _renderNotes.Add($"{item.Name}: {note}"))
+                {
+                    error.WriteLine($"{item.Name}: {note}");
+                }
+            });
+
+        private static bool IsHdr(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render)
+        {
+            var plan = DevelopRenderer.Plan(negative, settings, render);
+            return DngRenderer.IsHdrOutput(plan.Negative, plan.Settings);
+        }
+
+        private static ResultRow Compared(ResultRow row, ImageComparison metrics) =>
+            metrics.Status == "Compared"
+                ? row with { Status = "Compared", Metrics = metrics, Width = metrics.Width, Height = metrics.Height }
+                : row with { Status = "Skipped", Problem = metrics.Reason };
+
+        private static ResultRow Failed(ReferenceCase item, Exception ex) => new(item, "Failed") { Problem = ex.Message };
+
+        // Anything a file can cause. Running out of memory and cancellation are not the file's fault.
+        private static bool IsCaseFailure(Exception ex) => ex is not (OperationCanceledException or OutOfMemoryException);
+
+        private void Add(List<ResultRow> rows, StreamWriter? csv, ResultRow row, DevelopTuning tuning)
+        {
+            rows.Add(row);
+            if (csv is not null) Reports.WriteRow(csv, row, Describe(tuning));
+            output.WriteLine(
+                $"[{rows.Count}/{cases.Count}] {row.Case.Name}: {row.Status}"
+                + (row.Metrics is { } m ? $" MeanDeltaE {Reports.Number(m.MeanDeltaE)}" : "")
+                + (row.Problem is { } problem ? $" ({problem})" : ""));
+        }
+
+        private static string Describe(DevelopTuning tuning) =>
+            string.Join(';', tuning.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={Text(p.Value)}"));
+
+        private static string Text(double value) => value.ToString(CultureInfo.InvariantCulture);
+    }
+}

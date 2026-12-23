@@ -1,0 +1,292 @@
+using Mige.Codecs.Common;
+using Mige.Codecs.Dng;
+using Mige.Core;
+using Mige.DevelopFit;
+using Mige.Tests.Support;
+
+namespace Mige.Tests.DevelopFit;
+
+public sealed class RunnerTests : IDisposable
+{
+    private const string Plain = "21_orientation_1";
+    private const string Rotated = "21_orientation_6";
+    private const string Masked = "17_synthetic_rgbtables_weighted";
+    private const string HardMasked = "23_synthetic_rgbtables_oddmask"; // has no proxy
+
+    private const string Header =
+        "Name,Group,Status,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio,Width,Height,Hdr,RefColorSpace,Proxy,Tuning,Reason";
+
+    private readonly string _root = Directory.CreateTempSubdirectory("mige-runner-").FullName;
+    private readonly StringWriter _output = new();
+    private readonly StringWriter _error = new();
+
+    public RunnerTests() => Directory.CreateDirectory(Set);
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private string Set => Path.Combine(_root, "set");
+
+    private string Out => Path.Combine(_root, "out");
+
+    // A sample and, as its "Camera Raw JPEG", its own plain render, so the expected errors are small.
+    private void Case(string name, string sample)
+    {
+        string dng = Path.Combine(Set, name + ".dng");
+        File.Copy(GoldenData.SamplePath(sample), dng);
+        using var stream = File.OpenRead(dng);
+        var image = new DngImageDecoder().Decode(stream);
+        File.WriteAllBytes(Path.ChangeExtension(dng, ".jpg"), new JpegImageEncoder().Encode(image, new EncodeOptions(Quality: 100)));
+    }
+
+    private void ThreeCases()
+    {
+        Case("a", Plain);
+        Case("b", Rotated);
+        Case("c", Masked);
+    }
+
+    private int Run(RunnerSettings? settings, params string[] extra) =>
+        Runner.Run([Set, "--out", Out, "--gpu", "off", .. extra], _output, _error, settings);
+
+    private int Run(params string[] extra) => Run(settings: null, extra);
+
+    private string Text(string file) => File.ReadAllText(Path.Combine(Out, file));
+
+    // The rows of a CSV without quoted fields, by column name.
+    private List<Dictionary<string, string>> Csv(string file)
+    {
+        string[] lines = File.ReadAllLines(Path.Combine(Out, file));
+        string[] names = lines[0].Split(',');
+        return lines.Skip(1)
+            .Select(line => names.Zip(line.Split(',')).ToDictionary(p => p.First, p => p.Second))
+            .ToList();
+    }
+
+    private static double Number(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+    [GoldenFact]
+    public void Plain_run_writes_one_row_per_case_and_a_summary()
+    {
+        ThreeCases();
+        File.Copy(Path.Combine(Set, "a.dng"), Path.Combine(Set, "unpaired.dng"));
+        File.Copy(Path.Combine(Set, "a.jpg"), Path.Combine(Set, "lonely.jpg"));
+
+        Assert.Equal(0, Run("--save-renders"));
+
+        Assert.Equal(Header, File.ReadLines(Path.Combine(Out, "results.csv")).First());
+        var rows = Csv("results.csv");
+        Assert.Equal(["a", "b", "c", "unpaired"], rows.Select(r => r["Name"]));
+        Assert.Equal(["Compared", "Compared", "Compared", "NoReference"], rows.Select(r => r["Status"]));
+        Assert.All(rows.Take(3), r =>
+        {
+            Assert.InRange(Number(r["MeanDeltaE"]), 0, 3);
+            Assert.Equal("sRGB", r["RefColorSpace"]);
+            Assert.Equal("False", r["Hdr"]);
+            Assert.Equal("", r["Proxy"]);
+            Assert.Equal("", r["Tuning"]);
+        });
+        Assert.True(File.Exists(Path.Combine(Out, "renders", "a.png")));
+
+        string summary = Text("summary.md");
+        Assert.Contains("--save-renders", summary);
+        Assert.Contains("Commit: ", summary);
+        Assert.Contains("| all | 3 |", summary);
+        Assert.Contains("| none | 3 |", summary);
+        Assert.Contains("no reference: unpaired", summary);
+        Assert.Contains("orphan JPEG: lonely.jpg", summary);
+    }
+
+    [GoldenFact]
+    public void Excluded_cases_and_sidecar_notes_are_reported()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+        Case("c", Plain);
+        File.WriteAllText(Path.Combine(Set, "a.xmp"), "<not xml");
+        File.WriteAllText(Path.Combine(Set, "b.xmp"), """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/">
+               <crs:RemoveAreas><rdf:Seq><rdf:li><rdf:Description crs:What="Correction"/></rdf:li></rdf:Seq></crs:RemoveAreas>
+              </rdf:Description>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+
+        Assert.Equal(0, Run());
+
+        string csv = Text("results.csv");
+        Assert.Contains("sidecar 'a.xmp' ignored", csv);
+        Assert.Contains("excluded: local adjustments: RemoveAreas", csv);
+        string summary = Text("summary.md");
+        Assert.Contains("| all | 2 |", summary);
+        Assert.Contains("- b: local adjustments: RemoveAreas", summary);
+        Assert.Contains("- a: sidecar 'a.xmp' ignored", summary);
+    }
+
+    [Theory]
+    [InlineData("--tune", "Fit.Nope=1")]
+    [InlineData("--sweep", "Fit.Nope=0:1:0.5")]
+    [InlineData("--fit", "Fit.Probe,Fit.Nope")]
+    public void Unknown_tune_name_is_a_usage_error(string option, string value)
+    {
+        Assert.Equal(2, Run(option, value));
+
+        Assert.Contains("Fit.Nope", _error.ToString());
+        Assert.Contains("Fit.Probe", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [Theory]
+    [InlineData("--tune Fit.Probe=2")]
+    [InlineData("--tune Fit.Probe")]
+    [InlineData("--sweep Fit.Probe=0:1:0")]
+    [InlineData("--sweep Fit.Probe=-2:1:0.5")]
+    [InlineData("--sweep Fit.Probe=0:1:0.5 --fit Fit.Probe")]
+    [InlineData("--proxy 2")]
+    [InlineData("--fit Fit.Probe --proxy 0")]
+    [InlineData("--limit 0")]
+    [InlineData("--gpu maybe")]
+    [InlineData("--bogus")]
+    public void Bad_arguments_are_a_usage_error(string arguments)
+    {
+        Assert.Equal(2, Run(arguments.Split(' ')));
+
+        Assert.StartsWith("error: ", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
+    public void Failed_file_is_a_row_not_a_crash()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+        string broken = Path.Combine(Set, "b.dng");
+        File.WriteAllBytes(broken, File.ReadAllBytes(broken)[..200]);
+
+        Assert.Equal(0, Run());
+
+        var rows = File.ReadAllLines(Path.Combine(Out, "results.csv"));
+        Assert.Equal(3, rows.Length);
+        Assert.StartsWith("a,none,Compared,", rows[1]);
+        Assert.StartsWith("b,none,Failed,,,,,", rows[2]);
+        Assert.Contains("- b: ", Text("summary.md"));
+
+        Assert.Equal(1, Run("--strict"));
+    }
+
+    [GoldenFact]
+    public void Sweep_writes_one_row_per_value()
+    {
+        ThreeCases();
+
+        Assert.Equal(0, Run("--sweep", "Fit.Probe=-1:1:0.5"));
+
+        var rows = Csv("sweep-Fit.Probe.csv");
+        Assert.Equal(["-1", "-0.5", "0", "0.5", "1"], rows.Select(r => r["Value"]));
+        Assert.All(rows, r => Assert.Equal("3", r["Files"]));
+        Assert.Single(rows.Select(r => r["MeanDeltaE"]).Distinct());
+        Assert.All(Csv("results.csv"), r => Assert.Equal("exact", r["Proxy"]));
+    }
+
+    [GoldenFact]
+    public void Fit_reports_a_reproducible_tune_line()
+    {
+        ThreeCases();
+
+        Assert.Equal(0, Run("--fit", "Fit.Probe", "--iterations", "1"));
+
+        string fit = Text("fit.md");
+        Assert.Contains("--tune Fit.Probe=0", fit);
+        Assert.Contains("Pass 1", fit);
+        var rows = Csv("results.csv"); // the full-size run with the fitted values
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, r => Assert.Equal("Fit.Probe=0", r["Tuning"]));
+        Assert.All(rows, r => Assert.Equal("exact", r["Proxy"]));
+    }
+
+    [GoldenFact]
+    public void Unsupported_proxy_renders_full_size_and_is_reported()
+    {
+        Case("a", Plain);
+        Case("h", HardMasked);
+
+        Assert.Equal(0, Run("--fit", "Fit.Probe", "--iterations", "1"));
+
+        var rows = File.ReadAllLines(Path.Combine(Out, "results.csv"));
+        Assert.Contains(",exact,", rows[1]);
+        Assert.Contains("full:RGB tables use the semantic mask", rows[2]);
+        Assert.Contains("## Proxy fallbacks", Text("summary.md"));
+        Assert.Contains("- h: RGB tables use the semantic mask", Text("summary.md"));
+    }
+
+    [GoldenFact]
+    public void Proxy_failing_the_check_renders_full_size_and_is_reported()
+    {
+        Case("c", Masked); // its proxy is about 0.16 from the downscaled full render
+
+        Assert.Equal(0, Run(new RunnerSettings { ProxyErrorLimit = 0.01 }, "--sweep", "Fit.Probe=0:0:1"));
+
+        var row = Assert.Single(Csv("results.csv"));
+        Assert.StartsWith("full:proxy mean dE 0.", row["Proxy"]);
+        Assert.Contains("- c: proxy mean dE 0.", Text("summary.md"));
+        // Rendered at full size, not a quarter of it.
+        int full = int.Parse(row["Width"]);
+        File.Delete(Path.Combine(Out, "results.csv"));
+        Assert.Equal(0, Run("--sweep", "Fit.Probe=0:0:1"));
+        Assert.Equal(full / 4, int.Parse(Assert.Single(Csv("results.csv"))["Width"]));
+    }
+
+    [GoldenFact]
+    public void Too_much_memory_is_a_usage_error()
+    {
+        Case("a", Plain);
+
+        Assert.Equal(2, Run(new RunnerSettings { MemoryBudgetBytes = 100 }, "--fit", "Fit.Probe"));
+
+        Assert.Contains("--limit", _error.ToString());
+        Assert.Contains("--proxy", _error.ToString());
+    }
+
+    [GoldenFact]
+    public void Limit_is_deterministic()
+    {
+        foreach (string name in new[] { "e", "a", "c", "b", "d" })
+        {
+            File.Copy(GoldenData.SamplePath(Plain), Path.Combine(Set, name + ".dng"));
+        }
+
+        Assert.Equal(0, Run("--limit", "2"));
+        var first = Csv("results.csv").Select(r => r["Name"]).ToList();
+        Assert.Equal(0, Run("--limit", "2"));
+
+        Assert.Equal(["a", "c"], first);
+        Assert.Equal(first, Csv("results.csv").Select(r => r["Name"]));
+    }
+
+    [GoldenFact]
+    public void Files_and_group_select_cases()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+
+        Assert.Equal(0, Run("--files", "b*", "--group", "none"));
+
+        Assert.Equal(["b"], Csv("results.csv").Select(r => r["Name"]));
+        Assert.Equal(2, Run("--group", "Exposure2012"));
+        Assert.Contains("none", _error.ToString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("results")]
+    public void Out_inside_set_is_refused(string below)
+    {
+        string inside = Path.Combine(Set, below);
+
+        Assert.Equal(2, Runner.Run([Set, "--out", inside, "--gpu", "off"], _output, _error));
+
+        Assert.Contains("inside the set folder", _error.ToString());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Set));
+    }
+}

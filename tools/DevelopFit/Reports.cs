@@ -1,0 +1,189 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+
+namespace Mige.DevelopFit;
+
+/// <summary>One line of <c>results.csv</c>.</summary>
+/// <param name="Status">"Compared", "Skipped", "Failed", "NoReference", or "Excluded" (not rendered, sweeps and fits only).</param>
+internal sealed record ResultRow(ReferenceCase Case, string Status)
+{
+    /// <summary>The comparison, when the status is "Compared".</summary>
+    public ImageComparison? Metrics { get; init; }
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public bool? Hdr { get; init; }
+    public string? RefColorSpace { get; init; }
+
+    /// <summary>Empty in a plain run; else "exact", or "full:" and why the case has no proxy.</summary>
+    public string Proxy { get; init; } = "";
+
+    /// <summary>Why the case was skipped or failed, else null.</summary>
+    public string? Problem { get; init; }
+
+    public bool Aggregated => Status == "Compared" && Case.ExcludeReason is null;
+
+    public string Reason => string.Join("; ", new[]
+    {
+        Problem,
+        Case.ExcludeReason is { } excluded ? $"excluded: {excluded}" : null,
+        Case.SidecarNote,
+    }.Where(r => r is not null));
+}
+
+/// <summary>The means over the compared, non-excluded cases. NaN where there is nothing to average.</summary>
+internal sealed record Aggregate(int Files, double MeanDeltaE, double P99DeltaE, double MeanAbs, double DetailRatio)
+{
+    public static Aggregate Of(IReadOnlyCollection<ImageComparison> comparisons) => new(
+        comparisons.Count,
+        Mean(comparisons.Select(c => c.MeanDeltaE)),
+        Mean(comparisons.Select(c => c.P99DeltaE)),
+        Mean(comparisons.Select(c => c.MeanAbs)),
+        Mean(comparisons.Select(c => c.DetailRatio)));
+
+    // A flat reference has no detail ratio.
+    private static double Mean(IEnumerable<double> values) =>
+        values.Where(double.IsFinite).DefaultIfEmpty(double.NaN).Average();
+}
+
+/// <summary>The files the tool writes: UTF-8 (no BOM), invariant culture.</summary>
+internal static class Reports
+{
+    public const string ResultsHeader =
+        "Name,Group,Status,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio,Width,Height,Hdr,RefColorSpace,Proxy,Tuning,Reason";
+
+    public const string SweepHeader = "Value,Files,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio";
+
+    public static readonly Encoding Utf8 = new UTF8Encoding(false);
+
+    /// <summary>A CSV file with its header written. Flush after each row, so an interrupted run keeps them.</summary>
+    public static StreamWriter CreateCsv(string path, string header)
+    {
+        var writer = new StreamWriter(path, append: false, Utf8);
+        writer.WriteLine(header);
+        writer.Flush();
+        return writer;
+    }
+
+    public static void WriteRow(StreamWriter csv, ResultRow row, string tuning)
+    {
+        var m = row.Metrics;
+        csv.WriteLine(string.Join(',', new[]
+        {
+            row.Case.Name,
+            row.Case.Group,
+            row.Status,
+            Number(m?.MeanDeltaE),
+            Number(m?.P99DeltaE),
+            Number(m?.MeanAbs),
+            Number(m?.DetailRatio),
+            row.Width?.ToString(CultureInfo.InvariantCulture) ?? "",
+            row.Height?.ToString(CultureInfo.InvariantCulture) ?? "",
+            row.Hdr?.ToString() ?? "",
+            row.RefColorSpace ?? "",
+            row.Proxy,
+            tuning,
+            row.Reason,
+        }.Select(Escape)));
+        csv.Flush();
+    }
+
+    public static void WriteSweepRow(StreamWriter csv, double value, Aggregate a)
+    {
+        csv.WriteLine(string.Join(',',
+            value.ToString(CultureInfo.InvariantCulture), a.Files.ToString(CultureInfo.InvariantCulture),
+            Number(a.MeanDeltaE), Number(a.P99DeltaE), Number(a.MeanAbs), Number(a.DetailRatio)));
+        csv.Flush();
+    }
+
+    public static void WriteSummary(
+        string path, IReadOnlyList<string> args, IReadOnlyList<ResultRow> rows, IReadOnlyList<string> orphans, int? proxy)
+    {
+        var text = new StringBuilder();
+        text.AppendLine("# DevelopFit summary").AppendLine();
+        text.AppendLine($"Command: `DevelopFit {CommandLine(args)}`");
+        text.AppendLine($"Commit: {Commit()}");
+        text.AppendLine($"Date: {DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture)}");
+        if (proxy is { } factor)
+        {
+            text.AppendLine($"Metrics at the starting values, on proxies at 1/{factor} size (full size for the proxy fallbacks).");
+        }
+
+        text.AppendLine().AppendLine("| Group | Files | MeanDeltaE | P99DeltaE | MeanAbs | DetailRatio |");
+        text.AppendLine("|---|---:|---:|---:|---:|---:|");
+        var aggregated = rows.Where(r => r.Aggregated).ToList();
+        foreach (var group in aggregated.GroupBy(r => r.Case.Group).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            TableRow(group.Key, group);
+        }
+
+        TableRow("all", aggregated);
+
+        List("Skipped", rows.Where(r => r.Status == "Skipped").Select(r => $"{r.Case.Name}: {r.Problem}"));
+        List("Failed", rows.Where(r => r.Status == "Failed").Select(r => $"{r.Case.Name}: {r.Problem}"));
+        List("Excluded", rows.Where(r => r.Case.ExcludeReason is not null).Select(r => $"{r.Case.Name}: {r.Case.ExcludeReason}"));
+        List("Not compared (no reference / orphan JPEG)",
+            rows.Where(r => r.Case.JpegPath is null).Select(r => $"no reference: {r.Case.Name}")
+                .Concat(orphans.Select(o => $"orphan JPEG: {Path.GetFileName(o)}")));
+        List("Proxy fallbacks", rows.Where(r => r.Proxy.StartsWith("full:", StringComparison.Ordinal))
+            .Select(r => $"{r.Case.Name}: {r.Proxy["full:".Length..]}"));
+        List("Sidecar notes", rows.Where(r => r.Case.SidecarNote is not null).Select(r => $"{r.Case.Name}: {r.Case.SidecarNote}"));
+
+        File.WriteAllText(path, text.ToString(), Utf8);
+
+        void TableRow(string name, IEnumerable<ResultRow> members)
+        {
+            var a = Aggregate.Of(members.Select(r => r.Metrics!).ToList());
+            text.AppendLine($"| {name} | {a.Files} | {Number(a.MeanDeltaE)} | {Number(a.P99DeltaE)} | {Number(a.MeanAbs)} | {Number(a.DetailRatio)} |");
+        }
+
+        void List(string title, IEnumerable<string> items)
+        {
+            text.AppendLine().AppendLine($"## {title}").AppendLine();
+            var lines = items.Select(i => $"- {OneLine(i)}").ToList();
+            if (lines.Count == 0) text.AppendLine("None.");
+            foreach (string line in lines) text.AppendLine(line);
+        }
+    }
+
+    /// <summary>Four decimals; empty for a missing or non-finite value.</summary>
+    public static string Number(double? value) =>
+        value is { } v && double.IsFinite(v) ? v.ToString("0.####", CultureInfo.InvariantCulture) : "";
+
+    private static string OneLine(string text) => text.ReplaceLineEndings(" ");
+
+    private static string Escape(string field)
+    {
+        field = OneLine(field);
+        return field.AsSpan().IndexOfAny(',', '"') < 0 ? field : $"\"{field.Replace("\"", "\"\"")}\"";
+    }
+
+    private static string CommandLine(IReadOnlyList<string> args) =>
+        string.Join(' ', args.Select(a => a.Length == 0 || a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a));
+
+    // The commit of the code that is running: git is asked from the tool's own folder, never from the
+    // current one, which could be the reference set's checkout.
+    private static string Commit()
+    {
+        try
+        {
+            var start = new ProcessStartInfo("git", ["rev-parse", "--short", "HEAD"])
+            {
+                WorkingDirectory = AppContext.BaseDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            using var git = Process.Start(start);
+            if (git is null) return "unknown";
+            var errors = git.StandardError.ReadToEndAsync();
+            string commit = git.StandardOutput.ReadToEnd().Trim();
+            git.WaitForExit();
+            errors.Wait();
+            return git.ExitCode == 0 && commit.Length > 0 ? commit : "unknown";
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return "unknown";
+        }
+    }
+}
