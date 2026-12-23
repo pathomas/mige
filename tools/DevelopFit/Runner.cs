@@ -113,7 +113,12 @@ public static class Runner
     }
 
     /// <summary>A case held for a sweep or fit: its proxy (or full negative) and the reference of the same size.</summary>
-    private sealed record Prepared(ReferenceCase Case, PreparedNegative Negative, DevelopSettings Settings, DecodedImage Reference);
+    /// <param name="Settings">For a proxy of a cropped file, without the crop: see <paramref name="Crop"/>.</param>
+    /// <param name="Crop">What to keep of the render, in its pixels, or null for all of it.</param>
+    private sealed record Prepared(
+        ReferenceCase Case, PreparedNegative Negative, DevelopSettings Settings, DecodedImage Reference, PixelArea? Crop);
+
+    private readonly record struct PixelArea(int Left, int Top, int Right, int Bottom);
 
     private sealed class Session(
         string[] args, RunnerOptions options, RunnerSettings limits, IReadOnlyList<ReferenceCase> cases,
@@ -224,21 +229,21 @@ public static class Runner
                         }
                         else
                         {
-                            var (proxy, decision) = ChooseProxy(item, negative, settings, full, baseline);
-                            bool isProxy = !ReferenceEquals(proxy, negative);
-                            long factor = isProxy ? options.Proxy : 1;
-                            bytes += (long)negative.Stage3.Bounds.W * negative.Stage3.Bounds.H * 3 * sizeof(float) / (factor * factor);
-                            if (bytes > limits.MemoryBudgetBytes)
-                            {
-                                throw new UsageException(string.Create(CultureInfo.InvariantCulture,
-                                    $"the prepared negatives need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB (reached at case {rows.Count + 1} of {cases.Count}); use --limit or a larger --proxy"));
-                            }
-
-                            var held = new Prepared(item, proxy, settings,
-                                isProxy ? ProxyNegative.DownscaleReference(reference, options.Proxy) : reference);
-                            var metrics = ColorMetrics.Compare(Render(item, held.Negative, settings, start), held.Reference);
+                            var (held, decision) = ChooseProxy(item, negative, settings, reference, full, baseline);
+                            var metrics = ColorMetrics.Compare(RenderHeld(held, start), held.Reference);
                             row = Compared(row, metrics) with { Proxy = decision };
-                            if (metrics.Status == "Compared") prepared.Add(held);
+                            if (metrics.Status == "Compared")
+                            {
+                                long factor = ReferenceEquals(held.Negative, negative) ? 1 : options.Proxy;
+                                bytes += (long)negative.Stage3.Bounds.W * negative.Stage3.Bounds.H * 3 * sizeof(float) / (factor * factor);
+                                if (bytes > limits.MemoryBudgetBytes)
+                                {
+                                    throw new UsageException(string.Create(CultureInfo.InvariantCulture,
+                                        $"the prepared negatives need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB (reached at case {rows.Count + 1} of {cases.Count}); use --limit or a larger --proxy"));
+                                }
+
+                                prepared.Add(held);
+                            }
                         }
                     }
                     catch (Exception ex) when (IsCaseFailure(ex) && ex is not UsageException)
@@ -253,30 +258,74 @@ public static class Runner
             return (prepared, rows);
         }
 
-        // The proxy, when it renders close enough to the downscaled full render; else the full negative.
-        private (PreparedNegative Negative, string Decision) ChooseProxy(
-            ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DecodedImage full, DngDecodeOptions baseline)
+        // What to hold for a case: its proxy, when that renders close enough to the downscaled full
+        // render; else the full negative.
+        private (Prepared Held, string Decision) ChooseProxy(
+            ReferenceCase item, PreparedNegative negative, DevelopSettings settings,
+            DecodedImage reference, DecodedImage full, DngDecodeOptions baseline)
         {
+            var fullSize = new Prepared(item, negative, settings, reference, Crop: null);
             int factor = options.Proxy;
-            if (factor == 1) return (negative, "exact");
-            if (ProxyNegative.Unsupported(negative, factor) is { } reason) return (negative, $"full:{reason}");
+            if (factor == 1) return (fullSize, "exact");
+            if (ProxyNegative.Unsupported(negative, factor) is { } reason) return (fullSize, $"full:{reason}");
 
             try
             {
-                var proxy = ProxyNegative.Downscale(negative, factor);
-                var check = ColorMetrics.Compare(Render(item, proxy, settings, baseline), ProxyNegative.DownscaleReference(full, factor));
-                if (check.Status != "Compared") return (negative, $"full:proxy {check.Reason}");
+                // A crop rounded at proxy size would start up to half a proxy pixel away from the full
+                // one. So the proxy is rendered uncropped, and keeps the proxy pixels that lie wholly
+                // inside the full-size crop; the references are averaged over the same pixels.
+                int width = (int)negative.Stage3.Bounds.W, height = (int)negative.Stage3.Bounds.H;
+                if (negative.Orientation is >= 5 and <= 8) (width, height) = (height, width); // turned upright
+                var (x0, y0, x1, y1) = (0, 0, width, height);
+                var uncropped = settings;
+                var crop = DevelopRenderer.Plan(negative, settings, baseline).PostSteps.OfType<CropStep>().SingleOrDefault();
+                if (crop is not null)
+                {
+                    var rect = crop.PixelRect(width, height);
+                    // A crop smaller than a pixel is ignored, as CropStep ignores it.
+                    if (rect.X1 > rect.X0 && rect.Y1 > rect.Y0) (x0, y0, x1, y1) = rect;
+                    uncropped = settings.With(new Dictionary<string, string> { ["HasCrop"] = "False" });
+                }
+
+                var area = new PixelArea((x0 + factor - 1) / factor, (y0 + factor - 1) / factor, x1 / factor, y1 / factor);
+                if (area.Right <= area.Left || area.Bottom <= area.Top) return (fullSize, "full:the crop is smaller than a proxy pixel");
+
+                int offsetX = area.Left * factor - x0, offsetY = area.Top * factor - y0;
+                var proxy = new Prepared(item, ProxyNegative.Downscale(negative, factor), uncropped,
+                    ProxyNegative.DownscaleReference(reference, factor, offsetX, offsetY), area);
+                var check = ColorMetrics.Compare(RenderHeld(proxy, baseline), ProxyNegative.DownscaleReference(full, factor, offsetX, offsetY));
+                if (check.Status != "Compared") return (fullSize, $"full:proxy {check.Reason}");
 
                 // Written so that NaN (nothing left to compare) fails too.
                 return check.MeanDeltaE <= limits.ProxyErrorLimit
                     ? (proxy, "exact")
-                    : (negative, string.Create(CultureInfo.InvariantCulture,
+                    : (fullSize, string.Create(CultureInfo.InvariantCulture,
                         $"full:proxy mean dE {check.MeanDeltaE:0.###} > {limits.ProxyErrorLimit:0.###}"));
             }
             catch (Exception ex) when (IsCaseFailure(ex))
             {
-                return (negative, $"full:proxy render failed: {ex.Message}");
+                return (fullSize, $"full:proxy render failed: {ex.Message}");
             }
+        }
+
+        private DecodedImage RenderHeld(Prepared held, DngDecodeOptions render)
+        {
+            var image = Render(held.Case, held.Negative, held.Settings, render);
+            return held.Crop is { } area ? Cut(image, area) : image;
+        }
+
+        private static DecodedImage Cut(DecodedImage image, PixelArea area)
+        {
+            int width = Math.Min(area.Right, image.Width) - area.Left, height = Math.Min(area.Bottom, image.Height) - area.Top;
+            if (width == image.Width && height == image.Height) return image;
+
+            var pixels = new byte[width * height * 3];
+            for (int y = 0; y < height; y++)
+            {
+                Buffer.BlockCopy(image.Pixels, ((area.Top + y) * image.Width + area.Left) * 3, pixels, y * width * 3, width * 3);
+            }
+
+            return new DecodedImage(width, height, pixels);
         }
 
         private int RunSweep(Sweep sweep, IReadOnlyList<string> orphans)
@@ -410,7 +459,7 @@ public static class Runner
             {
                 try
                 {
-                    var metrics = ColorMetrics.Compare(Render(held.Case, held.Negative, held.Settings, render), held.Reference);
+                    var metrics = ColorMetrics.Compare(RenderHeld(held, render), held.Reference);
                     if (metrics.Status == "Compared") comparisons.Add(metrics);
                 }
                 catch (Exception ex) when (IsCaseFailure(ex))

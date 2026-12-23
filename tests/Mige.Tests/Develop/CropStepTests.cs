@@ -80,4 +80,8 @@ public class CropStepTests
     [InlineData(double.NaN, 0.0, 1.0, 1.0)]
     public void The_constructor_rejects_invalid_rectangles(double t, double l, double b, double r) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new CropStep(t, l, b, r));
+
+    [Fact]
+    public void Pixel_rectangle_rounds_each_edge_of_the_given_size() =>
+        Assert.Equal((13, 6, 90, 44), new CropStep(top: 0.11, left: 0.13, bottom: 0.87, right: 0.9).PixelRect(100, 50));
 }

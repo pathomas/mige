@@ -161,13 +161,13 @@ internal static class Reports
     private static string CommandLine(IReadOnlyList<string> args) =>
         string.Join(' ', args.Select(a => a.Length == 0 || a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a));
 
-    // The commit of the code that is running: git is asked from the tool's own folder, never from the
+    // The commit of the code that is running, marked "-dirty" with uncommitted changes: git is asked from the tool's own folder, never from the
     // current one, which could be the reference set's checkout.
     private static string Commit()
     {
         try
         {
-            var start = new ProcessStartInfo("git", ["rev-parse", "--short", "HEAD"])
+            var start = new ProcessStartInfo("git", ["describe", "--always", "--dirty", "--exclude=*"])
             {
                 WorkingDirectory = AppContext.BaseDirectory,
                 RedirectStandardOutput = true,

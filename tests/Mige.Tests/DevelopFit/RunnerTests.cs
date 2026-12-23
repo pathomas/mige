@@ -1,5 +1,6 @@
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
 using Mige.Core;
 using Mige.DevelopFit;
 using Mige.Tests.Support;
@@ -34,7 +35,8 @@ public sealed class RunnerTests : IDisposable
         string dng = Path.Combine(Set, name + ".dng");
         File.Copy(GoldenData.SamplePath(sample), dng);
         using var stream = File.OpenRead(dng);
-        var image = new DngImageDecoder().Decode(stream);
+        var decoder = new DngImageDecoder(null, options: new DngDecodeOptions(ApplyXmpDevelop: true));
+        var image = decoder.Decode(stream, new DecodeContext(dng));
         File.WriteAllBytes(Path.ChangeExtension(dng, ".jpg"), new JpegImageEncoder().Encode(image, new EncodeOptions(Quality: 100)));
     }
 
@@ -235,6 +237,30 @@ public sealed class RunnerTests : IDisposable
         File.Delete(Path.Combine(Out, "results.csv"));
         Assert.Equal(0, Run("--sweep", "Fit.Probe=0:0:1"));
         Assert.Equal(full / 4, int.Parse(Assert.Single(Csv("results.csv"))["Width"]));
+    }
+
+    // At factor 4 the crop origin falls inside a proxy pixel on both axes.
+    [GoldenTheory]
+    [InlineData(Plain)]
+    [InlineData(Rotated)]
+    [InlineData(Masked)]
+    public void A_cropped_proxy_is_aligned_with_its_reference(string sample)
+    {
+        File.WriteAllText(Path.Combine(Set, "a.xmp"), """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+               crs:HasCrop="True" crs:CropTop="0.11" crs:CropLeft="0.13" crs:CropBottom="0.87" crs:CropRight="0.9"/>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+        Case("a", sample);
+
+        Assert.Equal(0, Run("--sweep", "Fit.Probe=0:0:1"));
+
+        var row = Assert.Single(Csv("results.csv"));
+        Assert.Equal("exact", row["Proxy"]);
+        Assert.InRange(Number(row["MeanDeltaE"]), 0, 0.6);
     }
 
     [GoldenFact]

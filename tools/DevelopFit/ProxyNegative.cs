@@ -200,15 +200,26 @@ public static class ProxyNegative
     /// The reference image box-averaged by <paramref name="factor"/>, rounding half up.
     /// Returns <paramref name="jpeg"/> itself for a factor of 1.
     /// </summary>
-    public static DecodedImage DownscaleReference(DecodedImage jpeg, int factor)
+    public static DecodedImage DownscaleReference(DecodedImage jpeg, int factor) => DownscaleReference(jpeg, factor, 0, 0);
+
+    /// <summary>
+    /// As <see cref="DownscaleReference(DecodedImage, int)"/>, with the first block starting
+    /// <paramref name="offsetX"/> pixels from the left and <paramref name="offsetY"/> from the top: a
+    /// cropped image is averaged over the same pixels as a proxy of the uncropped one.
+    /// </summary>
+    public static DecodedImage DownscaleReference(DecodedImage jpeg, int factor, int offsetX, int offsetY)
     {
         ArgumentNullException.ThrowIfNull(jpeg);
         ArgumentOutOfRangeException.ThrowIfLessThan(factor, 1);
         jpeg.Validate();
-        if (factor == 1) return jpeg;
+        ArgumentOutOfRangeException.ThrowIfNegative(offsetX);
+        ArgumentOutOfRangeException.ThrowIfNegative(offsetY);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(offsetX, jpeg.Width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(offsetY, jpeg.Height);
+        if (factor == 1 && offsetX == 0 && offsetY == 0) return jpeg;
 
-        int width = jpeg.Width / factor;
-        int height = jpeg.Height / factor;
+        int width = (jpeg.Width - offsetX) / factor;
+        int height = (jpeg.Height - offsetY) / factor;
         var pixels = new byte[width * height * 3];
         long samples = (long)factor * factor;
 
@@ -221,7 +232,7 @@ public static class ProxyNegative
                 for (int dy = 0; dy < factor; dy++)
                 for (int dx = 0; dx < factor; dx++)
                 {
-                    sum += jpeg.Pixels[((row * factor + dy) * jpeg.Width + col * factor + dx) * 3 + channel];
+                    sum += jpeg.Pixels[((offsetY + row * factor + dy) * jpeg.Width + offsetX + col * factor + dx) * 3 + channel];
                 }
 
                 pixels[row * width * 3 + i] = (byte)((2 * sum + samples) / (2 * samples));

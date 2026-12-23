@@ -57,10 +57,16 @@ public sealed class CropStep : IPostRenderStep
         return false;
     }
 
+    /// <summary>
+    /// The pixels <see cref="Apply"/> keeps of an image of this size: columns <c>[X0, X1)</c> and rows
+    /// <c>[Y0, Y1)</c>. Either range is empty when the crop is smaller than a pixel.
+    /// </summary>
+    public (int X0, int Y0, int X1, int Y1) PixelRect(int width, int height) =>
+        (Px(_left, width), Px(_top, height), Px(_right, width), Px(_bottom, height));
+
     public DecodedImage Apply(DecodedImage image, Action<string> note)
     {
-        int x0 = Px(_left, image.Width), x1 = Px(_right, image.Width);
-        int y0 = Px(_top, image.Height), y1 = Px(_bottom, image.Height);
+        var (x0, y0, x1, y1) = PixelRect(image.Width, image.Height);
         int w = x1 - x0, h = y1 - y0;
         if (w <= 0 || h <= 0)
         {

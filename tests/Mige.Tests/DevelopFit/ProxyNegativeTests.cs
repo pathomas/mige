@@ -211,6 +211,23 @@ public sealed class ProxyNegativeTests
         Assert.Equal(new byte[] { 1, 1, 2 }, result.Pixels);
     }
 
+    [Fact]
+    public void Reference_blocks_start_at_the_offset()
+    {
+        var pixels = new byte[5 * 4 * 3];
+        for (int i = 0; i < pixels.Length; i++) pixels[i] = (byte)(i / 3 * 4); // 4 * (y * 5 + x)
+        var image = new DecodedImage(5, 4, pixels);
+
+        DecodedImage proxy = ProxyNegative.DownscaleReference(image, 2, 1, 1);
+
+        // Blocks at (1,1) and (3,1): the means of source pixels {6,7,11,12} and {8,9,13,14}, times 4.
+        Assert.Equal((2, 1), (proxy.Width, proxy.Height));
+        Assert.Equal([36, 36, 36, 44, 44, 44], proxy.Pixels);
+        Assert.Equal((0, 0), Size(ProxyNegative.DownscaleReference(image, 4, 3, 1)));
+
+        static (int, int) Size(DecodedImage i) => (i.Width, i.Height);
+    }
+
     private static PreparedNegative AssertProxyMatches(string sample, double tolerance, int factor = 4)
     {
         using var stream = File.OpenRead(GoldenData.SamplePath(sample));
