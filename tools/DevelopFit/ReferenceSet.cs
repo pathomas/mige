@@ -1,0 +1,111 @@
+using System.IO.Enumeration;
+using DngSharp.Dng.Sdk.Container;
+using DngSharp.Dng.Sdk.Imaging.Profile;
+using DngSharp.Dng.Sdk.IO;
+using DngSharp.Dng.Sdk.Tiff;
+using Mige.Codecs.Dng.Develop;
+
+namespace Mige.DevelopFit;
+
+/// <summary>One DNG of a reference folder, with its Camera Raw JPEG when there is one.</summary>
+/// <param name="Name">The file name without its extension.</param>
+/// <param name="Group">The active <see cref="ReferenceSet.GroupNames"/> (and <c>Look</c>) joined with <c>+</c>, or <c>"none"</c>.</param>
+/// <param name="ExcludeReason">Why the case is left out of aggregates and fits (it is still rendered), or null.</param>
+public sealed record ReferenceCase(string Name, string DngPath, string? JpegPath, string Group, string? ExcludeReason);
+
+/// <summary>A folder of DNG + Camera Raw JPEG pairs. Only ever reads the folder.</summary>
+public static class ReferenceSet
+{
+    public static readonly IReadOnlyList<string> GroupNames =
+    [
+        "Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012",
+        "Vibrance", "Saturation", "Temperature", "Tint",
+    ];
+
+    // Corrections Mige cannot reproduce at all, so their files say nothing about a slider's accuracy.
+    private static readonly string[] LocalAdjustments =
+    [
+        "MaskGroupBasedCorrections", "GradientBasedCorrections", "CircularGradientBasedCorrections",
+        "PaintBasedCorrections", "RetouchAreas", "PointColors", "LensBlur",
+    ];
+
+    /// <summary>
+    /// Every <c>*.dng</c> in <paramref name="folder"/> (not its subfolders), ordinal by name, optionally
+    /// only those whose file name matches <paramref name="fileGlob"/> (<c>*</c> and <c>?</c>, ignoring case).
+    /// A file whose XMP cannot be read is still a case, with no settings: rendering it reports why.
+    /// </summary>
+    public static IReadOnlyList<ReferenceCase> Scan(string folder, string? fileGlob = null) =>
+        Files(folder, ".dng")
+            .Where(path => fileGlob is null || FileSystemName.MatchesSimpleExpression(fileGlob, Path.GetFileName(path)))
+            .Select(Read)
+            .OrderBy(c => c.Name, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>The <c>*.jpg</c> files (test renders aside) with no DNG of the same name, ordinal by name.</summary>
+    public static IReadOnlyList<string> Orphans(string folder)
+    {
+        var dngNames = Files(folder, ".dng").Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Files(folder, ".jpg")
+            .Where(path => !IsTestJpeg(path) && !dngNames.Contains(Path.GetFileNameWithoutExtension(path)))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// The XMP packet (empty when there is none) and profile name of IFD 0, read from the container
+    /// without decoding or preparing the raster.
+    /// </summary>
+    public static (ReadOnlyMemory<byte> Xmp, string? ProfileName) ReadEmbedded(string dngPath)
+    {
+        using var file = File.OpenRead(dngPath);
+        using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
+        var ifd0 = DngContainer.Parse(stream).TopLevelIfds[0];
+        var xmp = ifd0.Find(DngTagCode.XMP);
+        return (xmp is null ? ReadOnlyMemory<byte>.Empty : CameraProfileReader.ReadTagBytes(stream, xmp),
+            CameraProfileReader.ReadAsciiTag(stream, ifd0, DngTagCode.ProfileName));
+    }
+
+    // dngSharp's own renders, which sit next to the references.
+    private static bool IsTestJpeg(string path) =>
+        path.EndsWith(".cpu.test.jpg", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".gpu.test.jpg", StringComparison.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> Files(string folder, string extension) =>
+        Directory.EnumerateFiles(Path.GetFullPath(folder))
+            .Where(path => Path.GetExtension(path).Equals(extension, StringComparison.OrdinalIgnoreCase));
+
+    private static ReferenceCase Read(string dngPath)
+    {
+        string name = Path.GetFileNameWithoutExtension(dngPath);
+        string jpeg = Path.ChangeExtension(dngPath, ".jpg");
+        var settings = Settings(dngPath);
+
+        var active = GroupNames.Where(n => CameraRawDefaults.IsActive(settings, n)).ToList();
+        if (settings.Structured.ContainsKey("Look") || settings.GetString("Look") is not null) active.Add("Look");
+
+        var local = LocalAdjustments.Where(n => CameraRawDefaults.IsActive(settings, n)).ToList();
+
+        return new ReferenceCase(
+            name,
+            dngPath,
+            File.Exists(jpeg) && !IsTestJpeg(jpeg) ? jpeg : null,
+            active.Count > 0 ? string.Join('+', active) : "none",
+            local.Count > 0 ? $"local adjustments: {string.Join(", ", local)}" : null);
+    }
+
+    // The settings the decoder would use for this file.
+    private static DevelopSettings Settings(string dngPath)
+    {
+        ReadOnlyMemory<byte> embedded = ReadOnlyMemory<byte>.Empty;
+        try
+        {
+            embedded = ReadEmbedded(dngPath).Xmp;
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            // Unreadable or corrupt: a sidecar still applies.
+        }
+
+        return XmpSidecar.ReadSettings(dngPath, embedded, _ => { });
+    }
+}

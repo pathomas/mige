@@ -103,45 +103,9 @@ public sealed class DngImageDecoder : IImageDecoder
             if (_diagnostics is { } sink && noted.Add(message)) sink(prefix + message);
         }
 
-        var settings = _options.DevelopEnabled ? ReadSettings(prepared, context, Note) : DevelopSettings.Empty;
+        var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, Note) : DevelopSettings.Empty;
 
         return DngDevelop.Render(prepared, settings, _options, _accelerated, Note);
-    }
-
-    // Settings source order (DngDevelop.Render applies overrides on top): sidecar, then embedded XMP.
-    // A sidecar that cannot be read or parsed, or that has no crs: content at all, falls back to the
-    // embedded XMP with one note; embedded XMP that cannot be parsed gives no settings with one note.
-    // Neither fails the conversion.
-    private static DevelopSettings ReadSettings(PreparedNegative prepared, DecodeContext context, Action<string> note)
-    {
-        if (XmpSidecar.TryRead(context.SourcePath, out byte[] sidecar, out string? sidecarPath, out string? problem))
-        {
-            string name = Path.GetFileName(sidecarPath)!;
-            try
-            {
-                var parsed = DevelopSettings.Parse(sidecar);
-                if (parsed.HasCameraRawContent) return parsed;
-                note($"sidecar '{name}' has no Camera Raw settings; using the XMP in the file");
-            }
-            catch (FormatException ex)
-            {
-                note($"sidecar '{name}' ignored, using the XMP in the file: {ex.Message}");
-            }
-        }
-        else if (problem is not null)
-        {
-            note($"{problem}; using the XMP in the file");
-        }
-
-        try
-        {
-            return DevelopSettings.Parse(prepared.Xmp.Span);
-        }
-        catch (FormatException ex)
-        {
-            note($"the XMP in the file is not valid, Camera Raw settings ignored: {ex.Message}");
-            return DevelopSettings.Empty;
-        }
     }
 
     // dngSharp reports most damage as DngException, but truncated or corrupt data also

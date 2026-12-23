@@ -51,4 +51,44 @@ public static class XmpSidecar
 
         return false;
     }
+
+    /// <summary>
+    /// The settings of a source file, in source order: the sidecar next to <paramref name="sourcePath"/>,
+    /// then <paramref name="embeddedXmp"/>. A sidecar that cannot be read or parsed, or that has no
+    /// <c>crs:</c> content at all, falls back to the embedded XMP with one note; embedded XMP that cannot
+    /// be parsed gives no settings with one note. Neither throws. Overrides are not applied here
+    /// (<see cref="DngDevelop.Render"/> applies them on top).
+    /// </summary>
+    public static DevelopSettings ReadSettings(string? sourcePath, ReadOnlyMemory<byte> embeddedXmp, Action<string> note)
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        if (TryRead(sourcePath, out byte[] sidecar, out string? sidecarPath, out string? problem))
+        {
+            string name = Path.GetFileName(sidecarPath)!;
+            try
+            {
+                var parsed = DevelopSettings.Parse(sidecar);
+                if (parsed.HasCameraRawContent) return parsed;
+                note($"sidecar '{name}' has no Camera Raw settings; using the XMP in the file");
+            }
+            catch (FormatException ex)
+            {
+                note($"sidecar '{name}' ignored, using the XMP in the file: {ex.Message}");
+            }
+        }
+        else if (problem is not null)
+        {
+            note($"{problem}; using the XMP in the file");
+        }
+
+        try
+        {
+            return DevelopSettings.Parse(embeddedXmp.Span);
+        }
+        catch (FormatException ex)
+        {
+            note($"the XMP in the file is not valid, Camera Raw settings ignored: {ex.Message}");
+            return DevelopSettings.Empty;
+        }
+    }
 }

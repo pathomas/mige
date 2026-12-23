@@ -1,9 +1,7 @@
 using System.Globalization;
 using DngSharp.Dng.Sdk.Container;
-using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Render;
-using DngSharp.Dng.Sdk.Tiff;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Tests.Support;
@@ -94,15 +92,10 @@ public class CameraRawClosureTests(ITestOutputHelper output)
             || v != CameraRawDefaults.Defaults.GetValueOrDefault(name, 0);
     }
 
-    // The embedded settings and the IFD 0 ProfileName, read from the container without decoding the raster.
     private static (DevelopSettings Settings, string? ProfileName) EmbeddedXmp(string path)
     {
-        using var file = File.OpenRead(path);
-        using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
-        var ifd0 = DngContainer.Parse(stream).TopLevelIfds[0];
-        var xmp = ifd0.Find(DngTagCode.XMP);
-        var settings = xmp is null ? DevelopSettings.Empty : DevelopSettings.Parse(CameraProfileReader.ReadTagBytes(stream, xmp).Span);
-        return (settings, CameraProfileReader.ReadAsciiTag(stream, ifd0, DngTagCode.ProfileName));
+        var (xmp, profileName) = Mige.DevelopFit.ReferenceSet.ReadEmbedded(path);
+        return (DevelopSettings.Parse(xmp.Span), profileName);
     }
 
     [ReferenceSetFact]
