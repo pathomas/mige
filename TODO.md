@@ -119,15 +119,22 @@ uses the same profile and settings:
 
 ### Steps
 
-- [ ] **Prereq:** P1 `DngRenderer` switch (all hooks need
+M2 (exposure, look, straight crop, reporting, CLI) is done; the baseline it
+must be beaten against is in `docs/develop-baseline-2026-12.md`. The open
+items below are scheduled in
+`docs/superpowers/plans/2026-12-21-roadmap.md`.
+
+- [x] **Prereq:** P1 `DngRenderer` switch (all hooks need
   `PreparedNegative`).
-- [ ] **XMP model.** `Mige.Codecs.Dng/Develop/DevelopSettings` record
-  parsed from the `crs:` namespace: every slider above, with Process
-  Version, defaults = no edit. Source order: CLI override > sidecar
-  `<name>.xmp` > XMP embedded in the DNG (`PreparedNegative.Xmp`). List any
-  `crs:` property that is set but not applied (and
-  `CreativeLook.Unsupported`) in verbose output.
-- [ ] **Develop pipeline.** One `DevelopRenderer` that turns
+- [x] **XMP model.** `Mige.Codecs.Dng/Develop/DevelopSettings` parsed from
+  the `crs:` namespace; defaults in `CameraRawDefaults`. Source order: CLI
+  override > sidecar `<name>.xmp` > XMP embedded in the DNG. Every active
+  slider in `CameraRawDefaults.KnownSliders` that is not applied is reported
+  in one `note:` line.
+- [ ] **Report the rest.** The point tone curve, grayscale/B&W mix, masks and
+  other `crs:` settings outside `KnownSliders` are not detected yet.
+- [x] **Develop pipeline** (exposure, look, crop wired; the sliders below
+  plug into `DevelopRenderer.Plan`). One `DevelopRenderer` that turns
   `(PreparedNegative, DevelopSettings)` into gains (hook 3), a profile
   override (hook 2), `RenderSettings` (hook 1) and a post-render step list
   (hook 4), then renders through the chosen backend (CPU or GPU). Each
@@ -148,9 +155,10 @@ uses the same profile and settings:
   6. Vignette, grain, grayscale/B&W mix, colour grading.
   7. Sharpening, Clarity, Texture, Dehaze, local Highlights/Shadows.
   8. Noise reduction.
-- [ ] **CLI.** `--xmp-develop` (apply the file's settings), `--no-xmp`
-  (ignore them), per-slider overrides such as `--set Contrast2012=+20`,
-  `--look-dir` for Camera Raw profile folders on machines without Photoshop.
+- [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
+  Name=value` overrides, `--look-dir` for Camera Raw profile folders on
+  machines without Photoshop. Without `--xmp-develop` the XMP is ignored, so
+  no `--no-xmp` is needed.
 - [ ] **Non-DNG raws.** LibRaw's `dcraw_emu` ignores Camera Raw edits. Route
   raws with a sidecar through the DNG path (convert raw → DNG in memory if
   dngSharp gains that, or with Adobe DNG Converter where installed), or
@@ -165,11 +173,11 @@ uses the same profile and settings:
 
 All are opt-in fields on `RenderSettings`; defaults match native.
 
-- [ ] `--exposure <stops>` → `RenderSettings.Exposure` (native
+- [x] `--exposure <stops>` → `RenderSettings.Exposure` (native
   `SetExposure`).
-- [ ] `--recover-highlights` → `RecoverHighlights` (rebuilds clipped channels
+- [x] `--recover-highlights` → `RecoverHighlights` (rebuilds clipped channels
   instead of the camera-white clip; SDR only).
-- [ ] `--linear-negative-exposure` → `LinearNegativeExposure`.
+- [x] `--linear-negative-exposure` → `LinearNegativeExposure`.
 - XMP exposure and Lightroom look: see Focus B (`--xmp-develop`).
 - [ ] `--color-space srgb|adobergb|prophoto|p3|rec2020` →
   `RenderSettings.ColorSpace`. Needs ICC tagging in the encoders, so it

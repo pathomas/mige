@@ -412,6 +412,8 @@ Linux/macOS, `cmake` is required on PATH.
 
 ```
 mige <input> <output> [--format <fmt>] [--gpu auto|cuda|opencl|off]
+     [--xmp-develop] [--exposure <stops>] [--recover-highlights]
+     [--linear-negative-exposure] [--set Name=value]... [--look-dir <dir>]...
 ```
 
 Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
@@ -420,9 +422,80 @@ then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension.
 `--gpu` (every mode, default `auto`) picks where DNG colour rendering runs:
 `auto` tries CUDA then OpenCL and otherwise uses the CPU, `off` is CPU only.
+The Camera Raw options are described under **Camera Raw settings**.
 Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.
+
+## Camera Raw settings
+
+By default a DNG renders exactly as Adobe's native `dng_validate` does. With
+`--xmp-develop`, Mige also reads the Camera Raw (`crs:`) settings of the file
+and applies the ones it supports:
+
+- **Applied:** `Exposure2012`, the look (`crs:Look`, resolved from the Camera
+  Raw profile folders or `--look-dir`) and the straight crop
+  (`HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`; no angle).
+  Crop rectangles that are degenerate, outside 0-1 or smaller than a pixel are
+  ignored with a note.
+- **Reported, not applied:** every other setting in the list below that is
+  present and not at its default (contrast, highlights, shadows, whites, blacks, texture,
+  clarity, dehaze, vibrance, saturation, white balance, HSL, parametric
+  curve, sharpening, noise reduction, vignette, grain, colour grading, crop
+  angle, lens profile, perspective) is named in one line on stderr,
+  `note: Camera Raw settings not applied: ...`. Later milestones move settings
+  from this list to the applied one.
+- **Not detected yet:** settings outside the list below, such as the point
+  tone curve (`ToneCurvePV2012`), grayscale conversion and masks, are neither
+  applied nor reported.
+
+Where the settings come from, highest priority first:
+
+1. `--set Name=value` on the command line;
+2. a sidecar `<name>.xmp` next to the input file (it replaces the embedded
+   XMP entirely; a sidecar that is not valid XML is ignored with a note);
+3. the XMP embedded in the DNG.
+
+A DNG with no XMP renders as without the flag. Numbers may be written with a
+leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
+
+| Option | Effect |
+|---|---|
+| `--xmp-develop` | Apply the file's Camera Raw settings (implied by `--set`). |
+| `--exposure <stops>` | Extra exposure in stops, -10 to 10 (added to the XMP exposure). |
+| `--recover-highlights` | Rebuild clipped channels instead of the camera-white clip (SDR only). |
+| `--linear-negative-exposure` | dngSharp's linear-negative exposure mode. |
+| `--set Name=value` | Override one setting (repeatable); beats the sidecar and the embedded XMP. |
+| `--look-dir <dir>` | Extra folder searched for Camera Raw look profiles (repeatable). |
+
+`--set` accepts these names (case-sensitive). Numeric names take a number;
+`HasCrop` takes `True` or `False`; `WhiteBalance` takes a name such as
+`As Shot`. Unknown names and non-numeric values are usage errors (exit 2).
+Names that are not yet applied are still accepted and are reported as above.
+
+- Tone and presence: `Exposure2012`, `Contrast2012`, `Highlights2012`,
+  `Shadows2012`, `Whites2012`, `Blacks2012`, `Texture`, `Clarity2012`,
+  `Dehaze`, `Vibrance`, `Saturation`
+- White balance: `Temperature`, `Tint`, `WhiteBalance`
+- HSL hue: `HueAdjustmentRed`, `HueAdjustmentOrange`, `HueAdjustmentYellow`, `HueAdjustmentGreen`, `HueAdjustmentAqua`, `HueAdjustmentBlue`, `HueAdjustmentPurple`, `HueAdjustmentMagenta`
+- HSL saturation: `SaturationAdjustmentRed`, `SaturationAdjustmentOrange`, `SaturationAdjustmentYellow`, `SaturationAdjustmentGreen`, `SaturationAdjustmentAqua`, `SaturationAdjustmentBlue`, `SaturationAdjustmentPurple`, `SaturationAdjustmentMagenta`
+- HSL luminance: `LuminanceAdjustmentRed`, `LuminanceAdjustmentOrange`, `LuminanceAdjustmentYellow`, `LuminanceAdjustmentGreen`, `LuminanceAdjustmentAqua`, `LuminanceAdjustmentBlue`, `LuminanceAdjustmentPurple`, `LuminanceAdjustmentMagenta`
+- Parametric curve: `ParametricShadows`, `ParametricDarks`,
+  `ParametricLights`, `ParametricHighlights`
+- Detail: `Sharpness`, `LuminanceSmoothing`, `ColorNoiseReduction`
+- Effects: `PostCropVignetteAmount`, `GrainAmount`
+- Colour grading: `SplitToningShadowSaturation`,
+  `SplitToningHighlightSaturation`, `ColorGradeMidtoneSat`
+- Geometry and lens: `CropAngle`, `LensProfileEnable`, `PerspectiveRotate`
+- Crop: `HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`
+
+The list is `CameraRawDefaults.KnownSliders` plus the crop and white-balance
+names.
+
+GPU: with no `--gpu` option, Mige renders on the GPU when one is available
+(`--gpu auto`) and falls back to the CPU per file. Exposure and the look are
+part of the colour render and work on both; the crop is applied afterwards on
+the CPU.
 
 ## Adding a new decoder or encoder
 

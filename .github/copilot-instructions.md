@@ -78,6 +78,39 @@ deliberately claims every other camera RAW extension (`.cr2`, `.nef`, `.arw`,
 decoders never compete for the same file. Preserve this split when adding
 new RAW-ish decoders.
 
+### Camera Raw develop (`Mige.Codecs.Dng/Develop`)
+
+`--xmp-develop` (and `--set`) apply Camera Raw `crs:` settings.
+`DevelopRenderer.Plan` turns `DevelopSettings` plus `DngDecodeOptions` into a
+`DevelopPlan`; `DngImageDecoder` executes it on the GPU or CPU backend. A new
+slider is added by extending `Plan`, never by editing the decoder or CLI. It
+plugs into one of four places, the first three of which run on both backends:
+
+1. `RenderSettings` (`Exposure`, `Look`, `RecoverHighlights`, ...).
+2. A profile override: a copy of the camera profile with a changed tone curve
+   or look (HSV) table, via `RenderSettings.ProfileOverride`.
+3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance.
+4. Post-render pixel steps (`IPostRenderStep`): crop, spatial filters. CPU only.
+
+**Never silently ignore a setting.** A setting that is present, non-default and
+not applied must appear in the single `Camera Raw settings not applied: ...`
+note (`CameraRawDefaults.IsActive` decides "active"). Only
+`CameraRawDefaults.KnownSliders` are checked today: the point tone curve,
+grayscale conversion, masks and other `crs:` settings outside it are not yet
+detected, so add them there. When a slider becomes
+applied, remove it from that list in the same change. Source order: `--set` >
+sidecar `<name>.xmp` > embedded XMP; a broken sidecar falls back to the
+embedded XMP with a note and never fails the conversion. The `--set` names in
+the README come from `CameraRawDefaults.KnownSliders` plus the crop and
+white-balance names in `RenderOptions`; keep them in sync.
+
+Reference set: `H:\git\dngSharp\tests\testdata` holds 266 DNGs with embedded
+Camera Raw XMP and, for most, a Camera Raw reference JPEG `<name>.jpg`
+(ignore the `*.cpu.test.jpg`/`*.gpu.test.jpg` files, which are dngSharp's own
+renders). It is **read only**: never write into it or into any part of
+`H:\git\dngSharp`; write conversion output to a scratch folder. The current
+distance to those references is in `docs/develop-baseline-2026-12.md`.
+
 ## Native codec tools ("shell out to a CLI, don't vendor C/C++")
 
 This is the load-bearing convention of the whole codebase: **mige never
