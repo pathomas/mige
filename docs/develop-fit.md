@@ -3,8 +3,9 @@
 `tools/DevelopFit` renders a folder of DNGs with `--xmp-develop`, compares
 each render with Camera Raw's own JPEG of the same file, and reports the
 difference per file and per slider group. It can also sweep or fit the
-coefficients in `DevelopTuning.Known`, which the sliders read. It renders
-through `DngDevelop`, the same code `mige --xmp-develop` runs.
+coefficients in `DevelopTuning.Known`. No slider reads a coefficient yet: the
+only one is `Fit.Probe`, a placeholder. It renders through `DngDevelop`, the
+same code `mige --xmp-develop` runs.
 
 The measured starting point is in
 [`develop-baseline-2026-12.md`](develop-baseline-2026-12.md).
@@ -103,17 +104,38 @@ Everything goes to `--out`, as UTF-8 with invariant-culture numbers.
 
 | File | Contents |
 |---|---|
-| `results.csv` | One row per selected case, flushed as it is written, so an interrupted run keeps its rows. |
-| `summary.md` | Command, commit, date, the per-group table, and lists of skipped, failed, excluded and uncompared files, proxy fallbacks and sidecar notes. |
+| `results.csv` | One row per selected case, flushed as it is written, so an interrupted run or sweep keeps the rows it reached. A fit writes it only in its final full-size run. |
+| `summary.md` | Command, commit, date, the per-group table, and lists of skipped, failed, excluded and uncompared files, proxy fallbacks, unapplied settings and sidecar notes. Written at the end. |
 | `sweep-<Name>.csv` | Sweep only: one row per value with the means over the cases. |
 | `fit.md` | Fit only: the values after each pass and the `--tune` arguments that reproduce the result. |
 
+A fit interrupted before its final run leaves only `fit.md`, with the passes
+completed so far and no `--tune` line (nothing at all during the first pass):
+no `results.csv` or `summary.md`. Files of an earlier run in the same `--out`
+stay as they were.
+
 In `results.csv`, `Status` is `Compared`, `Skipped`, `Failed`, `NoReference`
-or, in a sweep or fit, `Excluded` (not rendered). `Reason` says why a case
-was skipped, failed or excluded, and carries any **sidecar note** (what was
-wrong with the sidecar or XMP when the settings were read); `summary.md`
-repeats those under "Sidecar notes". `Tuning` lists the non-default
-coefficients. The `Commit` line in `summary.md` ends in `-dirty` when tracked
+or, in a sweep, `Excluded`: a sweep does not render excluded cases. A plain
+run and the final run of a fit render and compare them like any other, so
+they show as `Compared` (or `Skipped`, `Failed`, `NoReference`), and only
+`excluded:` in `Reason` marks them. They are never part of a mean.
+
+`Reason` holds, joined with "; ":
+
+- why the case was skipped or failed;
+- `excluded: ...` for an excluded case;
+- any **sidecar note** (what was wrong with the sidecar or XMP when the
+  settings were read), repeated in `summary.md` under "Sidecar notes";
+- `not applied: ...`, the active Camera Raw settings the render left out;
+  `summary.md` counts the files per name under "Not applied". Such a case is
+  still compared and counted;
+- `unrecognised: ...`, Camera Raw settings Mige does not know.
+
+The last two are empty for a case that was not rendered.
+
+`Tuning` lists the overrides: the coefficients set with `--tune`, and in a
+fit's final run also every fitted name, even one left at its default. A swept
+value is not listed; it is in `sweep-<Name>.csv`. The `Commit` line in `summary.md` ends in `-dirty` when tracked
 files had uncommitted changes.
 
 After a sweep, `results.csv` and `summary.md` describe the **starting
@@ -139,13 +161,21 @@ and a reference downscaled to match. A cropped file's proxy is rendered
 uncropped and then cut on a grid aligned with the full-size crop, and its
 reference is downscaled with the matching offset.
 
-Each proxy is checked before it is used. The case is rendered at full size
-instead when `ProxyNegative.Unsupported` gives a reason, or when the proxy
-render differs from the downscaled full-size render by more than 1.0 mean ΔE
-(`RunnerSettings.DefaultProxyErrorLimit`), both at the default coefficients.
-The `Proxy` column says `exact` or `full:<reason>` (empty in a plain run,
-which uses no proxies), and `summary.md` lists the second kind under "Proxy
-fallbacks".
+Each proxy is checked before it is used, at the default coefficients. The
+`Proxy` column says `exact`, or `full:<reason>` when the case is rendered at
+full size instead:
+
+| Reason | Meaning |
+|---|---|
+| what `ProxyNegative.Unsupported` says | The negative cannot be downscaled faithfully. |
+| `the crop is smaller than a proxy pixel` | No proxy pixel lies wholly inside the crop. |
+| `proxy <skip reason>` | The proxy render and the downscaled full render could not be compared (their sizes differ). |
+| `proxy mean dE <value> > 1` | They differ by more than `RunnerSettings.DefaultProxyErrorLimit`, 1.0 mean ΔE. |
+| `proxy render failed: <message>` | Making or rendering the proxy threw. |
+
+`Proxy` is empty in a plain run, which uses no proxies, and for a case that
+was excluded, had no reference, or was skipped or failed before a proxy was
+chosen. `summary.md` lists the `full:` cases under "Proxy fallbacks".
 
 `exact` means "within that limit", not identical to full size:
 

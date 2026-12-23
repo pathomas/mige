@@ -163,6 +163,7 @@ DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m4-fit --limit 48 --pr
 ```
 
   Restrict to cases whose group contains `Contrast2012` and whose `Hdr` is False (add `--group-contains <name>` and `--sdr-only` to DevelopFit in this step if M3 did not: both filter the selection before `--limit`; test each with one row in `RunnerTests`).
+  `--limit` is per "+" group, not a total: `--limit 48` over the groups with `Contrast2012` selects about 92 files (about 1.5 GB at `--proxy 4`).
   Expected: `fit.md` objective decreasing pass over pass.
 - [ ] **Step 2: Set the fitted values** as the `Default`s in `DevelopTuning.Known` (rounded to 3 significant figures). Any value that lands on its `Min` or `Max` is widened once and refitted; if it lands on the bound again, keep it and say so in the baseline doc.
 - [ ] **Step 3: Full-size run** — `DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m4-final`. Expected:
