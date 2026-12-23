@@ -93,7 +93,9 @@ It plugs into one of four places, the first three of which run on both backends:
    or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone
    sliders are one (`Develop/Tone`: `ToneSliders` builds the curve,
    `ProfileToneCurve.WithGammaCurve` puts it after the profile's; SDR only,
-   once per plan).
+   once per plan). Look-table edits go through `LookTableBuilder.WithEdit`,
+   composed after any tone override (`Develop/Color`: `ColorSliders` is
+   Saturation and Vibrance).
 3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance.
 4. Post-render pixel steps (`IPostRenderStep`): crop, spatial filters. CPU only.
 

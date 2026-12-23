@@ -49,8 +49,8 @@ public class DevelopRendererTests
 
     [GoldenFact]
     public void Lists_active_sliders_it_does_not_apply_in_known_order() =>
-        Assert.Equal(["Texture", "Clarity2012", "Vibrance", "Sharpness"],
-            DevelopRenderer.Plan(N, Settings(("Vibrance", 10), ("Sharpness", 40), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
+        Assert.Equal(["Texture", "Clarity2012", "Dehaze", "Sharpness"],
+            DevelopRenderer.Plan(N, Settings(("Dehaze", 10), ("Sharpness", 40), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
                 new(ApplyXmpDevelop: true)).Unapplied);
 
     [GoldenFact]
@@ -143,8 +143,8 @@ public class DevelopRendererTests
     public void Overrides_are_reported_in_known_order_then_ordinal()
     {
         var p = PlanWithOverrides(DevelopSettings.Empty,
-            ("HasCrop", "False"), ("WhiteBalance", "Daylight"), ("Contrast2012", "0"), ("Exposure2012", "1"), ("CropLeft", "0.2"), ("Vibrance", "5"));
-        Assert.Equal(["Vibrance", "WhiteBalance", "CropLeft"], p.Unapplied);
+            ("HasCrop", "False"), ("WhiteBalance", "Daylight"), ("Contrast2012", "0"), ("Exposure2012", "1"), ("CropLeft", "0.2"), ("Dehaze", "5"));
+        Assert.Equal(["Dehaze", "WhiteBalance", "CropLeft"], p.Unapplied);
     }
 
     [GoldenFact]

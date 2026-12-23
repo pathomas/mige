@@ -86,6 +86,22 @@ public static class DevelopRenderer
             }
         }
 
+        // Saturation and Vibrance: one edit of the look table, in a copy of the profile. After the tone
+        // override, so that one copy carries both. A table has no gamma-space placement, so HDR is fine.
+        bool colourApplied = false;
+        if (ColorSliders.Build(settings, options.EffectiveTuning) is { } colourEdit)
+        {
+            if ((renderSettings.ProfileOverride ?? negative.Profile) is null)
+            {
+                notes.Add("colour sliders not applied: no camera profile");
+            }
+            else
+            {
+                renderSettings = renderSettings with { ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings, colourEdit) };
+                colourApplied = true;
+            }
+        }
+
         // A crop with HasCrop=True is either applied or noted; its values are dealt with either way.
         bool cropHandled = settings.GetBool("HasCrop");
         if (cropHandled)
@@ -94,7 +110,7 @@ public static class DevelopRenderer
             else if (problem is not null) notes.Add(problem);
         }
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied);
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -148,15 +164,16 @@ public static class DevelopRenderer
     private static bool IsPre2012(string processVersion) =>
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
-    // Applied so far: Exposure2012, the tone sliders when their curve was built, the look, and the crop
-    // names when HasCrop is True. CropAngle stays listed because the crop is applied without its
-    // rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends
+    // Applied so far: Exposure2012, the tone sliders when their curve was built, Saturation and Vibrance
+    // when their look table was, the look, and the crop names when HasCrop is True. CropAngle stays listed
+    // because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends
     // CameraProfile last). A --set name the plan does not apply is listed unless its value is the one
     // that does nothing, so an explicit override is never dropped silently.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied)
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied)
     {
         bool Applied(string name) =>
             name is "Exposure2012" or "CameraProfile" || (toneApplied && ToneSliders.Names.Contains(name))
+            || (colourApplied && ColorSliders.Names.Contains(name))
             || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
             && !Applied(name) && !CameraRawDefaults.IsDefaultValue(name, value);

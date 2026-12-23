@@ -440,9 +440,11 @@ and applies the ones it supports:
   profile) when `CameraProfile` is absent, `Embedded` or names that profile;
   `Exposure2012`, the tone sliders (`Contrast2012`, `Highlights2012`,
   `Shadows2012`, `Whites2012`, `Blacks2012`, as one global tone curve; SDR
-  profiles only, see below), the look (`crs:Look`, resolved from the Camera
-  Raw profile folders or `--look-dir`) and the straight crop
-  (`HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`; no angle).
+  profiles only, see below), `Vibrance` and `Saturation` (as a profile look
+  table; `colour sliders not applied: no camera profile` for a file that has
+  none), the look (`crs:Look`, resolved from the Camera Raw profile folders or
+  `--look-dir`, at the look's `Amount`) and the straight crop (`HasCrop`,
+  `CropTop`, `CropLeft`, `CropBottom`, `CropRight`; no angle).
   The crop values apply only with `HasCrop=True`. Crop rectangles that are
   degenerate, outside 0-1 or smaller than a pixel are ignored with a note.
   With an HDR camera profile the tone sliders are not applied: they are
@@ -456,7 +458,7 @@ and applies the ones it supports:
   `note: Camera Raw settings not applied: ...`, when present and not at their
   default:
   - every other numeric setting in the list below (texture, clarity, dehaze,
-    vibrance, saturation, HSL, parametric curve, vignette, grain, colour
+    HSL, parametric curve, vignette, grain, colour
     grading, calibration, crop angle, lens profile and corrections,
     perspective, HDR edit mode).
     `Sharpness` and `ColorNoiseReduction` are reported whenever non-zero,
@@ -548,9 +550,9 @@ The list is `CameraRawDefaults.KnownSliders` plus the crop and white-balance
 names.
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
-(`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders
-and the look are part of the colour render and work on both; the crop is applied
-afterwards on the CPU.
+(`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders,
+Vibrance, Saturation and the look are part of the colour render and work on both;
+the crop is applied afterwards on the CPU.
 
 ## Tools
 

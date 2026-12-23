@@ -10,8 +10,10 @@ namespace Mige.Codecs.Dng.Develop.Color;
 public static class LookTableBuilder
 {
     /// <summary>
-    /// A table that applies <paramref name="existing"/> and then <paramref name="edit"/>: hue shifts are
-    /// added, saturation and value scales multiplied. Without an existing table the grid is
+    /// A table that combines <paramref name="existing"/> with <paramref name="edit"/>: at each cell hue
+    /// shifts are added, saturation and value scales multiplied. The edit is evaluated at the cell's input
+    /// hue and saturation, not at the existing table's output, and the product is applied once. Without
+    /// an existing table the grid is
     /// <paramref name="hueDivisions"/> by <paramref name="satDivisions"/>. With one, it is the coarsest grid
     /// at least that fine which keeps every old node, so that an identity edit changes nothing: the hue
     /// divisions are a multiple of the old ones, and the saturation intervals (divisions - 1) a multiple of

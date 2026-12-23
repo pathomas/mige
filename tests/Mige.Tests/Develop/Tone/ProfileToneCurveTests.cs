@@ -17,21 +17,8 @@ public class ProfileToneCurveTests(ITestOutputHelper output)
     }
 
     // A golden negative with another profile or relabelled: none of the samples is output-referred.
-    internal static PreparedNegative Relabel(PreparedNegative n, DngCameraProfile? profile, bool outputReferred) => new()
-    {
-        Stage3 = n.Stage3,
-        Mask = n.Mask,
-        Profile = profile,
-        Shared = n.Shared,
-        Orientation = n.Orientation,
-        OutputReferred = outputReferred,
-        UncroppedBounds = n.UncroppedBounds,
-        CropOffsetX = n.CropOffsetX,
-        CropOffsetY = n.CropOffsetY,
-        Stage3OriginX = n.Stage3OriginX,
-        Stage3OriginY = n.Stage3OriginY,
-        SemanticMasks = n.SemanticMasks,
-    };
+    internal static PreparedNegative Relabel(PreparedNegative n, DngCameraProfile? profile, bool outputReferred) =>
+        PreparedNegatives.WithProfile(n, profile, outputReferred);
 
     private static DecodedImage Render(PreparedNegative n, RenderSettings settings) =>
         new((int)n.Stage3.Bounds.W, (int)n.Stage3.Bounds.H, DngRenderer.RenderRgb8(n, settings));

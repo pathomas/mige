@@ -165,6 +165,31 @@ public class LookTableBuilderTests(ITestOutputHelper output)
     }
 
     [GoldenFact]
+    public void WithEdit_applies_the_edit_to_the_look_table_of_the_override_profile()
+    {
+        var n = Prepare("21_orientation_1");
+        var replacement = n.Profile!.CopyForEdit();
+        replacement.LookTable = Table(90, 16, 1, (_, _, _) => new(5, 1.2f, 0.9f));
+        Func<double, double, double, HueSatMap.HsbModify> halve = (_, _, _) => new(0, 0.5f, 1);
+
+        var fromOverride = LookTableBuilder.WithEdit(n, new RenderSettings(ProfileOverride: replacement), halve);
+
+        var d = Data(fromOverride.LookTable!);
+        Assert.Equal(90 * 16 * 3, d.Length);
+        for (int e = 0; e < d.Length; e += 3)
+        {
+            Assert.Equal(5f, d[e], 5);
+            Assert.Equal(0.6f, d[e + 1], 5);
+            Assert.Equal(0.9f, d[e + 2], 5);
+        }
+
+        // Without an override it is the negative's own table (none for this sample) that is edited.
+        Assert.Null(n.Profile.LookTable);
+        var fromNegative = Data(LookTableBuilder.WithEdit(n, new RenderSettings(), halve).LookTable!);
+        for (int e = 0; e < fromNegative.Length; e += 3) Assert.Equal(0.5f, fromNegative[e + 1]);
+    }
+
+    [GoldenFact]
     public void WithEdit_without_a_profile_is_rejected()
     {
         var n = Tone.ProfileToneCurveTests.Relabel(Prepare("21_orientation_1"), profile: null, outputReferred: false);

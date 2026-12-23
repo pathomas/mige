@@ -19,3 +19,12 @@ public sealed class GpuTheoryAttribute : TheoryAttribute
             Skip = "no CUDA/OpenCL GPU device available";
     }
 }
+
+/// <summary>Fact counterpart of <see cref="GpuTheoryAttribute"/>.</summary>
+public sealed class GpuFactAttribute : FactAttribute
+{
+    public GpuFactAttribute()
+    {
+        Skip = new GpuTheoryAttribute().Skip;
+    }
+}
