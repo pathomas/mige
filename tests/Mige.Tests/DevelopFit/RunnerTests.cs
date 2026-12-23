@@ -334,6 +334,83 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains("none", _error.ToString());
     }
 
+    private void Sidecar(string name, string attributes) =>
+        File.WriteAllText(Path.Combine(Set, name + ".xmp"), $"""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {attributes}/>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+
+    private void Copies(params string[] names)
+    {
+        foreach (string name in names) File.Copy(GoldenData.SamplePath(Plain), Path.Combine(Set, name + ".dng"));
+    }
+
+    private IEnumerable<string> Names() => Csv("results.csv").Select(r => r["Name"]);
+
+    [GoldenFact]
+    public void Group_contains_selects_before_the_limit()
+    {
+        Copies("a", "b", "c", "d", "e");
+        Sidecar("b", "crs:Contrast2012=\"10\"");
+        Sidecar("c", "crs:Contrast2012=\"10\"");
+        Sidecar("e", "crs:Contrast2012=\"10\" crs:Exposure2012=\"0.5\"");
+
+        Assert.Equal(0, Run("--group-contains", "Contrast2012", "--limit", "1"));
+
+        Assert.Equal(["b", "e"], Names());
+        Assert.Equal(2, Run("--group-contains", "Contrast"));
+        Assert.Contains("Contrast2012", _error.ToString());
+    }
+
+    [GoldenFact]
+    public void Sdr_only_selects_before_the_limit()
+    {
+        Copies("a", "b", "c");
+        MakeHdr(Path.Combine(Set, "b.dng"));
+
+        Assert.Equal(0, Run("--sdr-only", "--limit", "2"));
+
+        Assert.Equal(["a", "c"], Names());
+        Assert.All(Csv("results.csv"), r => Assert.Equal("False", r["Hdr"]));
+        Assert.Equal(0, Run("--files", "b*"));
+        Assert.Equal("True", Assert.Single(Csv("results.csv"))["Hdr"]);
+    }
+
+    // Turns the Make entry of IFD 0 of a little-endian DNG into ProfileDynamicRange = HDR, with its value at the end.
+    private static void MakeHdr(string path)
+    {
+        const ushort Make = 271, ProfileDynamicRange = 0xCD47, Undefined = 7;
+        var bytes = File.ReadAllBytes(path).ToList();
+        Assert.Equal((byte)'I', bytes[0]);
+        var data = bytes.ToArray();
+        int ifd = BitConverter.ToInt32(data, 4);
+        int entry = Enumerable.Range(0, BitConverter.ToUInt16(data, ifd))
+            .Select(i => ifd + 2 + 12 * i)
+            .Single(at => BitConverter.ToUInt16(data, at) == Make);
+        BitConverter.GetBytes(ProfileDynamicRange).CopyTo(data, entry);
+        BitConverter.GetBytes(Undefined).CopyTo(data, entry + 2);
+        BitConverter.GetBytes(8).CopyTo(data, entry + 4);
+        BitConverter.GetBytes(data.Length).CopyTo(data, entry + 8);
+        // Version 1, range 1 (HDR), hint_max 0.
+        File.WriteAllBytes(path, [.. data, 1, 0, 1, 0, 0, 0, 0, 0]);
+    }
+
+    [GoldenFact]
+    public void Exclude_setting_drops_cases_before_the_limit()
+    {
+        Copies("a", "b", "c", "d", "e");
+        Sidecar("a", "crs:LensProfileEnable=\"1\"");
+        Sidecar("b", "crs:Sharpness=\"40\"");
+        Sidecar("c", "crs:LensProfileEnable=\"0\"");
+
+        Assert.Equal(0, Run("--exclude-setting", "LensProfileEnable", "--exclude-setting", "Sharpness", "--limit", "2"));
+
+        Assert.Equal(["c", "d"], Names());
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("results")]

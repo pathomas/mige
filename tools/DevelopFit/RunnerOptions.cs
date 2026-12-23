@@ -16,6 +16,7 @@ internal sealed class RunnerOptions
 {
     public const string Usage = """
         usage: DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
+                   [--group-contains <name>] [--sdr-only] [--exclude-setting <crs name>]...
                    [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
                    [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N]] [--proxy F]
                    [--save-renders] [--strict]
@@ -30,6 +31,9 @@ internal sealed class RunnerOptions
     public string? Files { get; private set; }
     public int? Limit { get; private set; }
     public string? Group { get; private set; }
+    public string? GroupContains { get; private set; }
+    public bool SdrOnly { get; private set; }
+    public List<string> ExcludeSettings { get; } = [];
     public GpuMode Gpu { get; private set; } = GpuMode.Auto;
     public DevelopTuning Tuning { get; private set; } = DevelopTuning.Defaults;
     public List<string> LookDirectories { get; } = [];
@@ -55,6 +59,9 @@ internal sealed class RunnerOptions
                 case "--files": options.Files = Value(); break;
                 case "--limit": options.Limit = Positive(arg, Value()); break;
                 case "--group": options.Group = Value(); break;
+                case "--group-contains": options.GroupContains = Value(); break;
+                case "--sdr-only": options.SdrOnly = true; break;
+                case "--exclude-setting": options.ExcludeSettings.Add(Value()); break;
                 case "--gpu":
                     options.Gpu = Value().ToLowerInvariant() switch
                     {

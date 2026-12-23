@@ -96,8 +96,8 @@ public static class ReferenceSet
             notes.Count > 0 ? string.Join("; ", notes) : null);
     }
 
-    // The settings the decoder would use for this file.
-    private static DevelopSettings Settings(string dngPath, Action<string> note)
+    /// <summary>The settings the decoder would use for this file, read without preparing it.</summary>
+    internal static DevelopSettings Settings(string dngPath, Action<string> note)
     {
         ReadOnlyMemory<byte> embedded = ReadOnlyMemory<byte>.Empty;
         try

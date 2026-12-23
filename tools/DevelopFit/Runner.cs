@@ -39,7 +39,7 @@ public static class Runner
         try
         {
             var options = RunnerOptions.Parse(args);
-            var cases = Select(options);
+            var cases = Select(options, output);
             using var gpu = OpenGpu(options.Gpu, error);
             var session = new Session(args, options, settings ?? new RunnerSettings(), cases, gpu, output, error);
             return session.Run();
@@ -71,7 +71,7 @@ public static class Runner
         return gpu;
     }
 
-    private static IReadOnlyList<ReferenceCase> Select(RunnerOptions options)
+    private static IReadOnlyList<ReferenceCase> Select(RunnerOptions options, TextWriter output)
     {
         if (!Directory.Exists(options.SetFolder)) throw new UsageException($"set folder not found: {options.SetFolder}");
         if (IsInside(options.OutFolder, options.SetFolder))
@@ -89,8 +89,72 @@ public static class Runner
             if (cases.Count == 0) throw new UsageException($"no case in group '{group}'; groups here: {string.Join(", ", groups)}");
         }
 
+        if (options.GroupContains is { } part)
+        {
+            var groups = cases.Select(c => c.Group).Distinct().Order(StringComparer.Ordinal).ToList();
+            cases = cases.Where(c => c.Group.Split('+').Contains(part)).ToList();
+            if (cases.Count == 0) throw new UsageException($"no case in a group with '{part}'; groups here: {string.Join(", ", groups)}");
+        }
+
+        if (options.ExcludeSettings.Count > 0)
+        {
+            int before = cases.Count;
+            cases = cases.Where(c =>
+            {
+                var settings = ReferenceSet.Settings(c.DngPath, _ => { });
+                return !options.ExcludeSettings.Any(name => CameraRawDefaults.IsActive(settings, name));
+            }).ToList();
+            output.WriteLine($"--exclude-setting left out {before - cases.Count} of {before} cases");
+            if (cases.Count == 0) throw new UsageException("--exclude-setting left no case");
+        }
+
+        // The last filter: it prepares every file the others kept.
+        if (options.SdrOnly)
+        {
+            int before = cases.Count;
+            var render = RenderOptions(options, options.Tuning);
+            cases = cases.Where(c => !IsHdr(c, render)).ToList();
+            output.WriteLine($"--sdr-only left out {before - cases.Count} of {before} cases");
+            if (cases.Count == 0) throw new UsageException("--sdr-only left no case");
+        }
+
         return options.Limit is { } limit ? Spread(cases, limit) : cases;
     }
+
+    // A file that cannot be prepared or planned is not known to be HDR: it stays, and fails as a row.
+    private static bool IsHdr(ReferenceCase item, DngDecodeOptions render)
+    {
+        try
+        {
+            var (negative, settings) = Load(item);
+            var plan = DevelopRenderer.Plan(negative, settings, render);
+            return DngRenderer.IsHdrOutput(plan.Negative, plan.Settings);
+        }
+        catch (Exception ex) when (IsCaseFailure(ex))
+        {
+            return false;
+        }
+    }
+
+    private static DngDecodeOptions RenderOptions(RunnerOptions options, DevelopTuning tuning)
+    {
+        IReadOnlyList<string> looks = options.LookDirectories.Count > 0
+            ? [.. options.LookDirectories, .. XmpLook.DefaultSearchDirectories]
+            : [];
+        return new(ApplyXmpDevelop: true, LookDirectories: looks.Count > 0 ? looks : null, Tuning: tuning);
+    }
+
+    // The negative and the settings the decoder would use for the case.
+    private static (PreparedNegative, DevelopSettings) Load(ReferenceCase item)
+    {
+        using var stream = File.OpenRead(item.DngPath);
+        var negative = DngDevelop.Prepare(stream);
+        // The sidecar notes are already on the case.
+        return (negative, XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { }));
+    }
+
+    // Anything a file can cause. Running out of memory and cancellation are not the file's fault.
+    private static bool IsCaseFailure(Exception ex) => ex is not (OperationCanceledException or OutOfMemoryException);
 
     // Up to `limit` cases of each group, evenly spaced over the group's ordinal list.
     private static List<ReferenceCase> Spread(IReadOnlyList<ReferenceCase> cases, int limit) =>
@@ -198,8 +262,6 @@ public static class Runner
         string[] args, RunnerOptions options, RunnerSettings limits, IReadOnlyList<ReferenceCase> cases,
         GpuDngRenderBackend? gpu, TextWriter output, TextWriter error)
     {
-        private readonly List<string> _lookDirectories =
-            options.LookDirectories.Count > 0 ? [.. options.LookDirectories, .. XmpLook.DefaultSearchDirectories] : [];
         private readonly HashSet<string> _renderNotes = new(StringComparer.Ordinal);
 
         private string Out(string file) => Path.Combine(options.OutFolder, file);
@@ -506,19 +568,7 @@ public static class Runner
             return (Aggregate.Of(comparisons), comparisons.Count == prepared.Count);
         }
 
-        private DngDecodeOptions Options(DevelopTuning tuning) => new(
-            ApplyXmpDevelop: true,
-            LookDirectories: _lookDirectories.Count > 0 ? _lookDirectories : null,
-            Tuning: tuning);
-
-        // The negative and the settings the decoder would use for the case.
-        private static (PreparedNegative, DevelopSettings) Load(ReferenceCase item)
-        {
-            using var stream = File.OpenRead(item.DngPath);
-            var negative = DngDevelop.Prepare(stream);
-            // The sidecar notes are already on the case.
-            return (negative, XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { }));
-        }
+        private DngDecodeOptions Options(DevelopTuning tuning) => RenderOptions(options, tuning);
 
         private DecodedImage Render(ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render) =>
             DngDevelop.Render(negative, settings, render, gpu, note =>
@@ -548,9 +598,6 @@ public static class Runner
                 : row with { Status = "Skipped", Problem = metrics.Reason };
 
         private static ResultRow Failed(ReferenceCase item, Exception ex) => new(item, "Failed") { Problem = ex.Message };
-
-        // Anything a file can cause. Running out of memory and cancellation are not the file's fault.
-        private static bool IsCaseFailure(Exception ex) => ex is not (OperationCanceledException or OutOfMemoryException);
 
         private void Add(List<ResultRow> rows, StreamWriter? csv, ResultRow row, DevelopTuning tuning)
         {

@@ -43,6 +43,7 @@ $set = 'H:\git\dngSharp\tests\testdata'
 
 ```
 DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
+           [--group-contains <name>] [--sdr-only] [--exclude-setting <crs name>]...
            [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
            [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N]] [--proxy F]
            [--save-renders] [--strict]
@@ -78,7 +79,19 @@ Selecting cases:
 - `--files <glob>` matches file names (`*` and `?`, ignoring case), for
   example `IMG_09*`.
 - `--group <name>` keeps one group, spelled as in the report.
-- **`--limit N` is per group, not a total:** it keeps up to N cases of each
+- `--group-contains <name>` keeps the groups that have `<name>` as one of
+  their "+" parts, for example `Contrast2012`.
+- `--sdr-only` leaves out the files that render as HDR output. The HDR status
+  is only known from the plan, so this **prepares every candidate file** (all
+  those the other options keep, before `--limit`) once more. A file that
+  cannot be prepared is kept, and shows as `Failed`.
+- `--exclude-setting <crs name>` leaves out the files where that setting is
+  active (`CameraRawDefaults.IsActive`: present and not at its default), for
+  example `LensProfileEnable`, so that something Mige does not apply is not
+  fitted into other coefficients. Repeatable. The name is a `crs:` name
+  without the prefix; a misspelled one excludes nothing, so check the count
+  the run prints.
+- **`--limit N` is applied after all the other filters, and is per group, not a total:** it keeps up to N cases of each
   "+" group, evenly spaced over the group's files in name order. With many
   groups, `--limit 48` can select far more than 48 files.
 
