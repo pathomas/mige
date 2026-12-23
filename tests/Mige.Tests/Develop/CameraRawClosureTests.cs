@@ -44,7 +44,7 @@ public class CameraRawClosureTests(ITestOutputHelper output)
 
         foreach (string path in files)
         {
-            var (settings, profileName) = EmbeddedXmp(path);
+            var (settings, profileName) = ReferenceSet.EmbeddedXmp(path);
             var plan = DevelopRenderer.Plan(negative, settings, new(ApplyXmpDevelop: true, LookDirectories: []));
             foreach (string name in plan.Unrecognised) unrecognised.Add($"{Path.GetFileName(path)}: {name}={settings.GetString(name) ?? "(structured)"}");
             foreach (string note in plan.Notes.Where(n => n.StartsWith("process version", StringComparison.Ordinal)))
@@ -93,12 +93,6 @@ public class CameraRawClosureTests(ITestOutputHelper output)
             || v != CameraRawDefaults.Defaults.GetValueOrDefault(name, 0);
     }
 
-    private static (DevelopSettings Settings, string? ProfileName) EmbeddedXmp(string path)
-    {
-        var (xmp, profileName) = Mige.DevelopFit.ReferenceSet.ReadEmbedded(path);
-        return (DevelopSettings.Parse(xmp.Span), profileName);
-    }
-
     [ReferenceSetFact]
     public void The_ifd0_profile_name_is_the_name_of_the_rendered_profile()
     {
@@ -107,8 +101,8 @@ public class CameraRawClosureTests(ITestOutputHelper output)
         using var file = File.OpenRead(path);
         using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
         var negative = DngRenderer.Prepare(stream, DngContainer.Parse(stream), DngImageDecoder.CreateCodecRegistry());
-        string? name = EmbeddedXmp(path).ProfileName;
-        output.WriteLine($"ProfileName '{name}', rendered '{negative.Profile?.Name}', crs:CameraProfile '{EmbeddedXmp(path).Settings.GetString("CameraProfile")}'");
+        var (settings, name) = ReferenceSet.EmbeddedXmp(path);
+        output.WriteLine($"ProfileName '{name}', rendered '{negative.Profile?.Name}', crs:CameraProfile '{settings.GetString("CameraProfile")}'");
         Assert.Equal(name ?? "", negative.Profile?.Name ?? "");
     }
 }

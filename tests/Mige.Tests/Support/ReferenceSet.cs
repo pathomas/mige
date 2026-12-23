@@ -1,3 +1,5 @@
+using Mige.Codecs.Dng.Develop;
+
 namespace Mige.Tests.Support;
 
 /// <summary>
@@ -22,6 +24,13 @@ public static class ReferenceSet
 
     public static string Path(string fileName) =>
         System.IO.Path.Combine(Root ?? throw new InvalidOperationException(SkipReason), fileName);
+
+    /// <summary>The Camera Raw settings and profile name embedded in the DNG at <paramref name="path"/>.</summary>
+    internal static (DevelopSettings Settings, string? ProfileName) EmbeddedXmp(string path)
+    {
+        var (xmp, profileName) = Mige.DevelopFit.ReferenceSet.ReadEmbedded(path);
+        return (DevelopSettings.Parse(xmp.Span), profileName);
+    }
 }
 
 /// <summary>Fact that needs the reference set. Skipped when it is absent, never failed.</summary>

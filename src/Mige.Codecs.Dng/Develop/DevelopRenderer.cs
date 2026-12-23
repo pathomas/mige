@@ -1,6 +1,7 @@
 using System.Globalization;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Tone;
 
 namespace Mige.Codecs.Dng.Develop;
@@ -51,7 +52,7 @@ public static class DevelopRenderer
 
             if (look is not null)
             {
-                renderSettings = renderSettings with { Look = look };
+                renderSettings = renderSettings with { Look = LookAmount.Apply(look, Amount(look, notes)) };
                 if (look.MissingTableDigest is { } digest)
                 {
                     notes.Add($"look '{look.Name}': table not found (digest {digest}); install Camera Raw profiles or pass --look-dir");
@@ -101,6 +102,19 @@ public static class DevelopRenderer
         }
 
         return new DevelopPlan(negative, renderSettings, steps, unapplied, notes, Unrecognised(settings));
+    }
+
+    // The look's Amount, in Camera Raw's range of 0 to 2; a value that is not a number is the full look.
+    private static double Amount(CreativeLook look, List<string> notes)
+    {
+        double amount = double.IsFinite(look.Amount) ? look.Amount : 1;
+        double clamped = Math.Clamp(amount, 0, 2);
+        if (clamped != amount)
+        {
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"look '{look.Name}': amount {amount:G} clamped to {clamped:G}"));
+        }
+
+        return clamped;
     }
 
     // Names Plan applies outside KnownSliders and OtherChecks (CameraProfile goes with LookTable).
