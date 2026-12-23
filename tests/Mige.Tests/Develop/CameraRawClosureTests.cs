@@ -18,14 +18,15 @@ namespace Mige.Tests.Develop;
 /// </summary>
 public class CameraRawClosureTests(ITestOutputHelper output)
 {
-    // Applied in M2: exposure, the straight crop and the look. The crop names count as applied because
+    // Applied: exposure and the tone sliders (on an SDR profile, as the sample used here has), the straight
+    // crop and the look. The crop names count as applied because
     // with HasCrop=True the plan either crops or emits a crop note, and without it they do nothing (a
     // --set crop value without HasCrop is reported by the plan, but embedded XMP has no --set). The look
     // is resolved and rendered, and its own problems are separate notes. CameraProfile and its LookTable
     // are classified per file below (applied when they name the rendered profile).
     private static readonly HashSet<string> Applied = new(StringComparer.Ordinal)
     {
-        "Exposure2012", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look",
+        "Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look",
     };
 
     [ReferenceSetFact]

@@ -16,8 +16,8 @@ public class ProfileToneCurveTests(ITestOutputHelper output)
         return DngDevelop.Prepare(stream);
     }
 
-    // None of the golden samples is output-referred, so that case is a golden one relabelled.
-    private static PreparedNegative Relabel(PreparedNegative n, DngCameraProfile? profile, bool outputReferred) => new()
+    // A golden negative with another profile or relabelled: none of the samples is output-referred.
+    internal static PreparedNegative Relabel(PreparedNegative n, DngCameraProfile? profile, bool outputReferred) => new()
     {
         Stage3 = n.Stage3,
         Mask = n.Mask,
@@ -140,6 +140,16 @@ public class ProfileToneCurveTests(ITestOutputHelper output)
         Assert.Equal("replacement", copy.Name);
         Assert.NotSame(replacement, copy);
         Assert.Null(replacement.ToneCurve);
+    }
+
+    [GoldenFact]
+    public void An_hdr_profile_is_rejected()
+    {
+        var golden = Prepare("21_orientation_1");
+        var hdr = golden.Profile!.CopyForEdit();
+        hdr.DynamicRange = ProfileDynamicRange.HighDynamicRange;
+        var n = Relabel(golden, hdr, outputReferred: false);
+        Assert.Throws<InvalidOperationException>(() => ProfileToneCurve.WithGammaCurve(n, new RenderSettings(), x => x));
     }
 
     [GoldenFact]

@@ -1,6 +1,7 @@
 using System.Globalization;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng.Develop.Tone;
 
 namespace Mige.Codecs.Dng.Develop;
 
@@ -63,6 +64,27 @@ public static class DevelopRenderer
             }
         }
 
+        // The tone sliders: one curve after the profile's own, in a copy of the profile. After the look,
+        // whose settings the copy is made for.
+        bool toneApplied = false;
+        if (ToneSliders.Build(settings, options.EffectiveTuning) is { } toneCurve)
+        {
+            // The curve works on [0, 1], so it would clip an HDR render.
+            if (DngRenderer.IsHdrOutput(negative, renderSettings))
+            {
+                notes.Add("tone sliders not applied: HDR profile");
+            }
+            else if (negative.Profile is null)
+            {
+                notes.Add("tone sliders not applied: no camera profile");
+            }
+            else
+            {
+                renderSettings = renderSettings with { ProfileOverride = ProfileToneCurve.WithGammaCurve(negative, renderSettings, toneCurve) };
+                toneApplied = true;
+            }
+        }
+
         // A crop with HasCrop=True is either applied or noted; its values are dealt with either way.
         bool cropHandled = settings.GetBool("HasCrop");
         if (cropHandled)
@@ -71,7 +93,7 @@ public static class DevelopRenderer
             else if (problem is not null) notes.Add(problem);
         }
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled);
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -112,14 +134,16 @@ public static class DevelopRenderer
     private static bool IsPre2012(string processVersion) =>
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
-    // Applied so far: Exposure2012, the look, and the crop names when HasCrop is True. CropAngle stays
+    // Applied so far: Exposure2012, the tone sliders when their curve was built, the look, and the crop
+    // names when HasCrop is True. CropAngle stays
     // listed because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks,
     // then any other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does
     // not apply is listed unless its value is the one that does nothing, so an explicit override is never dropped silently.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled)
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied)
     {
         bool Applied(string name) =>
-            name is "Exposure2012" or "CameraProfile" || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
+            name is "Exposure2012" or "CameraProfile" || (toneApplied && ToneSliders.Names.Contains(name))
+            || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
             && !Applied(name) && !CameraRawDefaults.IsDefaultValue(name, value);
 

@@ -79,6 +79,23 @@ public sealed class ToneSlidersTests
         }
     }
 
+    [Fact]
+    public void Every_corner_stays_in_range_and_non_decreasing()
+    {
+        string[] values = ["-100", "0", "100"];
+        for (int combo = 0; combo < 243; combo++)
+        {
+            int digits = combo;
+            var settings = DevelopSettings.Empty.With(ToneSliders.Names.ToDictionary(n => n, _ =>
+            {
+                string value = values[digits % 3];
+                digits /= 3;
+                return value;
+            }));
+            if (ToneSliders.Build(settings, DevelopTuning.Defaults) is { } f) AssertMonotoneInRange(f);
+        }
+    }
+
     // A fit may try any coefficient in range, including fractional powers of values a step pushed below 0.
     [Fact]
     public void Any_coefficients_stay_in_range_and_non_decreasing()

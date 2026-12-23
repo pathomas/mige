@@ -71,8 +71,7 @@ values:
 The names come from `DevelopTuning.Known`; an unknown name is an error that
 lists the known ones. The `Tone.*` coefficients act only on files with a tone
 slider (`Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`,
-`Blacks2012`), which renders apply from M4 Task 3 onwards. Until then they
-change nothing.
+`Blacks2012`) rendered with an SDR profile.
 
 Selecting cases:
 

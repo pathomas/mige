@@ -183,10 +183,10 @@ public sealed class DevelopDecodeTests : IDisposable
     public void Unapplied_settings_are_reported_once()
     {
         string p = Copy("21_orientation_1");
-        Sidecar(p, """crs:Contrast2012="+20" crs:Vibrance="+10" """);
+        Sidecar(p, """crs:Texture="+20" crs:Vibrance="+10" """);
         var notes = new List<string>();
         Run(Dec(new(ApplyXmpDevelop: true), notes), p);
-        Assert.Equal("Dng decoder: 21_orientation_1.dng: Camera Raw settings not applied: Contrast2012, Vibrance", Assert.Single(notes));
+        Assert.Equal("Dng decoder: 21_orientation_1.dng: Camera Raw settings not applied: Texture, Vibrance", Assert.Single(notes));
     }
 
     [GoldenFact]
@@ -194,12 +194,12 @@ public sealed class DevelopDecodeTests : IDisposable
     {
         string p = Copy("21_orientation_6"); // upright size 64 x 96
         Assert.Equal((64, 96), Size(Run(Dec(DngDecodeOptions.Default), p)));
-        Sidecar(p, """crs:HasCrop="True" crs:CropTop="0" crs:CropLeft="0" crs:CropBottom="0.5" crs:CropRight="0.5" crs:Contrast2012="+20" """);
+        Sidecar(p, """crs:HasCrop="True" crs:CropTop="0" crs:CropLeft="0" crs:CropBottom="0.5" crs:CropRight="0.5" crs:Texture="+20" """);
         var notes = new List<string>();
         var img = Run(Dec(new(ApplyXmpDevelop: true), notes), p);
         Assert.Equal((32, 48), Size(img));
         Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels[..3], img.Pixels[..3]); // same top-left pixel
-        Assert.Contains(notes, n => n.Contains("not applied") && n.Contains("Contrast2012"));
+        Assert.Contains(notes, n => n.Contains("not applied") && n.Contains("Texture"));
     }
 
     [ReferenceSetTheory] // the user's reference set; sizes are the reference JPEGs'

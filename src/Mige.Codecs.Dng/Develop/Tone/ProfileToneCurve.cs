@@ -16,11 +16,12 @@ public static class ProfileToneCurve
     /// followed by <paramref name="gammaCurve"/>. The base is the one dngSharp picks (the profile's curve,
     /// ACR3, or identity for output-referred files). A look's curve is not part of it: dngSharp composes
     /// that after the returned curve. SDR only: values are clamped to [0, 1].
+    /// Call it once per plan: with the returned copy as the settings' override, a second call stacks the curves.
     /// </summary>
     /// <param name="n">The negative to be rendered; its profile is not changed.</param>
     /// <param name="settings">The render settings the copy is for.</param>
     /// <param name="gammaCurve">Maps an sRGB-gamma value in [0, 1] to another.</param>
-    /// <exception cref="InvalidOperationException">There is no profile.</exception>
+    /// <exception cref="InvalidOperationException">There is no profile, or it is an HDR one.</exception>
     public static DngCameraProfile WithGammaCurve(PreparedNegative n, RenderSettings settings, Func<double, double> gammaCurve)
     {
         ArgumentNullException.ThrowIfNull(n);
@@ -29,6 +30,11 @@ public static class ProfileToneCurve
 
         var profile = settings.ProfileOverride ?? n.Profile
             ?? throw new InvalidOperationException("A tone curve needs a camera profile to carry it.");
+        if (DngRenderer.IsHdrOutput(n, settings))
+        {
+            throw new InvalidOperationException("A gamma-space tone curve cannot be applied to an HDR profile.");
+        }
+
         // Without the look: the render applies its curve to the returned one.
         var basePoints = DngRenderer.BuildInputs(n, settings with { Look = null }).CurvePoints;
 

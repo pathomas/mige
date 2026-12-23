@@ -90,7 +90,10 @@ It plugs into one of four places, the first three of which run on both backends:
 
 1. `RenderSettings` (`Exposure`, `Look`, `RecoverHighlights`, ...).
 2. A profile override: a copy of the camera profile with a changed tone curve
-   or look (HSV) table, via `RenderSettings.ProfileOverride`.
+   or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone
+   sliders are one (`Develop/Tone`: `ToneSliders` builds the curve,
+   `ProfileToneCurve.WithGammaCurve` puts it after the profile's; SDR only,
+   once per plan).
 3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance.
 4. Post-render pixel steps (`IPostRenderStep`): crop, spatial filters. CPU only.
 
