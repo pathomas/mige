@@ -1,11 +1,8 @@
 using DngSharp.Dng.Sdk;
 using DngSharp.Dng.Sdk.Codecs;
 using DngSharp.Dng.Sdk.Codecs.LosslessJpeg;
-using DngSharp.Dng.Sdk.Container;
 using DngSharp.Dng.Sdk.Errors;
-using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Jxl;
-using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng.Develop;
 using Mige.Core;
@@ -95,17 +92,7 @@ public sealed class DngImageDecoder : IImageDecoder
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        PreparedNegative prepared;
-        try
-        {
-            using var dngStream = new DngStream(stream, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
-            var container = DngContainer.Parse(dngStream);
-            prepared = DngRenderer.Prepare(dngStream, container, CreateCodecRegistry());
-        }
-        catch (Exception ex) when (IsUnreadableFile(ex))
-        {
-            throw ToConversionException(ex);
-        }
+        var prepared = DngDevelop.Prepare(stream);
 
         // Each note at most once per file: a step or the plan may report the same problem twice.
         // With a source path every note names the file, since batch mode interleaves files.
@@ -116,34 +103,10 @@ public sealed class DngImageDecoder : IImageDecoder
             if (_diagnostics is { } sink && noted.Add(message)) sink(prefix + message);
         }
 
-        if (prepared.MaskWarning is { } maskWarning) Note(maskWarning);
-        if (prepared.SemanticMaskWarning is { } semanticWarning) Note(semanticWarning);
-
         var settings = _options.DevelopEnabled ? ReadSettings(prepared, context, Note) : DevelopSettings.Empty;
         if (_options.Overrides is { } overrides) settings = settings.With(overrides);
 
-        var plan = DevelopRenderer.Plan(prepared, settings, _options);
-        foreach (string note in plan.Notes) Note(note);
-        if (plan.Unapplied.Count > 0) Note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
-        if (plan.Unrecognised.Count > 0) Note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
-
-        byte[] rgb = Render(plan.Negative, plan.Settings, Note);
-
-        int width = (int)plan.Negative.Stage3.Bounds.W;
-        int height = (int)plan.Negative.Stage3.Bounds.H;
-        // Native dng_validate turns the final image upright for its Orientation
-        // tag (or the XMP tiff:Orientation fallback); do the same, since the
-        // encoders write no orientation metadata.
-        var orientation = DngOrientation.FromTiff(plan.Negative.Orientation);
-        if (orientation.IsValid && plan.Negative.Orientation != 1)
-        {
-            (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
-        }
-
-        // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
-        var image = new DecodedImage(width, height, rgb);
-        foreach (var step in plan.PostSteps) image = step.Apply(image, Note);
-        return image;
+        return DngDevelop.Render(prepared, settings, _options, _accelerated, Note);
     }
 
     // Settings source order (the caller applies overrides on top): sidecar, then embedded XMP.
@@ -182,37 +145,11 @@ public sealed class DngImageDecoder : IImageDecoder
         }
     }
 
-    private byte[] Render(PreparedNegative prepared, RenderSettings settings, Action<string> note)
-    {
-        if (_accelerated is { } backend && backend.CanRender(prepared, settings))
-        {
-            try
-            {
-                return backend.RenderRgb8(prepared, settings);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Typically out of device memory on a very large file. The CPU
-                // path has no such limit, so the conversion still succeeds.
-                note($"{backend.Name} render failed, using the CPU: {ex.Message}");
-            }
-        }
-
-        try
-        {
-            return DngRenderer.RenderRgb8(prepared, settings);
-        }
-        catch (Exception ex) when (IsUnreadableFile(ex))
-        {
-            throw ToConversionException(ex);
-        }
-    }
-
     // dngSharp reports most damage as DngException, but truncated or corrupt data also
     // surfaces as InvalidOperationException, AggregateException (parallel tile decode),
     // IndexOutOfRangeException and the like. All of those mean "this file cannot be read".
     // Cancellation and out-of-memory are not file problems and propagate unchanged.
-    private static bool IsUnreadableFile(Exception ex) =>
+    internal static bool IsUnreadableFile(Exception ex) =>
         ex is not (OperationCanceledException or OutOfMemoryException or MigeConversionException)
         && !(ex is AggregateException agg && agg.Flatten().InnerExceptions.Any(e => e is OperationCanceledException or OutOfMemoryException));
 

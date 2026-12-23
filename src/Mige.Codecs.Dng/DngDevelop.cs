@@ -1,0 +1,116 @@
+using DngSharp.Dng.Sdk.Container;
+using DngSharp.Dng.Sdk.IO;
+using DngSharp.Dng.Sdk.Primitives;
+using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng.Develop;
+using Mige.Core;
+
+namespace Mige.Codecs.Dng;
+
+/// <summary>
+/// The DNG decoder's develop path as an API: <see cref="Prepare"/> reads a file once, and
+/// <see cref="Render"/> renders the prepared negative with given Camera Raw settings, any number of
+/// times. <see cref="DngImageDecoder"/> is <see cref="Prepare"/> plus settings selection (sidecar,
+/// embedded XMP, overrides) plus <see cref="Render"/>.
+/// </summary>
+public static class DngDevelop
+{
+    /// <summary>
+    /// Parses the DNG container in <paramref name="dng"/> and runs <see cref="DngRenderer.Prepare"/>
+    /// (decode, opcodes, linearize, demosaic, crop, masks). The stream is left open.
+    /// </summary>
+    /// <exception cref="MigeConversionException">The file cannot be read.</exception>
+    public static PreparedNegative Prepare(Stream dng)
+    {
+        ArgumentNullException.ThrowIfNull(dng);
+        try
+        {
+            using var dngStream = new DngStream(dng, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
+            var container = DngContainer.Parse(dngStream);
+            return DngRenderer.Prepare(dngStream, container, DngImageDecoder.CreateCodecRegistry());
+        }
+        catch (Exception ex) when (DngImageDecoder.IsUnreadableFile(ex))
+        {
+            throw DngImageDecoder.ToConversionException(ex);
+        }
+    }
+
+    /// <summary>
+    /// Plans and renders <paramref name="negative"/> with <paramref name="settings"/>: the colour render
+    /// on <paramref name="backend"/> when it accepts the plan (falling back to the CPU, with a note, when
+    /// it fails), otherwise on the CPU; then orientation, then the plan's post-render steps.
+    /// <paramref name="negative"/> is not changed, so it can be rendered again.
+    /// </summary>
+    /// <param name="negative">From <see cref="Prepare"/>.</param>
+    /// <param name="settings">
+    /// The Camera Raw settings to apply, already merged with any overrides
+    /// (<see cref="DngDecodeOptions.Overrides"/> is read only to report unapplied names);
+    /// <see cref="DevelopSettings.Empty"/> renders without develop processing.
+    /// </param>
+    /// <param name="options">Render and develop options.</param>
+    /// <param name="backend">Optional accelerated backend tried before the CPU.</param>
+    /// <param name="note">
+    /// Receives non-fatal notes (mask warnings, the plan's notes, unapplied and unrecognised settings,
+    /// GPU fallback, post-step notes), unprefixed and possibly repeated.
+    /// </param>
+    /// <exception cref="MigeConversionException">The file cannot be rendered.</exception>
+    public static DecodedImage Render(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options, IRenderBackend? backend, Action<string> note)
+    {
+        ArgumentNullException.ThrowIfNull(negative);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(note);
+
+        if (negative.MaskWarning is { } maskWarning) note(maskWarning);
+        if (negative.SemanticMaskWarning is { } semanticWarning) note(semanticWarning);
+
+        var plan = DevelopRenderer.Plan(negative, settings, options);
+        foreach (string planNote in plan.Notes) note(planNote);
+        if (plan.Unapplied.Count > 0) note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
+        if (plan.Unrecognised.Count > 0) note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
+
+        byte[] rgb = RenderRgb8(plan.Negative, plan.Settings, backend, note);
+
+        int width = (int)plan.Negative.Stage3.Bounds.W;
+        int height = (int)plan.Negative.Stage3.Bounds.H;
+        // Native dng_validate turns the final image upright for its Orientation
+        // tag (or the XMP tiff:Orientation fallback); do the same, since the
+        // encoders write no orientation metadata.
+        var orientation = DngOrientation.FromTiff(plan.Negative.Orientation);
+        if (orientation.IsValid && plan.Negative.Orientation != 1)
+        {
+            (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
+        }
+
+        // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
+        var image = new DecodedImage(width, height, rgb);
+        foreach (var step in plan.PostSteps) image = step.Apply(image, note);
+        return image;
+    }
+
+    private static byte[] RenderRgb8(PreparedNegative prepared, RenderSettings settings, IRenderBackend? backend, Action<string> note)
+    {
+        if (backend is not null && backend.CanRender(prepared, settings))
+        {
+            try
+            {
+                return backend.RenderRgb8(prepared, settings);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Typically out of device memory on a very large file. The CPU
+                // path has no such limit, so the conversion still succeeds.
+                note($"{backend.Name} render failed, using the CPU: {ex.Message}");
+            }
+        }
+
+        try
+        {
+            return DngRenderer.RenderRgb8(prepared, settings);
+        }
+        catch (Exception ex) when (DngImageDecoder.IsUnreadableFile(ex))
+        {
+            throw DngImageDecoder.ToConversionException(ex);
+        }
+    }
+}
