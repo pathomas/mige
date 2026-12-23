@@ -18,7 +18,11 @@ namespace Mige.Tests.Develop;
 /// </summary>
 public class CameraRawClosureTests(ITestOutputHelper output)
 {
-    // Applied in M2: exposure, the straight crop and the look.
+    // Applied in M2: exposure, the straight crop and the look. The crop names count as applied because
+    // with HasCrop=True the plan either crops or emits a crop note, and without it they do nothing (a
+    // --set crop value without HasCrop is reported by the plan, but embedded XMP has no --set). The look
+    // is resolved and rendered, and its own problems are separate notes. CameraProfile and its LookTable
+    // are classified per file below (applied when they name the rendered profile).
     private static readonly HashSet<string> Applied = new(StringComparer.Ordinal)
     {
         "Exposure2012", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look",
@@ -31,28 +35,30 @@ public class CameraRawClosureTests(ITestOutputHelper output)
         using var stream0 = new DngStream(file0, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
         var negative = DngRenderer.Prepare(stream0, DngContainer.Parse(stream0), DngImageDecoder.CreateCodecRegistry());
 
-        var classes = new SortedDictionary<string, (string Class, int Files)>(StringComparer.Ordinal);
+        var classes = new SortedDictionary<string, int>(StringComparer.Ordinal); // "name<TAB>class" -> files
         var unclassified = new List<string>();
         string[] files = Directory.GetFiles(ReferenceSet.Root!, "*.dng");
         Assert.NotEmpty(files);
 
         foreach (string path in files)
         {
-            var settings = EmbeddedXmp(path);
+            var (settings, profileName) = EmbeddedXmp(path);
             var plan = DevelopRenderer.Plan(negative, settings, new(ApplyXmpDevelop: true, LookDirectories: []));
             foreach (string name in settings.Names.Concat(settings.Structured.Keys).Distinct())
             {
                 if (!IsNonDefault(settings, name)) continue;
-                string? cls = Applied.Contains(name) ? "applied"
+                string? cls = name is "CameraProfile" or "LookTable"
+                        ? (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), profileName) ? "reported" : "applied")
+                    : Applied.Contains(name) ? "applied"
                     : plan.Unapplied.Contains(name) ? "reported"
                     : CameraRawDefaults.NoEffect.Contains(name) ? "no effect"
                     : null;
                 if (cls is null) unclassified.Add($"{Path.GetFileName(path)}: {name}");
-                else classes[name] = (cls, classes.GetValueOrDefault(name).Files + 1);
+                else classes[$"{name}\t{cls}"] = classes.GetValueOrDefault($"{name}\t{cls}") + 1;
             }
         }
 
-        foreach (var (name, (cls, count)) in classes) output.WriteLine($"{name}\t{cls}\t{count}");
+        foreach (var (key, count) in classes) output.WriteLine($"{key}\t{count}");
         Assert.True(unclassified.Count == 0, "crs: settings neither applied, reported nor listed as no effect:\n" + string.Join("\n", unclassified.Take(50)));
     }
 
@@ -66,18 +72,40 @@ public class CameraRawClosureTests(ITestOutputHelper output)
             return CameraRawDefaults.IsActive(s, name);
         }
 
-        if (s.Structured.ContainsKey(name)) return true;
+        if (s.Structured.TryGetValue(name, out var structured))
+        {
+            // A one-number list at its recorded default (ColorVariance -50) is default.
+            return !(CameraRawDefaults.Defaults.TryGetValue(name, out double d) && structured.Items.All(i =>
+                double.TryParse(i, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v == d));
+        }
+
         string value = s.GetString(name)!.Trim();
         if (value.Length == 0 || value is "False" or "false") return false;
         return !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
             || v != CameraRawDefaults.Defaults.GetValueOrDefault(name, 0);
     }
 
-    private static DevelopSettings EmbeddedXmp(string path)
+    // The embedded settings and the IFD 0 ProfileName, read from the container without decoding the raster.
+    private static (DevelopSettings Settings, string? ProfileName) EmbeddedXmp(string path)
     {
         using var file = File.OpenRead(path);
         using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
-        var xmp = DngContainer.Parse(stream).TopLevelIfds[0].Find(DngTagCode.XMP);
-        return xmp is null ? DevelopSettings.Empty : DevelopSettings.Parse(CameraProfileReader.ReadTagBytes(stream, xmp).Span);
+        var ifd0 = DngContainer.Parse(stream).TopLevelIfds[0];
+        var xmp = ifd0.Find(DngTagCode.XMP);
+        var settings = xmp is null ? DevelopSettings.Empty : DevelopSettings.Parse(CameraProfileReader.ReadTagBytes(stream, xmp).Span);
+        return (settings, CameraProfileReader.ReadAsciiTag(stream, ifd0, DngTagCode.ProfileName));
+    }
+
+    [ReferenceSetFact]
+    public void The_ifd0_profile_name_is_the_name_of_the_rendered_profile()
+    {
+        // Premise of the per-file CameraProfile class above (one small file: Prepare decodes the raster).
+        string path = ReferenceSet.Path("IMG_1471-HDR.dng");
+        using var file = File.OpenRead(path);
+        using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
+        var negative = DngRenderer.Prepare(stream, DngContainer.Parse(stream), DngImageDecoder.CreateCodecRegistry());
+        string? name = EmbeddedXmp(path).ProfileName;
+        output.WriteLine($"ProfileName '{name}', rendered '{negative.Profile?.Name}', crs:CameraProfile '{EmbeddedXmp(path).Settings.GetString("CameraProfile")}'");
+        Assert.Equal(name ?? "", negative.Profile?.Name ?? "");
     }
 }

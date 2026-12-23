@@ -103,7 +103,41 @@ public class DevelopRendererTests
     {
         var p = PlanWithOverrides(DevelopSettings.Empty,
             ("HasCrop", "False"), ("WhiteBalance", "Daylight"), ("Contrast2012", "0"), ("Exposure2012", "1"), ("CropLeft", "0.2"), ("Vibrance", "5"));
-        Assert.Equal(["Contrast2012", "Vibrance", "WhiteBalance", "CropLeft", "HasCrop"], p.Unapplied);
+        Assert.Equal(["Vibrance", "WhiteBalance", "CropLeft"], p.Unapplied);
+    }
+
+    [GoldenFact]
+    public void Overrides_at_their_default_are_not_reported() =>
+        Assert.Empty(PlanWithOverrides(DevelopSettings.Empty,
+            ("Contrast2012", "0"), ("HasCrop", "False"), ("WhiteBalance", "As Shot"), ("CropBottom", "1"), ("Sharpness", "0")).Unapplied);
+
+    // A sample whose negative carries a named camera profile (21_orientation_1 has none).
+    private static readonly Lazy<PreparedNegative> Profiled = new(() =>
+    {
+        using var file = File.OpenRead(GoldenData.SamplePath("01_jxl_linear_raw_integer"));
+        using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
+        return DngRenderer.Prepare(stream, DngContainer.Parse(stream), DngImageDecoder.CreateCodecRegistry());
+    });
+
+    private static IReadOnlyList<string> ProfiledUnapplied(DevelopSettings s) =>
+        DevelopRenderer.Plan(Profiled.Value, s, new(ApplyXmpDevelop: true, LookDirectories: [])).Unapplied;
+
+    [GoldenFact]
+    public void The_rendered_camera_profile_is_not_reported()
+    {
+        string rendered = Profiled.Value.Profile?.Name ?? "";
+        Assert.NotEqual("", rendered); // premise: the sample embeds a named profile
+        Assert.Empty(ProfiledUnapplied(Settings(("CameraProfile", " " + rendered + " "))));
+        Assert.Empty(ProfiledUnapplied(Settings(("CameraProfile", "Embedded"))));
+        Assert.Empty(ProfiledUnapplied(DevelopSettings.Empty));
+    }
+
+    [GoldenFact]
+    public void Another_camera_profile_is_reported_with_its_look_table_not_listed()
+    {
+        Assert.Equal(["Contrast2012", "CameraProfile"], ProfiledUnapplied(Settings(
+            ("CameraProfile", "Mige Test Profile"), ("LookTable", "0123456789ABCDEF0123456789ABCDEF"), ("Contrast2012", 5))));
+        Assert.Equal(["CameraProfile"], Unapplied(Settings(("CameraProfile", "Adobe Standard")))); // no profile rendered
     }
 
     [GoldenFact]

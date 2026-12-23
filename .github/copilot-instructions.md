@@ -101,7 +101,10 @@ colour-grade or split-toning hue counts only with its saturation) and
 `CameraRawDefaults.OtherChecks` (white balance other than As Shot,
 `ConvertToGrayscale`, non-identity point tone curves, and non-empty masks,
 retouching, point colour and lens blur, read from
-`DevelopSettings.Structured`), plus every `--set` name the plan did not apply.
+`DevelopSettings.Structured`), a `CameraProfile` other than the rendered
+profile (`PreparedNegative.Profile.Name`; its `LookTable` goes with it), plus
+every `--set` name the plan did not apply whose value is not the one that does
+nothing.
 Names that change nothing on their own (metadata, and modifiers of a reported
 slider) are listed in `CameraRawDefaults.NoEffect`. The reference-set test
 `CameraRawClosureTests` fails when any `crs:` name with a non-default value in

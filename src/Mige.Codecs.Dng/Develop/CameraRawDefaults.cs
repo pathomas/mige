@@ -36,8 +36,7 @@ public static class CameraRawDefaults
     {
         // metadata
         "Version", "CompatibleVersion", "ProcessVersion", "RawFileName", "HasSettings", "AlreadyApplied",
-        "CameraProfile", "CameraProfileDigest", "AutoToneDigest", "AutoToneDigestNoSat", "ToneCurveName2012",
-        "LookTable", "UUID", "DepthMapInfo", "CropConstrainToUnitSquare", "CropConstrainToWarp",
+        "CameraProfileDigest", "AutoToneDigest", "AutoToneDigestNoSat", "ToneCurveName2012", "UUID", "DepthMapInfo", "CropConstrainToUnitSquare", "CropConstrainToWarp",
         "LensProfileSetup", "LensProfileName", "LensProfileFilename", "LensProfileDigest", "LensProfileIsEmbedded",
         // modifiers of a reported setting
         "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
@@ -50,7 +49,7 @@ public static class CameraRawDefaults
         "DefringePurpleHueLo", "DefringePurpleHueHi", "DefringeGreenHueLo", "DefringeGreenHueHi",
         "LensProfileDistortionScale", "LensProfileVignettingScale", "LensProfileChromaticAberrationScale",
         "HDRMaxValue", "SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend",
-        "ColorVariance",
+        "ColorVariance", // inferred from the reference set: shapes PointColors only (default -50)
     };
 
     // A hue does nothing while its saturation is zero, so a hue-only setting is not active.
@@ -70,6 +69,41 @@ public static class CameraRawDefaults
     /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity, a non-empty list of local
     /// corrections or retouch spots, point colours other than Camera Raw's -1 placeholder, or an active lens blur.
     /// </summary>
+    /// <summary>
+    /// True when <paramref name="value"/> is what <paramref name="name"/> holds when it does nothing:
+    /// its number in <see cref="Defaults"/> (0 if unknown, and for Sharpness and ColorNoiseReduction; 1 for CropBottom/CropRight),
+    /// False for HasCrop and ConvertToGrayscale, As Shot for WhiteBalance. Used for <c>--set</c> values.
+    /// </summary>
+    public static bool IsDefaultValue(string name, string value)
+    {
+        value = value.Trim();
+        switch (name)
+        {
+            case "HasCrop" or "ConvertToGrayscale": return value is "False" or "false";
+            case "WhiteBalance": return value == "As Shot";
+        }
+
+        // Sharpness and ColorNoiseReduction do nothing at 0 (see IsActive), not at Camera Raw's default.
+        double def = name is "CropBottom" or "CropRight" ? 1
+            : name is "Sharpness" or "ColorNoiseReduction" ? 0
+            : Defaults.GetValueOrDefault(name, 0);
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v == def;
+    }
+
+    /// <summary>
+    /// True when <paramref name="cameraProfile"/> (the <c>crs:CameraProfile</c> value) names a profile
+    /// other than the one rendered: not absent, not "Embedded", and not equal (ordinal, trimmed) to
+    /// <paramref name="renderedProfileName"/>. The profile's look table (<c>LookTable</c>) goes with it and is
+    /// not checked on its own.
+    /// </summary>
+    public static bool IsOtherProfile(string? cameraProfile, string? renderedProfileName)
+    {
+        if (cameraProfile is null) return false;
+        string wanted = cameraProfile.Trim();
+        return wanted.Length > 0 && wanted != "Embedded"
+            && !string.Equals(wanted, renderedProfileName?.Trim(), StringComparison.Ordinal);
+    }
+
     public static bool IsActive(DevelopSettings s, string name)
     {
         switch (name)
@@ -169,6 +203,8 @@ public static class CameraRawDefaults
         d["DefringeGreenHueHi"] = 60;
         d["LensProfileDistortionScale"] = 100;
         d["LensProfileVignettingScale"] = 100;
+        d["LensProfileChromaticAberrationScale"] = 100;
+        d["ColorVariance"] = -50; // a structured one-item list; inferred from the reference set
         return d;
     }
 
@@ -179,7 +215,7 @@ public static class CameraRawDefaults
             && double.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out double py)
             && px == py);
 
-    // Camera Raw writes an unused point-colour slot as a list of -1 values.
+    // Camera Raw writes an unused point-colour slot as a list of -1 values (inferred from the reference set).
     private static bool IsPointColorPlaceholder(string item) =>
         item.Split(',').All(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && d == -1);
 }

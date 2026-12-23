@@ -430,11 +430,13 @@ and unregistered output formats.
 ## Camera Raw settings
 
 By default a DNG renders as Adobe's native `dng_validate` does (within 1 code
-on the golden samples). With
+on the golden samples, 4 on one synthetic sample). With
 `--xmp-develop`, Mige also reads the Camera Raw (`crs:`) settings of the file
 and applies the ones it supports:
 
-- **Applied:** `Exposure2012`, the look (`crs:Look`, resolved from the Camera
+- **Applied:** the camera profile Mige renders with (the DNG's embedded
+  profile) when `CameraProfile` is absent, `Embedded` or names that profile;
+  `Exposure2012`, the look (`crs:Look`, resolved from the Camera
   Raw profile folders or `--look-dir`) and the straight crop
   (`HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`; no angle).
   The crop values apply only with `HasCrop=True`. Crop rectangles that are
@@ -459,12 +461,15 @@ and applies the ones it supports:
     `CircularGradientBasedCorrections`, `PaintBasedCorrections`,
     `RetouchAreas`, `RemoveAreas`), point colour (`PointColors`) and lens blur
     (`LensBlur`);
-  - every `--set` name that is not applied, even at its default value (for
-    example crop values without `HasCrop=True`).
+  - a `CameraProfile` that names a profile other than the one rendered (its
+    `LookTable` goes with it and is not listed separately);
+  - every `--set` name that is not applied and not at the value that does
+    nothing (for example crop values without `HasCrop=True`; `Contrast2012=0`
+    or `HasCrop=False` are not reported).
 
   Later milestones move settings from this list to the applied one.
-- **No effect:** metadata (versions, file name, digests, profile and lens
-  profile names, crop constraints) and modifiers that only shape a reported
+- **No effect:** metadata (versions, file name, digests such as
+  `CameraProfileDigest`, lens profile names, crop constraints) and modifiers that only shape a reported
   setting (sharpening radius, noise-reduction detail, grain size, ...) are
   never reported. Each one is listed in `CameraRawDefaults.NoEffect`.
 
@@ -491,7 +496,7 @@ leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 `HasCrop` takes `True` or `False`; `WhiteBalance` takes a name such as
 `As Shot`. Unknown names and non-numeric values are usage errors (exit 2).
 Names that are not yet applied are still accepted and are reported in the
-"not applied" note, even when set to their default. The crop values need
+"not applied" note unless set to the value that does nothing. The crop values need
 `HasCrop=True` to apply.
 
 - Tone and presence: `Exposure2012`, `Contrast2012`, `Highlights2012`,
