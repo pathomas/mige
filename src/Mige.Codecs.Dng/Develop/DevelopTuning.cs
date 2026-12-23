@@ -28,9 +28,9 @@ public sealed class DevelopTuning
         new("Tone.ContrastStrength", 0.00621, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
         new("Color.SaturationStrength", 1.0, 0, 2, "How far Saturation at 100 scales saturation."),
-        new("Color.VibranceStrength", 1.0, 0, 3, "How far Vibrance at 100 scales the saturation of a grey."),
-        new("Color.VibranceFalloff", 2, 0.5, 6, "How fast Vibrance fades as saturation rises."),
-        new("Color.VibranceSkinProtect", 0.5, 0, 1, "Fraction of Vibrance withheld from skin hues."),
+        new("Color.VibranceStrength", 1.8, 0, 3, "How far Vibrance at 100 scales the saturation of a grey."),
+        new("Color.VibranceFalloff", 0.996, 0.5, 6, "How fast Vibrance fades as saturation rises."),
+        new("Color.VibranceSkinProtect", 0.249, 0, 1, "Fraction of Vibrance withheld from skin hues."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>

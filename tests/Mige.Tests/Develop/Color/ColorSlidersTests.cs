@@ -13,8 +13,15 @@ public sealed class ColorSlidersTests
         </rdf:RDF></x:xmpmeta>
         """));
 
+    // Round coefficients, so the expected factors can be worked out by hand and do not move with a refit.
+    private static readonly DevelopTuning Round = DevelopTuning.Defaults
+        .With("Color.SaturationStrength", 1)
+        .With("Color.VibranceStrength", 1)
+        .With("Color.VibranceFalloff", 2)
+        .With("Color.VibranceSkinProtect", 0.5);
+
     private static Func<double, double, double, HueSatMap.HsbModify> E(string crsAttributes) =>
-        ColorSliders.Build(Xmp(crsAttributes), DevelopTuning.Defaults)!;
+        ColorSliders.Build(Xmp(crsAttributes), Round)!;
 
     // Hue and saturation at every node of the default 90 by 16 look table grid.
     private static readonly (double Hue, double Sat)[] Cells =
