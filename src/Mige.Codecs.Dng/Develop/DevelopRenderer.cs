@@ -87,11 +87,16 @@ public static class DevelopRenderer
         "Exposure2012", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look", "CameraProfile", "LookTable",
     };
 
+    // An inline look table, crs:Table_<digest>: the data of the look that crs:Look names. It is
+    // applied with the look, and a table no look names has no effect of its own.
+    private const string InlineTablePrefix = "Table_";
+
     // The catch-all: a crs: name, scalar or structured, present with a value that is not empty and
     // not "False", that Mige neither applies, checks, nor knows to have no effect. Ordinal order.
     private static List<string> Unrecognised(DevelopSettings settings)
     {
-        bool Known(string name) => AppliedElsewhere.Contains(name) || CameraRawDefaults.NoEffect.Contains(name)
+        bool Known(string name) => AppliedElsewhere.Contains(name) || name.StartsWith(InlineTablePrefix, StringComparison.Ordinal)
+            || CameraRawDefaults.NoEffect.Contains(name)
             || CameraRawDefaults.KnownSliders.Contains(name) || CameraRawDefaults.OtherChecks.Contains(name);
 
         return settings.Names

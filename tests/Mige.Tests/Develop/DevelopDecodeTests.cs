@@ -235,6 +235,7 @@ public sealed class DevelopDecodeTests : IDisposable
         var prepared = Prepare(p);
         var plan = DevelopRenderer.Plan(prepared, DevelopSettings.Parse(File.ReadAllBytes(Path.ChangeExtension(p, ".xmp"))), options);
         Assert.Empty(plan.Notes);
+        Assert.Empty(plan.Unrecognised); // the inline crs:Table_<digest> goes with the look
         Assert.Equal(withLook, plan.Settings.Look?.Table is not null);
         Assert.True(gpu.CanRender(prepared, plan.Settings), "GPU backend declines the develop plan");
 

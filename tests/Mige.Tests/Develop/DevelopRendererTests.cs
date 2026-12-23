@@ -95,6 +95,10 @@ public class DevelopRendererTests
         Assert.Empty(PlanOf(Xmp("""crs:Exposure2012="+1" crs:Contrast2012="+5" crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0" crs:CropBottom="1" crs:CropRight="1" crs:CameraProfile="Adobe Standard" crs:LookTable="0123456789ABCDEF0123456789ABCDEF" crs:WhiteBalance="Daylight" crs:RawFileName="a.dng" """)).Unrecognised);
 
     [GoldenFact]
+    public void Inline_look_tables_are_not_unrecognised() =>
+        Assert.Empty(PlanOf(Xmp("""crs:Table_0123456789ABCDEF0123456789ABCDEF="abc" crs:Table_FEDCBA9876543210FEDCBA9876543210="def" """)).Unrecognised);
+
+    [GoldenFact]
     public void Nothing_is_unrecognised_without_develop() =>
         Assert.Empty(DevelopRenderer.Plan(N, Xmp("""crs:FillLight="20" crs:ProcessVersion="5.7" """), DngDecodeOptions.Default).Unrecognised);
 

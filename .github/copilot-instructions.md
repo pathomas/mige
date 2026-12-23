@@ -108,6 +108,7 @@ nothing.
 Names that change nothing on their own (metadata, and modifiers of a reported
 slider) are listed in `CameraRawDefaults.NoEffect`. Any other `crs:` name
 that is present (not empty, not `False`) and in none of those lists nor applied
+(an inline look table, `crs:Table_<digest>`, counts as applied with the look)
 goes in a separate `unrecognised Camera Raw settings: ...` note
 (`DevelopPlan.Unrecognised`), and a `ProcessVersion` below 6.7 (pre-2012) gets
 its own note. The reference-set test `CameraRawClosureTests` fails when any
@@ -117,7 +118,7 @@ extend one of those lists when it does. When a slider becomes applied, remove it
 the reported checks in the same change. Source order: `--set` >
 sidecar `<name>.xmp` > embedded XMP; a broken sidecar falls back to the
 embedded XMP with a note and never fails the conversion, and so does a sidecar
-with no `crs:` content at all. Every develop note names the file
+with no `crs:` content at all. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
 the README come from `CameraRawDefaults.KnownSliders` plus the crop and
 white-balance names in `RenderOptions`; keep them in sync.
