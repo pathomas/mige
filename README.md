@@ -543,6 +543,12 @@ GPU: with no `--gpu` option, Mige renders on the GPU when one is available
 part of the colour render and work on both; the crop is applied afterwards on
 the CPU.
 
+## Tools
+
+`tools/DevelopFit` measures the `--xmp-develop` renders against Camera Raw
+JPEGs (ΔE2000 per file and per slider group) and sweeps or fits the slider
+coefficients; see [`docs/develop-fit.md`](docs/develop-fit.md).
+
 ## Adding a new decoder or encoder
 
 1. Create a new class library, reference `Mige.Core` (plus whatever codec

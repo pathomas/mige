@@ -1,0 +1,173 @@
+# DevelopFit: measuring and fitting the Camera Raw sliders
+
+`tools/DevelopFit` renders a folder of DNGs with `--xmp-develop`, compares
+each render with Camera Raw's own JPEG of the same file, and reports the
+difference per file and per slider group. It can also sweep or fit the
+coefficients in `DevelopTuning.Known`, which the sliders read. It renders
+through `DngDevelop`, the same code `mige --xmp-develop` runs.
+
+The measured starting point is in
+[`develop-baseline-2026-12.md`](develop-baseline-2026-12.md).
+
+## The reference folder
+
+Every `*.dng` in the folder (not its subfolders) is a case; its reference is
+`<name>.jpg` next to it. `*.cpu.test.jpg` and `*.gpu.test.jpg` are ignored.
+The settings are the ones the decoder would use (sidecar `<name>.xmp`, else
+the embedded XMP).
+
+The tool only reads the folder, and refuses an `--out` inside it. The usual
+set is `H:\git\dngSharp\tests\testdata`, which must never be written to.
+
+- **Group:** the active sliders among `Exposure2012`, `Contrast2012`,
+  `Highlights2012`, `Shadows2012`, `Whites2012`, `Blacks2012`, `Vibrance`,
+  `Saturation`, `Temperature`, `Tint`, plus `Look`, joined with `+`; `none`
+  otherwise.
+- **Excluded:** files with local adjustments Mige cannot reproduce
+  (`MaskGroupBasedCorrections`, `GradientBasedCorrections`,
+  `CircularGradientBasedCorrections`, `PaintBasedCorrections`,
+  `RetouchAreas`, `RemoveAreas`, `PointColors`, `LensBlur`). They are left
+  out of every mean and every fit; a plain run still renders and compares
+  them.
+- **Size:** a difference of one pixel per axis is compared on the overlap.
+  Anything larger (a Super Resolution export at twice the size) is
+  `Skipped`, with the sizes as the reason.
+
+## Running it
+
+```powershell
+dotnet build Mige.slnx -c Release
+$fit = 'tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe'
+$set = 'H:\git\dngSharp\tests\testdata'
+```
+
+```
+DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
+           [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
+           [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N]] [--proxy F]
+           [--save-renders] [--strict]
+```
+
+**Run:** every case at full size, at the default coefficients (or those given
+with `--tune`):
+
+```powershell
+& $fit $set --out C:\temp\fit\run --gpu auto
+```
+
+**Sweep:** one coefficient over a range, everything else fixed:
+
+```powershell
+& $fit $set --out C:\temp\fit\sweep --limit 3 --sweep Fit.Probe=-1:1:0.5
+```
+
+**Fit:** one or more coefficients, then a full-size run with the fitted
+values:
+
+```powershell
+& $fit $set --out C:\temp\fit\fit --limit 3 --fit Fit.Probe --iterations 2
+```
+
+`Fit.Probe` has no effect; it is there so that sweeps and fits can be tried
+before any slider has a coefficient. Replace it with real names from
+`DevelopTuning.Known`. An unknown name is an error that lists the known ones.
+
+Selecting cases:
+
+- `--files <glob>` matches file names (`*` and `?`, ignoring case), for
+  example `IMG_09*`.
+- `--group <name>` keeps one group, spelled as in the report.
+- **`--limit N` is per group, not a total:** it keeps up to N cases of each
+  "+" group, evenly spaced over the group's files in name order. With many
+  groups, `--limit 48` can select far more than 48 files.
+
+Other options:
+
+- `--gpu auto` (the default) renders on the GPU when there is one; `on` fails
+  without one; `off` uses the CPU.
+- `--look-dir` adds a folder of Camera Raw profiles, searched before the
+  installed ones.
+- `--save-renders` writes the full-size renders to `<out>\renders\*.png`
+  (not with `--sweep`).
+- `--strict` exits 1 when a case failed. Without it, a file that cannot be
+  rendered is a `Failed` row and the run carries on. Usage errors exit 2.
+
+A fit moves one coefficient at a time (golden-section search over its
+`Min`..`Max`, down to 1% of the range), `--iterations` times over the list
+(default 2). The objective is the mean of the files' `MeanDeltaE`. A value
+changes only when that strictly improves.
+
+## Output
+
+Everything goes to `--out`, as UTF-8 with invariant-culture numbers.
+
+| File | Contents |
+|---|---|
+| `results.csv` | One row per selected case, flushed as it is written, so an interrupted run keeps its rows. |
+| `summary.md` | Command, commit, date, the per-group table, and lists of skipped, failed, excluded and uncompared files, proxy fallbacks and sidecar notes. |
+| `sweep-<Name>.csv` | Sweep only: one row per value with the means over the cases. |
+| `fit.md` | Fit only: the values after each pass and the `--tune` arguments that reproduce the result. |
+
+In `results.csv`, `Status` is `Compared`, `Skipped`, `Failed`, `NoReference`
+or, in a sweep or fit, `Excluded` (not rendered). `Reason` says why a case
+was skipped, failed or excluded, and carries any **sidecar note** (what was
+wrong with the sidecar or XMP when the settings were read); `summary.md`
+repeats those under "Sidecar notes". `Tuning` lists the non-default
+coefficients. The `Commit` line in `summary.md` ends in `-dirty` when tracked
+files had uncommitted changes.
+
+After a sweep, `results.csv` and `summary.md` describe the **starting
+values** on proxies. After a fit they describe the **full-size** run with the
+fitted values.
+
+Metrics (lower is better, except `DetailRatio`, where 1 is the target):
+
+- `MeanDeltaE`: mean CIEDE2000 over pixels.
+- `P99DeltaE`: 99th percentile of CIEDE2000, to 0.1.
+- `MeanAbs`: mean absolute 8-bit code difference over pixels and channels
+  (the M2 metric).
+- `DetailRatio`: render over reference Laplacian energy on luminance.
+
+A group's figure, and "all", is the mean over its compared, non-excluded
+files.
+
+## Proxies
+
+A sweep or fit renders each file many times, so it works on **proxies**:
+the prepared negative downscaled by `--proxy` (default 4; 1 means full size)
+and a reference downscaled to match. A cropped file's proxy is rendered
+uncropped and then cut on a grid aligned with the full-size crop, and its
+reference is downscaled with the matching offset.
+
+Each proxy is checked before it is used. The case is rendered at full size
+instead when `ProxyNegative.Unsupported` gives a reason, or when the proxy
+render differs from the downscaled full-size render by more than 1.0 mean ΔE
+(`RunnerSettings.DefaultProxyErrorLimit`), both at the default coefficients.
+The `Proxy` column says `exact` or `full:<reason>` (empty in a plain run,
+which uses no proxies), and `summary.md` lists the second kind under "Proxy
+fallbacks".
+
+`exact` means "within that limit", not identical to full size:
+
+- The check is made once, at the default coefficients, not at the values a
+  sweep or fit tries.
+- Downscaling removes fine detail, so proxies cannot judge sharpening, noise
+  reduction, texture or other small-radius filters. Use `--proxy 1` for
+  those.
+- Judge the result by a full-size run; a fit ends with one.
+
+## Memory limit
+
+A sweep or fit holds every prepared case in memory and stops with an error at
+8 GB of Stage 3 data (width × height × 3 × 4 bytes of each negative held). A
+60 MP file is about 45 MB as a proxy at factor 4 and about 720 MB at full
+size, so proxy fallbacks count heavily. If the limit is reached, narrow the
+selection (`--limit`, `--group`, `--files`) or raise `--proxy`. A plain run
+holds one file at a time.
+
+## Adopting a fit
+
+Fitted values become the `Default` of their entries in
+`DevelopTuning.Known` (`src/Mige.Codecs.Dng/Develop/DevelopTuning.cs`), and
+the fit's `fit.md` goes into the commit message. Run the full set afterwards
+and compare with the baseline.

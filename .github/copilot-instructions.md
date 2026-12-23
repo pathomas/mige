@@ -125,6 +125,14 @@ with no `crs:` content at all. Every decoder note names the file
 the README come from `CameraRawDefaults.KnownSliders` plus the crop and
 white-balance names in `RenderOptions`; keep them in sync.
 
+**Fitting harness.** `tools/DevelopFit` renders the reference set through
+`DngDevelop` and reports ΔE2000 per file and per slider group, and sweeps or
+fits coefficients (usage: `docs/develop-fit.md`). Coefficients live in the
+`DevelopTuning` registry, which `DngDecodeOptions.Tuning` carries: a new
+slider's coefficients go in `DevelopTuning.Known` and are fitted with
+DevelopFit. A fitted value becomes the parameter's `Default`, and the fit's
+`fit.md` goes into the commit message.
+
 Reference set: `H:\git\dngSharp\tests\testdata` holds 266 DNGs with embedded
 Camera Raw XMP and, for most, a Camera Raw reference JPEG `<name>.jpg`
 (ignore the `*.cpu.test.jpg`/`*.gpu.test.jpg` files, which are dngSharp's own

@@ -1,7 +1,8 @@
-# Camera Raw develop baseline (M2)
+# Camera Raw develop baseline (M2, M3)
 
 Measured 2026-12-22, code at commit `6c77ea7`, on the GPU (RTX 3060).
-These are the numbers M4 must beat.
+These are the numbers M4 must beat; the ΔE2000 figures for the same set are
+in the M3 section at the end.
 
 ## Method
 
@@ -92,3 +93,45 @@ The 11 uncropped files alone, where no crop was added to the plain render:
   worse, 18 better). Not investigated, but the lead is the look: in group (a)
   no exposure is applied, so the look (and the crop, which both renders share)
   is the only difference between develop and plain.
+
+## M3: ΔE2000 baseline
+
+Measured 2026-12-22 with `tools/DevelopFit` (see
+[`develop-fit.md`](develop-fit.md)) at commit `12e7a9f`, on the GPU
+(RTX 3060), all 266 files at full size (9 minutes):
+
+```
+tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe H:\git\dngSharp\tests\testdata --out <scratch>\m3-baseline --gpu auto
+```
+
+247 compared, 1 skipped for size (`IMG_0931-HDR-Enhanced-SR`), 18 without a
+reference, none failed. 4 of the compared files have local adjustments and
+are excluded from the figures below (`IMG_1932-Enhanced-NR`,
+`IMG_1952-Enhanced-NR`, `IMG_9564-HDR`, `IMG_9569-HDR`), so "all" is over 243.
+
+The five largest groups and "all" (group names are spelled out as the tool
+writes them; lower is better, except `DetailRatio`, where 1 is the target):
+
+| Group | Files | MeanDeltaE | P99DeltaE | MeanAbs | DetailRatio |
+|---|---:|---:|---:|---:|---:|
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 123 | 9.1138 | 20.7382 | 26.5881 | 0.241 |
+| Look | 59 | 6.2023 | 13.9898 | 16.5983 | 0.2572 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.3546 | 31.3211 | 23.7571 | 0.2449 |
+| none | 16 | 6.5383 | 12.7063 | 18.0523 | 0.2142 |
+| Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.9966 | 11.44 | 10.1829 | 0.1879 |
+| all | 243 | 8.1454 | 20.03 | 22.7399 | 0.2429 |
+
+- `Hdr=True` rows: none of 266. The `-HDR` files are merges, but none of them
+  renders as HDR output.
+- `RefColorSpace`: sRGB for all 248 references; no other colour space.
+- No proxies (a plain run), no sidecar notes.
+
+**Against M2:** "all" `MeanAbs` is 22.74, within 0.5 of M2's 22.81. The whole
+difference is the 4 excluded files: the mean over all 247 compared rows of
+`results.csv` is 22.81, and M2's split by tone sliders comes out the same
+too (16.91 for 75 files without, 25.39 for 172 with). Over the same 247 files
+`MeanDeltaE` is 8.19 and `P99DeltaE` 20.38.
+
+`DetailRatio` of about 0.24 means the renders carry about a quarter of the
+references' Laplacian energy. Sharpening, which Mige does not apply yet (M6),
+is the likely cause; not verified.

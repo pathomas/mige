@@ -146,12 +146,15 @@ items below are scheduled in
   override (hook 2), `RenderSettings` (hook 1) and a post-render step list
   (hook 4), then renders through the chosen backend (CPU or GPU). Each
   slider is its own small, testable class.
-- [ ] **Reference set and fitting harness.** DNGs with Photoshop edits +
+- [x] **Reference set and fitting harness.** DNGs with Photoshop edits +
   Photoshop's JPEG exports for each, including one file per slider at
   ±50/±100 with everything else at 0. A `tools/` script renders each with
   `--xmp-develop` and reports mean/p99 ΔE per slider. Fit curve shapes to
   these single-slider files, then check the combined files. dngSharp's
   test pairs (266 files) may be reusable — ask upstream.
+  Done (M3) with the 266 files: `tools/DevelopFit`, usage in
+  `docs/develop-fit.md`, ΔE baseline in `docs/develop-baseline-2026-12.md`.
+  Still missing: the single-slider exports (roadmap, M7–M9 Part B).
 - [ ] Implementation order (most used first, cheapest first, GPU-friendly
   first):
   1. Exposure + Look (+ Look amount) + Crop/angle — mostly wiring.
