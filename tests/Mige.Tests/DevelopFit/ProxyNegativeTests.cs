@@ -1,5 +1,6 @@
 using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Metadata;
+using DngSharp.Dng.Sdk.Pipeline;
 using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
 using DngSharp.Dng.Sdk.Pixels;
@@ -35,7 +36,7 @@ public sealed class ProxyNegativeTests
     {
         PreparedNegative n = AssertProxyMatches("17_synthetic_rgbtables_weighted", 1.5);
         Assert.NotEmpty(n.SemanticMasks);
-        Assert.Null(ProxyNegative.Unsupported(n));
+        Assert.Null(ProxyNegative.Unsupported(n, 4));
     }
 
     [GoldenFact]
@@ -57,7 +58,7 @@ public sealed class ProxyNegativeTests
     {
         using var stream = File.OpenRead(GoldenData.SamplePath(sample));
 
-        string? reason = ProxyNegative.Unsupported(DngDevelop.Prepare(stream));
+        string? reason = ProxyNegative.Unsupported(DngDevelop.Prepare(stream), 4);
 
         Assert.Equal(supported, reason is null);
     }
@@ -68,6 +69,61 @@ public sealed class ProxyNegativeTests
         // Factor 3 leaves a row over, so the choice of dropped edge takes part.
         PreparedNegative n = AssertProxyMatches("21_orientation_6", 1.5, factor: 3);
         Assert.Equal(6u, n.Orientation);
+    }
+
+    // A step every 64 columns, off the block boundaries: 1 block in 32 is hard at factor 2, 1 in 8 at factor 8.
+    [GoldenFact]
+    public void Hard_edges_weigh_more_at_a_larger_factor()
+    {
+        using var stream = File.OpenRead(GoldenData.SamplePath("17_synthetic_rgbtables_weighted"));
+        PreparedNegative golden = DngDevelop.Prepare(stream);
+        var image = new SimpleImage(new DngRect(0, 0, 256, 256), 1, PixelType.UInt8);
+        Span<byte> samples = image.Buffer.AsByteSpan();
+        for (int i = 0; i < samples.Length; i++) samples[i] = (byte)((i % 256 + 31) / 64 % 2 * 255);
+        var n = new PreparedNegative
+        {
+            Stage3 = golden.Stage3,
+            Shared = golden.Shared,
+            Profile = golden.Profile,
+            SemanticMasks = [new SemanticMask { Name = golden.SemanticMasks[0].Name, Image = image }],
+        };
+
+        Assert.Null(ProxyNegative.Unsupported(n, 2));
+        Assert.NotNull(ProxyNegative.Unsupported(n, 8));
+    }
+
+    // The image reaches the frame's bottom right corner, with a frame origin and a Stage 3 origin that no
+    // factor divides: the worst case for rounding. dngSharp throws for a pixel outside its mask grid.
+    [Fact]
+    public void Proxy_stays_inside_its_frame()
+    {
+        for (int factor = 2; factor <= 8; factor++)
+        for (int width = 16; width < 32; width++)
+        for (int margin = 0; margin < 9; margin++)
+        for (uint orientation = 1; orientation <= 8; orientation++)
+        {
+            var frame = new DngRect(3, 5, 3 + width + margin, 5 + width + margin);
+            var n = new PreparedNegative
+            {
+                Stage3 = new SimpleImage(new DngRect(0, 0, width, width), 3, PixelType.Float32),
+                Shared = new DngShared(),
+                Orientation = orientation,
+                UncroppedBounds = frame,
+                Stage3OriginX = 7,
+                Stage3OriginY = 7,
+                CropOffsetX = margin - 2,
+                CropOffsetY = margin - 4,
+            };
+            Assert.Null(ProxyNegative.Unsupported(n, factor));
+
+            PreparedNegative proxy = ProxyNegative.Downscale(n, factor);
+
+            DngRect scaled = proxy.UncroppedBounds;
+            int x = proxy.CropOffsetX + proxy.Stage3OriginX - scaled.L;
+            int y = proxy.CropOffsetY + proxy.Stage3OriginY - scaled.T;
+            Assert.InRange(x, 0, (int)scaled.W - (int)proxy.Stage3.Bounds.W);
+            Assert.InRange(y, 0, (int)scaled.H - (int)proxy.Stage3.Bounds.H);
+        }
     }
 
     // A 9x7 image, factor 2: one column and one row are left over. Dropping the upright bottom and right
@@ -115,7 +171,7 @@ public sealed class ProxyNegativeTests
         Assert.Equal(new DngRect(0, 0, 1, 2), result.Bounds);
         Assert.Equal(PixelType.Float32, result.PixelType);
         Assert.Equal(new float[] { 1f, 0.25f }, result.Buffer.AsTypedSpan<float>().ToArray());
-        Assert.Null(ProxyNegative.Unsupported(n));
+        Assert.Null(ProxyNegative.Unsupported(n, 4));
     }
 
     [Fact]

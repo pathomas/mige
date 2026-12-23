@@ -14,48 +14,56 @@ namespace Mige.DevelopFit;
 /// </summary>
 public static class ProxyNegative
 {
-    // Hard edges are measured in blocks of the usual proxy factor: a block is hard when its mask spans
-    // more than half of the range. Fixture 23 (mean deltaE 4 at factor 4) is far above the share allowed,
-    // smooth masks have none.
-    private const int EdgeBlock = 4;
+    // The share of hard blocks allowed. A block is what one proxy pixel covers, factor x factor mask
+    // samples, and is hard when its samples differ by more than HardStep on the mask's 0..1 scale.
     private const double MaxHardBlocks = 0.05;
+    private const float HardStep = 0.5f;
 
     /// <summary>
-    /// Why <paramref name="n"/> has no faithful proxy, or null when it has one. A negative with a reason
-    /// must be rendered at full size. Two cases: a Stage 3 image that is not Float32 (which dngSharp's
-    /// renderer does not produce), and RGB tables masked by a semantic mask with many hard edges. A proxy
-    /// averages the pixels and the mask before the tables are applied, which differs from averaging the
-    /// result where the mask jumps.
+    /// Why <paramref name="n"/> should not be proxied at <paramref name="factor"/>, or null. A negative
+    /// with a reason must be rendered at full size. The reasons: a Stage 3 image that is not Float32 or a
+    /// mask that is not 8-bit, 16-bit or Float32 (dngSharp produces neither), and RGB tables using a
+    /// semantic mask in which more than 5% of the factor x factor blocks are hard: their samples differ by
+    /// more than 0.5 on the mask's 0..1 scale. A proxy averages the pixels and the mask before the tables
+    /// are applied, which differs from averaging the result where the mask jumps.
+    /// <para>This is an early filter, not a guarantee of accuracy: null does not say how close the proxy
+    /// render is. It does say that <see cref="Downscale"/> will not throw.</para>
     /// </summary>
-    public static string? Unsupported(PreparedNegative n)
+    public static string? Unsupported(PreparedNegative n, int factor)
     {
         ArgumentNullException.ThrowIfNull(n);
+        ArgumentOutOfRangeException.ThrowIfLessThan(factor, 1);
+        if (factor == 1) return null;
         if (n.Stage3.PixelType != PixelType.Float32)
             return $"a proxy needs a Float32 Stage 3 image, not {n.Stage3.PixelType}";
+
+        var masks = n.SemanticMasks.Select(m => m.Image);
+        if (n.Mask is { } transparency) masks = masks.Append(transparency);
+        if (masks.FirstOrDefault(m => m.PixelType is not (PixelType.Float32 or PixelType.UInt8 or PixelType.UInt16)) is { } odd)
+            return $"a proxy cannot average a {odd.PixelType} mask";
 
         if (n.Profile?.RgbTables is not { } tables) return null;
         foreach (SemanticMask mask in n.SemanticMasks)
         {
-            if (tables.Tables.Any(t => t.SemanticName == mask.Name) && HardBlocks(mask.Image) > MaxHardBlocks)
-                return $"RGB tables use the semantic mask '{mask.Name}', which has hard edges";
+            if (tables.Tables.Any(t => t.SemanticName == mask.Name) && HardBlockShare(mask.Image, factor) > MaxHardBlocks)
+                return $"RGB tables use the semantic mask '{mask.Name}', which has hard edges at factor {factor}";
         }
 
         return null;
     }
 
-    // The share of EdgeBlock x EdgeBlock blocks in which the mask spans more than half of its range.
-    private static double HardBlocks(SimpleImage mask)
+    private static double HardBlockShare(SimpleImage mask, int factor)
     {
         SimpleImage samples = BoxAverage(mask, 1, 0, 0);    // as Float32, 0..1
         ReadOnlySpan<float> values = samples.Buffer.AsTypedSpan<float>();
         int width = (int)samples.Bounds.W, height = (int)samples.Bounds.H;
         long blocks = 0, hard = 0;
-        for (int top = 0; top + EdgeBlock <= height; top += EdgeBlock)
-        for (int left = 0; left + EdgeBlock <= width; left += EdgeBlock)
+        for (int top = 0; top + factor <= height; top += factor)
+        for (int left = 0; left + factor <= width; left += factor)
         {
             float min = float.MaxValue, max = float.MinValue;
-            for (int row = top; row < top + EdgeBlock; row++)
-            for (int col = left; col < left + EdgeBlock; col++)
+            for (int row = top; row < top + factor; row++)
+            for (int col = left; col < left + factor; col++)
             {
                 float v = values[row * width + col];    // one plane, so row-major
                 min = Math.Min(min, v);
@@ -63,7 +71,7 @@ public static class ProxyNegative
             }
 
             blocks++;
-            if (max - min > 0.5f) hard++;
+            if (max - min > HardStep) hard++;
         }
 
         return blocks == 0 ? 0 : (double)hard / blocks;
@@ -76,10 +84,10 @@ public static class ProxyNegative
     /// semantic masks) scaled to match. The left-over rows and columns are dropped from the sensor edges
     /// that <see cref="PreparedNegative.Orientation"/> turns into the upright bottom and right, so that
     /// the proxy shows the same scene as <see cref="DownscaleReference"/> of the upright reference.
-    /// Returns <paramref name="n"/> itself for a factor of 1. Ask <see cref="Unsupported"/> first
-    /// whether the proxy will be faithful.
+    /// Returns <paramref name="n"/> itself for a factor of 1. It does not throw where
+    /// <see cref="Unsupported"/> gives null for the same factor.
     /// </summary>
-    /// <exception cref="NotSupportedException">Stage 3 is not Float32.</exception>
+    /// <exception cref="NotSupportedException">A pixel type that <see cref="Unsupported"/> reports.</exception>
     public static PreparedNegative Downscale(PreparedNegative n, int factor)
     {
         ArgumentNullException.ThrowIfNull(n);
@@ -103,22 +111,19 @@ public static class ProxyNegative
             mask = BoxAverage(mask, factor, trimTop, trimLeft);
         }
 
+        // The renderer puts a Stage 3 pixel at (bounds + crop offset + origin - frame origin) in the frame.
+        // As dngSharp's PreviewSubsample does, floor that difference once: a proxy then lies inside its
+        // scaled frame whenever the full image lies inside the full one. The proxy's bounds are at 0.
         DngRect frame = n.UncroppedBounds;
-        int frameHeight = ((int)frame.H + factor - 1) / factor;
-        int frameWidth = ((int)frame.W + factor - 1) / factor;
-        int frameTop = frame.T / factor, frameLeft = frame.L / factor;
-        var scaledFrame = new DngRect(frameTop, frameLeft, frameTop + frameHeight, frameLeft + frameWidth);
-        int cropX = (n.CropOffsetX + trimLeft) / factor, cropY = (n.CropOffsetY + trimTop) / factor;
-        int originX = n.Stage3OriginX / factor, originY = n.Stage3OriginY / factor;
-
-        // dngSharp throws for a pixel outside the semantic mask grid, so rounding must not push one out.
-        int x = cropX + originX - frameLeft, y = cropY + originY - frameTop;
-        if (!frame.IsEmpty
-            && (x < 0 || y < 0 || x + (int)stage3.Bounds.W > frameWidth || y + (int)stage3.Bounds.H > frameHeight))
-        {
-            throw new InvalidOperationException(
-                $"The proxy image at ({x}, {y}) is outside its {frameWidth}x{frameHeight} frame.");
-        }
+        int frameTop = FloorDiv(frame.T, factor), frameLeft = FloorDiv(frame.L, factor);
+        var scaledFrame = new DngRect(
+            frameTop,
+            frameLeft,
+            frameTop + ((int)frame.H + factor - 1) / factor,
+            frameLeft + ((int)frame.W + factor - 1) / factor);
+        int x = FloorDiv(source.Bounds.L + n.CropOffsetX + n.Stage3OriginX - frame.L + trimLeft, factor);
+        int y = FloorDiv(source.Bounds.T + n.CropOffsetY + n.Stage3OriginY - frame.T + trimTop, factor);
+        int originX = FloorDiv(n.Stage3OriginX, factor), originY = FloorDiv(n.Stage3OriginY, factor);
 
         return new PreparedNegative
         {
@@ -130,17 +135,20 @@ public static class ProxyNegative
             MaskWarning = n.MaskWarning,
             OutputReferred = n.OutputReferred,
             UncroppedBounds = scaledFrame,
-            CropOffsetX = cropX,
-            CropOffsetY = cropY,
+            CropOffsetX = x + frameLeft - originX,
+            CropOffsetY = y + frameTop - originY,
             Stage3OriginX = originX,
             Stage3OriginY = originY,
             SemanticMasks = SemanticMaskResampler.ResizeToStage3(
-                n.SemanticMasks, new DngRect(0, 0, frameHeight, frameWidth)),
+                n.SemanticMasks, new DngRect(0, 0, (int)scaledFrame.H, (int)scaledFrame.W)),
             SemanticMaskWarning = n.SemanticMaskWarning,
             XmpExposure2012 = n.XmpExposure2012,
             Xmp = n.Xmp,
         };
     }
+
+    // Integer division rounding toward negative infinity (C# division truncates toward zero).
+    private static int FloorDiv(int a, int k) => a >= 0 ? a / k : -((-a + k - 1) / k);
 
     // The box average as a Float32 image at (0, 0), starting trimTop rows and trimLeft columns into the
     // source. Integer samples (masks) are scaled to 0..1, as dngSharp reads them.
