@@ -160,14 +160,20 @@ items below are scheduled in
   1. Exposure + Look (+ Look amount) + Crop/angle — mostly wiring.
   2. Temperature/Tint and WB presets.
   3. Whites, Blacks, Contrast, then Highlights/Shadows as global curves.
-     Done (M4) as one curve, but over the reference set it does not yet beat
-     the M3 ΔE2000: lens-profile files get worse, and Contrast and Whites are
-     not fitted (`docs/develop-baseline-2026-12.md`).
+     Done (M4) as one curve, but Contrast and Whites fitted to near zero, so
+     they currently have almost no effect; this most likely points to a bias in
+     the base render that they absorb (unverified;
+     `docs/develop-baseline-2026-12.md`).
   4. Tone curve panel (point and parametric, per channel).
   5. Saturation, Vibrance, HSL.
   6. Vignette, grain, grayscale/B&W mix, colour grading.
   7. Sharpening, Clarity, Texture, Dehaze, local Highlights/Shadows.
   8. Noise reduction.
+- [ ] **Why do Contrast and Whites fit to ~0?** Evidence: a fit allowed below
+  zero reverses both (Contrast -0.45, Whites -0.29) and lowers ΔE2000 over the
+  set from 7.97 to 7.59, so something else (likely the base render's
+  brightness or tone) is probably wrong. Find it, then refit the `Tone.*`
+  coefficients.
 - [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
   Name=value` overrides, `--look-dir` for Camera Raw profile folders on
   machines without Photoshop. Without `--xmp-develop` the XMP is ignored, so

@@ -62,7 +62,9 @@ public sealed class ToneSlidersTests
     [Fact]
     public void Contrast_keeps_the_pivot_and_steepens()
     {
-        var f = Curve("""crs:Contrast2012="+100" """);
+        // The fitted default strength is near zero, so the direction is pinned with its own coefficients.
+        var tuning = DevelopTuning.Defaults.With("Tone.ContrastStrength", 0.5).With("Tone.ContrastPivot", 0.46);
+        var f = ToneSliders.Build(Xmp("""crs:Contrast2012="+100" """), tuning)!;
         Assert.Equal(0.46, f(0.46), 3);
         Assert.True(f(0.25) < 0.25);
         Assert.True(f(0.75) > 0.75);

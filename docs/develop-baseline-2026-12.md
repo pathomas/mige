@@ -139,44 +139,47 @@ is the likely cause; not verified.
 ## M4: global tone
 
 Measured 2026-12-23 on the GPU (RTX 3060). The five tone sliders are applied as
-one global curve. **M4 does not beat the M3 baseline over the whole set:** "all"
-`MeanDeltaE` goes from 8.1454 to 8.2195, and the 168 files with tone sliders
-from 8.9808 to 9.0880. The files without a lens profile improve; those with one
-get worse (see "Lens-profile files").
+one global curve. Over the whole set "all" `MeanDeltaE` goes from 8.1454 (M3) to
+7.9712, and the 168 files with tone sliders from 8.9808 to 8.7288. The files
+without a lens profile improve; those with one get worse (see "Lens-profile
+files").
+
+**`Contrast2012` and `Whites2012` currently have almost no effect.** Their
+strengths fitted to near zero (0.0062 and 0.0031), although both count as
+applied. The most likely reason is a bias in the base render that these two
+sliders absorb: a fit allowed to go below zero reverses both and scores much
+better (B below). This is not verified. `Contrast2012` also only spans +4 to +7
+in the set, so the set says little about it.
 
 ### Fit
 
-Six coefficients were fitted; `Tone.ContrastStrength`, `Tone.ContrastPivot`,
-`Tone.WhitesStrength` and `Tone.WhitesPower` were held at their hand-set
-values (see "Candidates not taken").
-
 ```
-tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe H:\git\dngSharp\tests\testdata --out <scratch>\m4-fit-C
+tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe H:\git\dngSharp\tests\testdata --out <scratch>\m4-fit
   --group-contains Contrast2012 --sdr-only --exclude-setting LensProfileEnable --limit 48 --proxy 4
-  --fit Tone.HighlightsStrength,Tone.HighlightsStart,Tone.ShadowsStrength,Tone.ShadowsEnd,Tone.BlacksStrength,Tone.BlacksPower
+  --fit Tone.ContrastStrength,Tone.ContrastPivot,Tone.HighlightsStrength,Tone.HighlightsStart,Tone.ShadowsStrength,Tone.ShadowsEnd,Tone.WhitesStrength,Tone.WhitesPower,Tone.BlacksStrength,Tone.BlacksPower
   --iterations 3
-  --tune Tone.HighlightsStrength=0.157501 --tune Tone.HighlightsStart=0.566563 --tune Tone.ShadowsStrength=0.0566878
-  --tune Tone.ShadowsEnd=0.613302 --tune Tone.BlacksStrength=0.121506 --tune Tone.BlacksPower=1.02174
 ```
 
-The `--tune` values are the starting point, taken from an earlier fit of all ten.
 67 files were fitted. `fit.md`:
 
-    Start: Tone.HighlightsStrength=0.157501, Tone.HighlightsStart=0.566563, Tone.ShadowsStrength=0.0566878, Tone.ShadowsEnd=0.613302, Tone.BlacksStrength=0.121506, Tone.BlacksPower=1.02174; objective 8.5505
-    Pass 1: Tone.HighlightsStrength=0.202586, Tone.HighlightsStart=0.549534, Tone.ShadowsStrength=0.0597934, Tone.ShadowsEnd=0.581729, Tone.BlacksStrength=0.145898, Tone.BlacksPower=0.274069; objective 8.2325
-    Pass 2: Tone.HighlightsStrength=0.167184, Tone.HighlightsStart=0.553554, Tone.ShadowsStrength=0.0886171, Tone.ShadowsEnd=0.605262, Tone.BlacksStrength=0.183446, Tone.BlacksPower=0.274069; objective 8.1061
-    Pass 3: Tone.HighlightsStrength=0.156541, Tone.HighlightsStart=0.569048, Tone.ShadowsStrength=0.103326, Tone.ShadowsEnd=0.618271, Tone.BlacksStrength=0.204732, Tone.BlacksPower=0.274069; objective 8.0661
+    Start: Tone.ContrastStrength=0.5, Tone.ContrastPivot=0.46, Tone.HighlightsStrength=0.15, Tone.HighlightsStart=0.4, Tone.ShadowsStrength=0.15, Tone.ShadowsEnd=0.6, Tone.WhitesStrength=0.25, Tone.WhitesPower=3, Tone.BlacksStrength=0.12, Tone.BlacksPower=4; objective 9.4779
+    Pass 1: Tone.ContrastStrength=0.00621124, Tone.ContrastPivot=0.798137, Tone.HighlightsStrength=0.154988, Tone.HighlightsStart=0.536525, Tone.ShadowsStrength=0.0303765, Tone.ShadowsEnd=0.5647, Tone.WhitesStrength=0.00310562, Tone.WhitesPower=7.97826, Tone.BlacksStrength=0.0688837, Tone.BlacksPower=1.02174; objective 7.7382
+    Pass 2: Tone.ContrastStrength=0.00621124, Tone.ContrastPivot=0.207893, Tone.HighlightsStrength=0.156541, Tone.HighlightsStart=0.553554, Tone.ShadowsStrength=0.0466378, Tone.ShadowsEnd=0.605262, Tone.WhitesStrength=0.00310562, Tone.WhitesPower=7.97826, Tone.BlacksStrength=0.101406, Tone.BlacksPower=1.02174; objective 7.7007
+    Pass 3: Tone.ContrastStrength=0.00621124, Tone.ContrastPivot=0.798137, Tone.HighlightsStrength=0.157501, Tone.HighlightsStart=0.566563, Tone.ShadowsStrength=0.0566878, Tone.ShadowsEnd=0.613302, Tone.WhitesStrength=0.00310562, Tone.WhitesPower=7.97826, Tone.BlacksStrength=0.121506, Tone.BlacksPower=1.02174; objective 7.6872
 
     Reproduce with:
 
-    --tune Tone.BlacksPower=0.274069 --tune Tone.BlacksStrength=0.204732 --tune Tone.HighlightsStart=0.569048 --tune Tone.HighlightsStrength=0.156541 --tune Tone.ShadowsEnd=0.618271 --tune Tone.ShadowsStrength=0.103326
+    --tune Tone.BlacksPower=1.02174 --tune Tone.BlacksStrength=0.121506 --tune Tone.ContrastPivot=0.798137 --tune Tone.ContrastStrength=0.00621124 --tune Tone.HighlightsStart=0.566563 --tune Tone.HighlightsStrength=0.157501 --tune Tone.ShadowsEnd=0.613302 --tune Tone.ShadowsStrength=0.0566878 --tune Tone.WhitesPower=7.97826 --tune Tone.WhitesStrength=0.00310562
 
-The defaults are these values to 3 significant figures. `Tone.BlacksPower`'s
-minimum was widened once, from 1 to 0.25, and the fit landed on it again
-(within the search's 1% of range); it is kept there.
+The defaults are these values to 3 significant figures, within the original
+bounds. `Tone.ContrastStrength`, `Tone.WhitesStrength`, `Tone.WhitesPower`,
+`Tone.BlacksPower` and `Tone.ContrastPivot` sit on a bound (within the search's
+1% of range). The brief's one widening round was run and rejected (B), so they
+are kept. With the strengths near zero, `ContrastPivot` and `WhitesPower` have
+no measurable meaning.
 
 On the 67 fitted files at full size, mean `MeanDeltaE` goes from 8.867 (M3) to
-8.485.
+8.102.
 
 ### Results
 
@@ -186,17 +189,17 @@ size and metrics as at M3.
 
 | Group | Files | MeanDeltaE | P99DeltaE | MeanAbs | DetailRatio |
 |---|---:|---:|---:|---:|---:|
-| Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.9966 -> 3.8678 | 11.44 -> 12.16 | 10.1829 -> 8.8885 | 0.1879 -> 0.2017 |
-| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.3546 -> 9.8921 | 31.3211 -> 30.9263 | 23.7571 -> 25.0233 | 0.2449 -> 0.2839 |
-| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 123 | 9.1138 -> 9.1016 | 20.7382 -> 20.913 | 26.5881 -> 25.4529 | 0.241 -> 0.2932 |
-| Exposure2012+Highlights2012+Shadows2012+Look | 2 | 6.1554 -> 6.0275 | 20.2 -> 18.2 | 16.8177 -> 15.723 | 0.2633 -> 0.2495 |
+| Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.9966 -> 3.6675 | 11.44 -> 11.68 | 10.1829 -> 8.4096 | 0.1879 -> 0.1854 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.3546 -> 9.7576 | 31.3211 -> 30.2368 | 23.7571 -> 24.9997 | 0.2449 -> 0.2535 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 123 | 9.1138 -> 8.6643 | 20.7382 -> 20.0683 | 26.5881 -> 24.0784 | 0.241 -> 0.2586 |
+| Exposure2012+Highlights2012+Shadows2012+Look | 2 | 6.1554 -> 5.8006 | 20.2 -> 18.1 | 16.8177 -> 15.1328 | 0.2633 -> 0.2521 |
 | Look | 59 | 6.2023 | 13.9898 | 16.5983 | 0.2572 |
 | none | 16 | 6.5383 | 12.7063 | 18.0524 | 0.2142 |
-| tone sliders | 168 | 8.9808 -> 9.088 | 22.8488 -> 22.8851 | 25.3432 -> 24.7469 | 0.2406 -> 0.2879 |
+| tone sliders | 168 | 8.9808 -> 8.7288 | 22.8488 -> 22.0952 | 25.3432 -> 23.714 | 0.2406 -> 0.2552 |
 | no tone sliders | 75 | 6.274 | 13.716 | 16.9085 | 0.248 |
-| all | 243 | 8.1454 -> 8.2195 | 20.03 -> 20.0551 | 22.7399 -> 22.3277 | 0.2429 -> 0.2756 |
+| all | 243 | 8.1454 -> 7.9712 | 20.03 -> 19.5091 | 22.7399 -> 21.6135 | 0.2429 -> 0.253 |
 
-Of the 168 tone-slider files, 91 have a lower `MeanDeltaE` than at M3 and 77 a
+Of the 168 tone-slider files, 127 have a lower `MeanDeltaE` than at M3 and 41 a
 higher one.
 
 ### Lens-profile files
@@ -208,10 +211,10 @@ worse as a whole. This is accepted for M4.
 
 | Tone-slider files | Files | M3 MeanDeltaE | M4 MeanDeltaE |
 |---|---:|---:|---:|
-| with `LensProfileEnable` | 45 | 8.4383 | 9.6089 |
-| without | 123 | 9.1792 | 8.8975 |
-| 38-file group, with `LensProfileEnable` | 22 | 9.9885 | 11.2569 |
-| 38-file group, without | 16 | 8.4829 | 8.0155 |
+| with `LensProfileEnable` | 45 | 8.4383 | 9.4873 |
+| without | 123 | 9.1792 | 8.4513 |
+| 38-file group, with `LensProfileEnable` | 22 | 9.9885 | 11.2438 |
+| 38-file group, without | 16 | 8.4829 | 7.7142 |
 
 ### Five worst files
 
@@ -222,39 +225,29 @@ Tone sliders (M3 -> M4):
 
 | File | MeanDeltaE |
 |---|---|
-| IMG_0926-HDR | 29.06 -> 28.53 |
-| IMG_0911-HDR | 26.32 -> 26.10 |
-| IMG_0914-HDR | 25.75 -> 25.64 |
-| IMG_0950-HDR | 25.65 -> 25.24 |
-| IMG_0923-HDR | 24.98 -> 24.92 |
+| IMG_0926-HDR | 29.06 -> 28.18 |
+| IMG_0911-HDR | 26.32 -> 25.72 |
+| IMG_0914-HDR | 25.75 -> 25.17 |
+| IMG_0950-HDR | 25.65 -> 24.46 |
+| IMG_0923-HDR | 24.98 -> 24.03 |
 
-### Candidates not taken
-
-Both fitted all ten coefficients on the same selection and were run at full size.
+### Rejected
 
 | | "all" | tone sliders | tone, lens profile | tone, no lens profile |
 |---|---:|---:|---:|---:|
-| M3 | 8.1454 | 8.9808 | 8.4383 | 9.1792 |
-| A: original bounds | 7.9712 | 8.7288 | 9.4873 | 8.4513 |
 | B: bounds widened | 7.5919 | 8.1803 | 9.8113 | 7.5836 |
-| C: taken | 8.2195 | 9.088 | 9.6089 | 8.8975 |
+| C: Contrast, Whites hand-set | 8.2195 | 9.088 | 9.6089 | 8.8975 |
 
-- **A** (`ContrastStrength` 0.00621, `WhitesStrength` 0.00311) leaves two
-  sliders doing next to nothing while they count as applied.
-- **B** (`ContrastStrength` -0.450, `WhitesStrength` -0.286) reverses them:
-  Contrast +N would flatten and Whites +N would darken.
-- `Contrast2012` only spans +4 to +7 in the set, so it cannot determine a
-  contrast coefficient.
-
-Both score better than C, so the hand-set contrast or whites values are
-probably too strong, or the fit of those two is absorbing another error in the
-base render. Not established; it needs the single-slider exports.
+- **B** reverses two sliders (`ContrastStrength` -0.450, `WhitesStrength`
+  -0.286): Contrast +N would flatten and Whites +N would darken.
+- **C** held Contrast and Whites at their hand-set values (strengths 0.5 and
+  0.25) and fitted the other six. It is worse than M3 over the set.
 
 ### Limits
 
 - Fitted on `Highlights2012` < 0 and `Shadows2012` > 0 only; the other signs
   use the same curves, mirrored, and are not measured. `Blacks2012` is negative
   in every file, too.
-- `Contrast2012` and `Whites2012` are not fitted.
+- `Contrast2012` and `Whites2012` have almost no effect (see above).
 - The curve is global. Camera Raw's local (edge-aware) Highlights and Shadows
   of process version 2012 are M9.
