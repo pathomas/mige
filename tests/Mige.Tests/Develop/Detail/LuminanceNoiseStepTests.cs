@@ -54,6 +54,35 @@ public sealed class LuminanceNoiseStepTests
         Assert.Equal("LuminanceSmoothing 250 clamped to 100", Assert.Single(notes));
     }
 
+    // r = max(1, round(2·(0.5 + a))), halves away from zero; epsilon = (0.065·a)² at detail 50.
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(25, 2)]
+    [InlineData(50, 2)]
+    [InlineData(75, 3)]
+    [InlineData(100, 3)]
+    public void Radius_and_epsilon_follow_the_amount(int amount, int radius)
+    {
+        var step = Create($"""crs:LuminanceSmoothing="{amount}" """);
+
+        Assert.NotNull(step);
+        Assert.Equal(radius, step.Radius);
+        double sigma = 0.065 * amount / 100;
+        Assert.Equal(sigma * sigma, step.Epsilon, 1e-8);
+    }
+
+    // The share of the smoothed luma is already 1 at 67; the radius and epsilon still grow.
+    [Fact]
+    public void Amount_100_smooths_more_than_67()
+    {
+        var image = TestImages.Noise(256, 256, 128, 6, 1);
+
+        double at67 = Spread(Apply("""crs:LuminanceSmoothing="67" """, image));
+        double at100 = Spread(Apply("""crs:LuminanceSmoothing="100" """, image));
+
+        Assert.True(at100 < at67 - 0.1, $"amount 67: {at67:0.000}, amount 100: {at100:0.000}");
+    }
+
     [Fact]
     public void Reduces_noise_on_a_flat_patch()
     {

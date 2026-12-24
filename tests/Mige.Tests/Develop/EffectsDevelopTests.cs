@@ -244,8 +244,15 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         var plan = DevelopRenderer.Plan(Prepare(), settings, Develop with { Tuning = tuning });
 
-        // Every step there is.
-        Assert.Equal(DevelopRenderer.PostStepOrder, plan.PostSteps.Select(s => s.GetType()));
+        // Every step there is, in the fixed order. Plan sorts by PostStepOrder, so the list is spelled out.
+        Type[] order =
+        [
+            typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(LuminanceNoiseStep),
+            typeof(DehazeStep), typeof(LocalContrastStep), typeof(LocalToneStep), typeof(ColorGradeStep),
+            typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep),
+        ];
+        Assert.Equal(order, DevelopRenderer.PostStepOrder);
+        Assert.Equal(order, plan.PostSteps.Select(s => s.GetType()));
     }
 
     [GoldenFact]
