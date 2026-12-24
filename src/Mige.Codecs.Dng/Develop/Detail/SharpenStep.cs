@@ -1,4 +1,3 @@
-using System.Globalization;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng.Develop.Detail;
@@ -38,12 +37,12 @@ public sealed class SharpenStep : IPostRenderStep
     public static SharpenStep? TryCreate(DevelopSettings s, DevelopTuning tuning, Action<string> note)
     {
         if (!s.TryGetDouble("Sharpness", out double sharpness)) return null;
-        sharpness = Clamp("Sharpness", sharpness, 0, 150, note);
+        sharpness = DetailSettings.Clamp("Sharpness", sharpness, 0, 150, note);
         if (sharpness <= 0) return null;
 
-        double radius = Modifier(s, "SharpenRadius", 1, 0.5, 3, note);
-        double detail = Modifier(s, "SharpenDetail", 25, 0, 100, note);
-        double masking = Modifier(s, "SharpenEdgeMasking", 0, 0, 100, note);
+        double radius = DetailSettings.Modifier(s, "SharpenRadius", 1, 0.5, 3, note);
+        double detail = DetailSettings.Modifier(s, "SharpenDetail", 25, 0, 100, note);
+        double masking = DetailSettings.Modifier(s, "SharpenEdgeMasking", 0, 0, 100, note);
 
         return new SharpenStep(tuning["Detail.SharpenGain"] * sharpness / 100,
             radius * tuning["Detail.RadiusScale"], detail / 100, masking / 100, tuning);
@@ -98,25 +97,5 @@ public sealed class SharpenStep : IPostRenderStep
     {
         float u = Math.Clamp(gradient / threshold - 0.5f, 0, 1);
         return u * u * (3 - 2 * u);
-    }
-
-    private static double Modifier(DevelopSettings s, string name, double fallback, double min, double max,
-        Action<string> note)
-    {
-        if (s.GetString(name) is null) return fallback;
-        if (s.TryGetDouble(name, out double value)) return Clamp(name, value, min, max, note);
-        note(string.Create(CultureInfo.InvariantCulture, $"{name} is not a number; using {fallback:G}"));
-        return fallback;
-    }
-
-    private static double Clamp(string name, double value, double min, double max, Action<string> note)
-    {
-        double clamped = Math.Clamp(value, min, max);
-        if (clamped != value)
-        {
-            note(string.Create(CultureInfo.InvariantCulture, $"{name} {value:G} clamped to {clamped:G}"));
-        }
-
-        return clamped;
     }
 }

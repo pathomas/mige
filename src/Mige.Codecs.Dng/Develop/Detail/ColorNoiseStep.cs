@@ -1,4 +1,3 @@
-using System.Globalization;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng.Develop.Detail;
@@ -31,11 +30,11 @@ public sealed class ColorNoiseStep : IPostRenderStep
         Action<string> note)
     {
         if (!s.TryGetDouble("ColorNoiseReduction", out double amount)) return null;
-        amount = Clamp("ColorNoiseReduction", amount, note);
+        amount = DetailSettings.Clamp("ColorNoiseReduction", amount, 0, 100, note);
         if (amount <= 0) return null;
 
-        double detail = Modifier(s, "ColorNoiseReductionDetail", 50, note);
-        double smoothness = Modifier(s, "ColorNoiseReductionSmoothness", 50, note);
+        double detail = DetailSettings.Modifier(s, "ColorNoiseReductionDetail", 50, 0, 100, note);
+        double smoothness = DetailSettings.Modifier(s, "ColorNoiseReductionSmoothness", 50, 0, 100, note);
 
         int radius = (int)Math.Round(
             tuning["Detail.ChromaRadius"] * amount / 25 * (1 + smoothness / 100) * frameMaxSide / 6000,
@@ -54,24 +53,5 @@ public sealed class ColorNoiseStep : IPostRenderStep
         cb = GuidedFilter.Apply(y, cb, width, height, Radius, Epsilon);
         cr = GuidedFilter.Apply(y, cr, width, height, Radius, Epsilon);
         return Luma.Join(width, height, y, cb, cr);
-    }
-
-    private static double Modifier(DevelopSettings s, string name, double fallback, Action<string> note)
-    {
-        if (s.GetString(name) is null) return fallback;
-        if (s.TryGetDouble(name, out double value)) return Clamp(name, value, note);
-        note(string.Create(CultureInfo.InvariantCulture, $"{name} is not a number; using {fallback:G}"));
-        return fallback;
-    }
-
-    private static double Clamp(string name, double value, Action<string> note)
-    {
-        double clamped = Math.Clamp(value, 0, 100);
-        if (clamped != value)
-        {
-            note(string.Create(CultureInfo.InvariantCulture, $"{name} {value:G} clamped to {clamped:G}"));
-        }
-
-        return clamped;
     }
 }
