@@ -412,7 +412,9 @@ tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe H:\git\dngSharp\tests\testda
   --fit Detail.SharpenGain,Detail.RadiusScale,Detail.HaloKnee --iterations 3
 ```
 
-16 files were fitted. `fit.md`:
+16 files were fitted, but only about 11 effectively set the sharpening gain:
+IMG_8119-HDR and IMG_8566-HDR have no detail setting, two are `-2` duplicates
+of other files and one is an `-Enhanced-NR` file. `fit.md`:
 
     Start: Detail.SharpenGain=1, Detail.RadiusScale=1, Detail.HaloKnee=0.05; objective 1.1789; MeanDeltaE 7.0485
     Pass 1: Detail.SharpenGain=4.3932, Detail.RadiusScale=2.27481, Detail.HaloKnee=0.0415848; objective 0.5224; MeanDeltaE 7.0316
@@ -496,10 +498,15 @@ that, Debug measured up to 1.48 s.
   rose slightly.
 - Edge masking is unfitted: `SharpenEdgeMasking` is 0 in every reference file,
   so `Detail.EdgeMaskScale` keeps its best-guess 0.1.
-- Sharpening was fitted on 16 files at Camera Raw's defaults (`Sharpness` 40,
-  `SharpenRadius` 1, `SharpenDetail` 25). At 40 the fitted amount is 1.77 with a
-  Gaussian sigma of 1.73 px; other values scale from there and have not been
-  compared with Camera Raw (`Sharpness` 150 gives an amount of 6.6).
+- Sharpening was fitted on 16 files (about 11 effective, see above) at Camera
+  Raw's defaults (`Sharpness` 40, `SharpenRadius` 1, `SharpenDetail` 25). At 40
+  the fitted amount is 1.77 with a Gaussian sigma of 1.73 px; other values scale
+  from there and have not been compared with Camera Raw (`Sharpness` 150 gives
+  an amount of 6.6).
+- Colour noise reduction was fitted only at Camera Raw's defaults
+  (`ColorNoiseReduction` 25, `ColorNoiseReductionDetail` 50,
+  `ColorNoiseReductionSmoothness` 50). The way the radius and epsilon follow
+  other values of these three is unfitted.
 - The sharpening objective measures the amount of detail (Laplacian energy),
   not whether it is in the right place, and halos and amplified noise count as
   detail.

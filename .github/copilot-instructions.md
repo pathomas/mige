@@ -104,7 +104,9 @@ It plugs into one of four places, the first three of which run on both backends:
 
 **Never silently ignore a setting.** A setting that is present, non-default and
 not applied must appear in the single `Camera Raw settings not applied: ...`
-note; look and crop problems are separate notes of their own.
+note; look and crop problems are separate notes of their own, and so are the
+detail steps' (`sharpening: ...`, `colour noise reduction: ...`, for example a
+colour noise radius that rounds to 0).
 `DevelopRenderer.Plan` builds the list from `CameraRawDefaults.IsActive` over
 `CameraRawDefaults.KnownSliders` (numeric sliders, with a default each; a
 colour-grade or split-toning hue counts only with its saturation) and
