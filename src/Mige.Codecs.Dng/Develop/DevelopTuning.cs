@@ -41,6 +41,18 @@ public sealed class DevelopTuning
         new("Detail.RadiusScale", 1.73, 0.3, 3, "Gaussian sigma in pixels per unit of SharpenRadius."),
         new("Detail.HaloKnee", 0.0376, 0.005, 0.5, "Luma difference at which halo suppression is at half."),
         new("Detail.EdgeMaskScale", 0.1, 0.01, 0.5, "Luma gradient per pixel at the middle of the edge mask, at SharpenEdgeMasking 100."),
+        new("WhiteBalance.DaylightKelvin", 5500, 4500, 6500, "Temperature of the Daylight white balance."),
+        new("WhiteBalance.DaylightTint", 10, -20, 40, "Tint of the Daylight white balance."),
+        new("WhiteBalance.CloudyKelvin", 6500, 5500, 7500, "Temperature of the Cloudy white balance."),
+        new("WhiteBalance.CloudyTint", 10, -20, 40, "Tint of the Cloudy white balance."),
+        new("WhiteBalance.ShadeKelvin", 7500, 6500, 9000, "Temperature of the Shade white balance."),
+        new("WhiteBalance.ShadeTint", 10, -20, 40, "Tint of the Shade white balance."),
+        new("WhiteBalance.TungstenKelvin", 2850, 2500, 3500, "Temperature of the Tungsten white balance."),
+        new("WhiteBalance.TungstenTint", 0, -30, 30, "Tint of the Tungsten white balance."),
+        new("WhiteBalance.FluorescentKelvin", 3800, 3000, 4500, "Temperature of the Fluorescent white balance."),
+        new("WhiteBalance.FluorescentTint", 21, -10, 50, "Tint of the Fluorescent white balance."),
+        new("WhiteBalance.FlashKelvin", 5500, 4500, 6500, "Temperature of the Flash white balance."),
+        new("WhiteBalance.FlashTint", 0, -30, 30, "Tint of the Flash white balance."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>
