@@ -155,6 +155,16 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
         Assert.DoesNotContain(notes, n => n.Contains("not applied"));
     }
 
+    // --set Tint implies Custom, which the stored text temperature stops: both are listed.
+    [GoldenFact]
+    public void Stored_text_temperature_under_an_implied_Custom_is_reported()
+    {
+        var plan = PlanWithOverrides(Settings(("WhiteBalance", "As Shot"), ("Temperature", "warm")), N, ("Tint", "10"));
+
+        Assert.Contains("Temperature", plan.Unapplied);
+        Assert.Contains("Tint", plan.Unapplied);
+    }
+
     [GoldenFact]
     public void Explicit_as_shot_with_temperature_is_reported()
     {

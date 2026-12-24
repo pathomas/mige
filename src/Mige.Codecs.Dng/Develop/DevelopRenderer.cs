@@ -111,9 +111,9 @@ public static class DevelopRenderer
             }
         }
 
-        // The names this plan applies; each part adds its own. The detail steps apply theirs or say in a note
-        // why not.
-        var applied = new HashSet<string>(DetailNames, StringComparer.Ordinal) { "Exposure2012", "CameraProfile" };
+        // The names this plan applies; each part adds its own. The detail amounts are applied or say in a note
+        // why not; their modifiers are applied with their step.
+        var applied = new HashSet<string>(StringComparer.Ordinal) { "Sharpness", "ColorNoiseReduction", "Exposure2012", "CameraProfile" };
 
         // The tone sliders, the parametric curve and the master point curve, in the order Camera Raw draws
         // them: one curve after the profile's own, in a copy of the profile. After the look, whose settings
@@ -259,6 +259,7 @@ public static class DevelopRenderer
                 note => notes.Add($"colour noise reduction: {note}")) is { } noise)
         {
             steps.Add(noise);
+            applied.UnionWith(["ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness"]);
         }
 
         if (LuminanceNoiseStep.TryCreate(settings, options.EffectiveTuning, notes) is { } luminance)
@@ -286,6 +287,7 @@ public static class DevelopRenderer
         if (SharpenStep.TryCreate(settings, options.EffectiveTuning, note => notes.Add($"sharpening: {note}")) is { } sharpen)
         {
             steps.Add(sharpen);
+            applied.UnionWith(["SharpenRadius", "SharpenDetail", "SharpenEdgeMasking"]);
         }
 
         if (VignetteStep.TryCreate(settings, options.EffectiveTuning, notes) is { } vignette)
@@ -390,7 +392,7 @@ public static class DevelopRenderer
 
     private const string MasterCurve = "ToneCurvePV2012";
 
-    // Read by the detail steps, which apply them or say in a note why not.
+    // Read by the detail steps, which apply them or say in a note why not; never unrecognised.
     private static readonly string[] DetailNames =
     [
         "Sharpness", "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
@@ -434,7 +436,7 @@ public static class DevelopRenderer
     // Applied (the set Plan builds): Exposure2012, the tone sliders when their curve was built, the parametric
     // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
     // look table was, the HSL names that went into theirs (all 24 in grayscale mode), ConvertToGrayscale and the
-    // GrayMixer names when the grayscale edit was made, sharpening and colour noise reduction, the post-crop
+    // GrayMixer names when the grayscale edit was made, Sharpness and ColorNoiseReduction (their modifiers with their step), the post-crop
     // vignette, grain, colour grading, luminance noise reduction, Dehaze, Clarity and Texture names, and
     // Highlights2012 and Shadows2012 (local tone), when their step was made, the white-balance names that went
     // into the target white, the crop names when HasCrop is True, and CropAngle when the crop was made with it.
@@ -443,8 +445,10 @@ public static class DevelopRenderer
     // explicit override is never dropped silently. The names in missed are listed as well.
     private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, ISet<string> applied, string[] missed)
     {
+        // A hue on a grey wheel does nothing, whatever its value.
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
-            && !applied.Contains(name) && !CameraRawDefaults.IsDefaultValue(name, value);
+            && !applied.Contains(name) && !CameraRawDefaults.IsDefaultValue(name, value)
+            && !CameraRawDefaults.IsHueWithoutSaturation(settings, name);
 
         var unapplied = CameraRawDefaults.KnownSliders.Concat(CameraRawDefaults.OtherChecks)
             .Where(name => !applied.Contains(name)

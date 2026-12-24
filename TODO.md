@@ -238,18 +238,19 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 - [x] Out-of-range tone values (`Contrast2012`, `Highlights2012`, ...) are
   noted when clamped from the file (colour sliders too) and are usage errors
   with `--set` (`DevelopSliders`).
-- [ ] `--set SharpenRadius=2` with no sharpening amount makes no step and no
-  note (the plan's "a modifier changes nothing alone"); decide whether a
-  `--set` modifier on its own should be reported.
-- [ ] A stored `Temperature="warm"` with As Shot white balance plus
-  `--set Tint=10` lists only `Tint` as unapplied; `Temperature` appears only
-  in the note text (`IsActive` stops at the white-balance check).
-- [ ] A `--set` hue on a saturation-0 colour-grade wheel counts as applied
-  when another zone makes the step, and is reported when none does.
-- [ ] `--set ConvertToGrayscale=True` on a B&W look uses the look's own
-  mixer; decide whether the file's `GrayMixer*` values should win.
-- [ ] Grayscale mode marks all 24 HSL names applied even for a non-numeric
-  override (harmless: `--set` rejects non-numbers).
+- [x] `--set SharpenRadius=2` (or another sharpening or colour noise
+  modifier) with no step to apply it is reported; a file's modifier on its
+  own still changes nothing and is not.
+- [x] A stored `Temperature="warm"` with As Shot white balance plus
+  `--set Tint=10` lists both `Temperature` and `Tint` (already did; pinned by
+  `Stored_text_temperature_under_an_implied_Custom_is_reported`).
+- [x] A `--set` hue on a saturation-0 colour-grade wheel does nothing and is
+  not reported, whether or not another zone makes the step.
+- [x] `--set ConvertToGrayscale=True` on a B&W look: no change needed. It uses
+  the file's `GrayMixer*` first, then the look's, as Camera Raw stores a look's
+  mixer in the look.
+- [x] Grayscale mode marking all 24 HSL names applied for a non-numeric
+  override: cannot happen, because `--set` rejects non-numbers.
 
 ### Tests to add
 

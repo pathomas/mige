@@ -143,7 +143,7 @@ public static class CameraRawDefaults
                     && !(blur.Fields.TryGetValue("Active", out string? active) && active is "false" or "False");
         }
 
-        if (HueSaturation.TryGetValue(name, out string? saturation) && !IsActive(s, saturation)) return false;
+        if (IsHueWithoutSaturation(s, name)) return false;
 
         if (!s.TryGetDouble(name, out double value)) return false;
 
@@ -151,6 +151,13 @@ public static class CameraRawDefaults
         double def = name is "Sharpness" or "ColorNoiseReduction" ? 0 : Defaults.GetValueOrDefault(name, 0);
         return value != def;
     }
+
+    /// <summary>
+    /// True when <paramref name="name"/> is a colour-grade or split-toning hue whose saturation is not active in
+    /// <paramref name="s"/>: on a grey wheel the hue does nothing, whatever its value.
+    /// </summary>
+    internal static bool IsHueWithoutSaturation(DevelopSettings s, string name) =>
+        HueSaturation.TryGetValue(name, out string? saturation) && !IsActive(s, saturation);
 
     // As WhiteBalanceResolver matches it.
     private static bool IsAsShot(string whiteBalance) =>

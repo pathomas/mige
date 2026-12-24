@@ -556,14 +556,32 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     }
 
     [GoldenFact]
-    public void Hue_override_of_a_wheel_turned_off_by_override_is_reported()
+    public void Hue_override_of_a_wheel_turned_off_by_override_does_nothing_and_is_not_reported()
     {
         var overrides = new Dictionary<string, string>
         {
             ["SplitToningShadowSaturation"] = "0", ["SplitToningShadowHue"] = "200",
         };
 
-        Assert.Equal(["SplitToningShadowHue"], Plan("""crs:ColorGradeShadowSat="50" """, overrides).Unapplied);
+        var plan = Plan("""crs:ColorGradeShadowSat="50" """, overrides);
+
+        Assert.Empty(plan.PostSteps);
+        Assert.Empty(plan.Unapplied);
+    }
+
+    // A hue on a grey wheel does nothing, so a --set hue there is not listed: with no step, and with a step made
+    // for another wheel.
+    [GoldenTheory]
+    [InlineData("")]
+    [InlineData("""crs:ColorGradeMidtoneSat="30" """)]
+    public void Set_hue_on_a_zero_saturation_wheel_is_not_reported(string otherWheel)
+    {
+        var overrides = new Dictionary<string, string> { ["ColorGradeShadowHue"] = "40" };
+
+        var plan = Plan("""crs:ColorGradeShadowSat="0" """ + otherWheel, overrides);
+
+        Assert.Equal(otherWheel.Length > 0, plan.PostSteps.Count == 1);
+        Assert.DoesNotContain("ColorGradeShadowHue", plan.Unapplied);
     }
 
     private static PreparedNegative Prepare(string sample = Sample)

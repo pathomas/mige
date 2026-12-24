@@ -100,14 +100,40 @@ public sealed class DetailDevelopTests(ITestOutputHelper output) : IDisposable
         var overrides = new Dictionary<string, string>
         {
             ["Sharpness"] = "60", ["SharpenRadius"] = "2", ["SharpenDetail"] = "30", ["SharpenEdgeMasking"] = "10",
-            ["ColorNoiseReduction"] = "50", ["ColorNoiseReductionDetail"] = "60", ["ColorNoiseReductionSmoothness"] = "10",
+            ["ColorNoiseReduction"] = "100", ["ColorNoiseReductionDetail"] = "60", ["ColorNoiseReductionSmoothness"] = "60",
         };
 
-        var plan = DevelopRenderer.Plan(Negative.Value, DevelopSettings.Empty.With(overrides), new(Overrides: overrides));
+        // With both steps made: a modifier without its step is reported.
+        var plan = DevelopRenderer.Plan(Negative.Value, DevelopSettings.Empty.With(overrides), new(Overrides: overrides, Tuning: Round));
+        Assert.Equal(2, plan.PostSteps.Count);
 
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Unrecognised);
     }
+
+    private static DevelopPlan PlanWithOverrides(string attributes, params (string Name, string Value)[] values)
+    {
+        var overrides = values.ToDictionary(v => v.Name, v => v.Value);
+        return DevelopRenderer.Plan(Negative.Value, Xmp(attributes).With(overrides),
+            new(ApplyXmpDevelop: true, Overrides: overrides, LookDirectories: [], Tuning: Round));
+    }
+
+    [GoldenFact]
+    public void Set_SharpenRadius_without_sharpening_is_reported() =>
+        Assert.Contains("SharpenRadius", PlanWithOverrides("""crs:Sharpness="0" """, ("SharpenRadius", "2")).Unapplied);
+
+    [GoldenFact]
+    public void Set_SharpenRadius_with_sharpening_is_applied() =>
+        Assert.DoesNotContain("SharpenRadius", PlanWithOverrides("""crs:Sharpness="40" """, ("SharpenRadius", "2")).Unapplied);
+
+    [GoldenFact]
+    public void File_SharpenRadius_without_sharpening_is_not_reported() =>
+        Assert.DoesNotContain("SharpenRadius", PlanWithOverrides("""crs:Sharpness="0" crs:SharpenRadius="2" """).Unapplied);
+
+    [GoldenFact]
+    public void Set_ColorNoiseReductionDetail_without_the_step_is_reported() =>
+        Assert.Contains("ColorNoiseReductionDetail",
+            PlanWithOverrides("""crs:ColorNoiseReduction="0" """, ("ColorNoiseReductionDetail", "80")).Unapplied);
 
     [GoldenFact]
     public void Detail_settings_do_not_change_render_settings() =>
