@@ -170,7 +170,7 @@ public sealed class DevelopDecodeTests : IDisposable
         string a = Copy("01_jxl_linear_raw_integer"), b = Copy("01_jxl_linear_raw_integer");
         var embedded = new List<string>();
         Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), embedded), b);
-        Assert.Contains(embedded, n => n.Contains("not applied") && n.Contains("WhiteBalance"));
+        Assert.DoesNotContain(embedded, n => n.Contains("WhiteBalance")); // the embedded Custom is applied
 
         Sidecar(a, """crs:Exposure2012="-1.00" crs:Dehaze="+10" """);
         var notes = new List<string>();

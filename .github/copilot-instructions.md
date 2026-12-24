@@ -96,7 +96,11 @@ It plugs into one of four places, the first three of which run on both backends:
    once per plan). Look-table edits go through `LookTableBuilder.WithEdit`,
    composed after any tone override (`Develop/Color`: `ColorSliders` is
    Saturation and Vibrance).
-3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance.
+3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance
+   (`Develop/Balance`: `WhiteBalanceResolver` turns the settings into a target
+   white or a "not applied" note, `WhiteBalanceGains` into red/blue gains;
+   applied after every profile override). `--set Temperature`/`Tint` without
+   `WhiteBalance` implies Custom. Preset values are `DevelopTuning` entries.
 4. Post-render pixel steps (`IPostRenderStep`): crop, spatial filters. CPU only.
    `DevelopRenderer.PostStepOrder` is the one list that orders them; a new step
    is inserted at its place there. `GuidedFilter.Apply` (`Develop/Detail`) is

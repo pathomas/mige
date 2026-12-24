@@ -144,6 +144,19 @@ public sealed class WhiteBalanceResolverTests
     }
 
     [GoldenTheory]
+    [InlineData("Temperature", "warm")]
+    [InlineData("Tint", "")]
+    public void An_unparseable_stored_value_has_its_note(string name, string value)
+    {
+        var values = Map(("WhiteBalance", "Custom"), ("Temperature", "6000"), ("Tint", "+12"));
+        values[name] = value;
+
+        var decision = Resolve(DevelopSettings.Empty.With(values));
+
+        Assert.Equal(new WhiteBalanceDecision("Custom", null, $"white balance not applied: {name} '{value}' is not a number"), decision);
+    }
+
+    [GoldenTheory]
     [InlineData("2000", "-150")]
     [InlineData("50000", "150")]
     public void Range_ends_apply(string kelvin, string tint)

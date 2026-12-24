@@ -1,6 +1,7 @@
 using System.Globalization;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng.Develop.Balance;
 using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Tone;
@@ -144,14 +145,29 @@ public static class DevelopRenderer
             steps.Add(sharpen);
         }
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied);
+        // White balance: red and blue gains on Stage 3. After every profile override, so that the camera
+        // white is the rendered profile's. As Shot, or nothing to apply, keeps the negative itself.
+        var balanced = negative;
+        var wb = WhiteBalanceResolver.Resolve(negative, renderSettings, settings, options.Overrides, options.EffectiveTuning);
+        if (wb.Target is { } target)
+        {
+            var profile = (renderSettings.ProfileOverride ?? negative.Profile)!; // the resolver checked it
+            var (red, blue) = WhiteBalanceGains.For(profile, negative.Shared, target);
+            balanced = new ProfileEdits(RedGain: red, BlueGain: blue).ApplyGains(negative, profile);
+        }
+        else if (wb.Note is not null)
+        {
+            notes.Add(wb.Note);
+        }
+
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied, wb.Applied);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
             unapplied.Add("CameraProfile");
         }
 
-        return new DevelopPlan(negative, renderSettings, steps.OrderBy(Position).ToList(), unapplied, notes, Unrecognised(settings));
+        return new DevelopPlan(balanced, renderSettings, steps.OrderBy(Position).ToList(), unapplied, notes, Unrecognised(settings));
     }
 
     private static int Position(IPostRenderStep step)
@@ -183,6 +199,9 @@ public static class DevelopRenderer
         "Sharpness", "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
         "ColorNoiseReduction", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
     ];
+
+    // Applied together: WhiteBalanceResolver reads all three and gives one target white or none.
+    private static readonly string[] WhiteBalanceNames = ["WhiteBalance", "Temperature", "Tint"];
 
     // Names Plan applies outside KnownSliders and OtherChecks (CameraProfile goes with LookTable).
     private static readonly HashSet<string> AppliedElsewhere = new(DetailNames, StringComparer.Ordinal)
@@ -216,16 +235,17 @@ public static class DevelopRenderer
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
     // Applied so far: Exposure2012, the tone sliders when their curve was built, Saturation and Vibrance
-    // when their look table was, the look, sharpening and colour noise reduction, and the crop names when
-    // HasCrop is True. CropAngle stays listed because the crop is applied without its rotation. Order:
+    // when their look table was, the look, sharpening and colour noise reduction, the white-balance names
+    // when there is a target white, and the crop names when HasCrop is True. CropAngle stays listed because the crop is applied without its rotation. Order:
     // KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends CameraProfile last).
     // A --set name the plan does not apply is listed unless its value is the one that does nothing, so an
     // explicit override is never dropped silently.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied)
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied, bool balanceApplied)
     {
         bool Applied(string name) =>
             name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
             || (colourApplied && ColorSliders.Names.Contains(name))
+            || (balanceApplied && WhiteBalanceNames.Contains(name))
             || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
             && !Applied(name) && !CameraRawDefaults.IsDefaultValue(name, value);

@@ -62,7 +62,8 @@ public static class CameraRawDefaults
     /// <summary>
     /// True when <paramref name="value"/> is what <paramref name="name"/> holds when it does nothing:
     /// its number in <see cref="Defaults"/> (0 if unknown, and for Sharpness and ColorNoiseReduction; 1 for CropBottom/CropRight),
-    /// False for HasCrop and ConvertToGrayscale, As Shot for WhiteBalance. Used for <c>--set</c> values.
+    /// False for HasCrop and ConvertToGrayscale, As Shot (trimmed, in any case) for WhiteBalance. Temperature
+    /// and Tint have no such value: setting either one means a Custom white balance. Used for <c>--set</c> values.
     /// </summary>
     public static bool IsDefaultValue(string name, string value)
     {
@@ -70,7 +71,8 @@ public static class CameraRawDefaults
         switch (name)
         {
             case "HasCrop" or "ConvertToGrayscale": return value is "False" or "false";
-            case "WhiteBalance": return value == "As Shot";
+            case "WhiteBalance": return IsAsShot(value);
+            case "Temperature" or "Tint": return false;
         }
 
         // Sharpness and ColorNoiseReduction do nothing at 0 (see IsActive), not at Camera Raw's default.
@@ -108,7 +110,7 @@ public static class CameraRawDefaults
         {
             case "Temperature" or "Tint":
                 // Only a custom white balance changes the render; the stored value of an as-shot file is not an edit.
-                if (s.GetString("WhiteBalance") is not { } wb || wb == "As Shot") return false;
+                if (s.GetString("WhiteBalance") is not { } wb || IsAsShot(wb)) return false;
                 break;
             case "CropAngle":
                 // The angle belongs to the crop: without HasCrop=True there is no crop to rotate.
@@ -117,7 +119,7 @@ public static class CameraRawDefaults
             case "LensProfileEnable":
                 return s.TryGetDouble(name, out double enable) && enable == 1;
             case "WhiteBalance":
-                return s.GetString(name) is { } balance && balance != "As Shot";
+                return s.GetString(name) is { } balance && !IsAsShot(balance);
             case "ConvertToGrayscale":
                 return s.GetBool(name);
             case "ToneCurvePV2012" or "ToneCurvePV2012Red" or "ToneCurvePV2012Green" or "ToneCurvePV2012Blue":
@@ -140,6 +142,10 @@ public static class CameraRawDefaults
         double def = name is "Sharpness" or "ColorNoiseReduction" ? 0 : Defaults.GetValueOrDefault(name, 0);
         return value != def;
     }
+
+    // As WhiteBalanceResolver matches it.
+    private static bool IsAsShot(string whiteBalance) =>
+        string.Equals(whiteBalance.Trim(), "As Shot", StringComparison.OrdinalIgnoreCase);
 
     private static string[] BuildKnownSliders()
     {

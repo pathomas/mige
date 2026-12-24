@@ -73,6 +73,15 @@ public static class WhiteBalanceResolver
             return new(mode, new DngTemperature(tuning[$"WhiteBalance.{mode}Kelvin"], tuning[$"WhiteBalance.{mode}Tint"]), null);
         }
 
+        // A stored value that is not a number (--set values are checked by the CLI) is not replaced by the as-shot one.
+        foreach (string slider in new[] { "Temperature", "Tint" })
+        {
+            if (develop.GetString(slider) is { } stored && !develop.TryGetDouble(slider, out _))
+            {
+                return new(mode, null, $"white balance not applied: {slider} '{stored}' is not a number");
+            }
+        }
+
         // A slider that was not moved keeps the as-shot value.
         bool hasKelvin = develop.TryGetDouble("Temperature", out double kelvin);
         bool hasTint = develop.TryGetDouble("Tint", out double tint);

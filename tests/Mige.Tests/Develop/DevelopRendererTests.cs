@@ -6,6 +6,7 @@ using DngSharp.Dng.Sdk.Tiff;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Balance;
 using Mige.Tests.Support;
 
 namespace Mige.Tests.Develop;
@@ -129,10 +130,14 @@ public class DevelopRendererTests
     [GoldenFact]
     public void An_override_that_is_not_applied_is_reported()
     {
-        // As Shot: the file's own Temperature/Tint are not an edit, but an explicit --set is.
+        // As Shot: the file's own Temperature/Tint are not an edit, but an explicit --set is. On an
+        // output-referred file it can't be applied, so it is reported.
+        var output = PreparedNegatives.WithProfile(N, N.Profile, outputReferred: true);
         var file = Settings(("WhiteBalance", "As Shot"), ("Temperature", 5200), ("Tint", 3));
         Assert.Empty(Unapplied(file));
-        Assert.Equal(["Temperature", "Tint"], PlanWithOverrides(file, ("Tint", "10"), ("Temperature", "4000")).Unapplied);
+        var o = new Dictionary<string, string> { ["Tint"] = "10", ["Temperature"] = "4000" };
+        Assert.Equal(["Temperature", "Tint"],
+            DevelopRenderer.Plan(output, file.With(o), new(Overrides: o, LookDirectories: [])).Unapplied);
     }
 
     [GoldenFact]
@@ -142,9 +147,11 @@ public class DevelopRendererTests
     [GoldenFact]
     public void Overrides_are_reported_in_known_order_then_ordinal()
     {
+        // Premise: N can take a white balance, so Daylight is applied and not listed.
+        Assert.True(WhiteBalanceResolver.CanApply(N, new RenderSettings(), out string? reason), reason);
         var p = PlanWithOverrides(DevelopSettings.Empty,
             ("HasCrop", "False"), ("WhiteBalance", "Daylight"), ("Contrast2012", "0"), ("Exposure2012", "1"), ("CropLeft", "0.2"), ("Dehaze", "5"));
-        Assert.Equal(["Dehaze", "WhiteBalance", "CropLeft"], p.Unapplied);
+        Assert.Equal(["Dehaze", "CropLeft"], p.Unapplied);
     }
 
     [GoldenFact]
@@ -182,11 +189,12 @@ public class DevelopRendererTests
     }
 
     [GoldenFact]
-    public void White_balance_other_than_as_shot_is_reported()
+    public void White_balance_is_applied_and_not_reported()
     {
-        Assert.Equal(["WhiteBalance"], PlanWithOverrides(DevelopSettings.Empty, ("WhiteBalance", "Daylight")).Unapplied);
-        Assert.Equal(["Temperature", "Tint", "WhiteBalance"], Unapplied(Settings(("WhiteBalance", "Custom"), ("Temperature", 6000), ("Tint", 10))));
+        Assert.Empty(PlanWithOverrides(DevelopSettings.Empty, ("WhiteBalance", "Daylight")).Unapplied);
+        Assert.Empty(Unapplied(Settings(("WhiteBalance", "Custom"), ("Temperature", 6000), ("Tint", 10))));
         Assert.Empty(Unapplied(Settings(("WhiteBalance", "As Shot"))));
+        Assert.Equal(["WhiteBalance"], Unapplied(Settings(("WhiteBalance", "Auto"))));
     }
 
     [GoldenFact]

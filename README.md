@@ -472,6 +472,23 @@ and applies the ones it supports:
   0 turns a step off. A value that is out of range or not a number, or a noise radius that
   rounds to 0 pixels on a small image, is named in a `sharpening: ...` or
   `colour noise reduction: ...` note.
+  Also white balance (`WhiteBalance`, `Temperature`, `Tint`), as red and blue
+  camera gains before the colour render, on both GPU and CPU. `As Shot`, or no
+  `WhiteBalance`, leaves the file as it is. The presets `Daylight`, `Cloudy`,
+  `Shade`, `Tungsten`, `Fluorescent` and `Flash` (names matched in any case)
+  are applied, not yet fitted to Camera Raw; `Temperature` and `Tint` stored
+  next to a preset are part of it and ignored. `Custom` uses `Temperature`
+  (2000 to 50000 K) and `Tint` (-150 to +150), and a missing one keeps the
+  as-shot value. `--set Temperature=...` or `--set Tint=...` without
+  `--set WhiteBalance=...` means `Custom`. White balance is not applied, and
+  is reported with a note, for `Auto` or an unknown name, an output-referred
+  file (where Camera Raw's sliders are relative), an HDR camera profile, a
+  file without a camera colour matrix or without three camera colours, a
+  stored value that is not a number, and a value outside the range.
+  Known limitation: the gains re-balance the camera values, but the colour
+  matrix and the profile's hue/saturation map stay interpolated for the
+  as-shot white. With dual- or triple-illuminant profiles, a large move (for
+  example tungsten to daylight) keeps the as-shot blend.
 - **Reported, not applied:** these are named in one line on stderr,
   `note: Camera Raw settings not applied: ...`, when present and not at their
   default:
@@ -480,10 +497,11 @@ and applies the ones it supports:
     grading, calibration, crop angle, lens profile and corrections,
     perspective, HDR edit mode).
     A colour-grade or
-    split-toning hue counts only when its saturation is non-zero; Temperature
-    and Tint count only with a white balance other than As Shot; `CropAngle`
+    split-toning hue counts only when its saturation is non-zero; `CropAngle`
     counts only with `HasCrop=True`;
-  - a `WhiteBalance` other than `As Shot` (white balance arrives later);
+  - `WhiteBalance`, `Temperature` and `Tint` when the white balance can't be
+    applied (see above; `Temperature` and `Tint` count only with a white
+    balance other than `As Shot`, or when set with `--set`);
   - `ConvertToGrayscale=True`;
   - a point tone curve (`ToneCurvePV2012`, `...Red`, `...Green`, `...Blue`)
     that is not the identity;
@@ -570,7 +588,7 @@ detail modifier names.
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
 (`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders,
-Vibrance, Saturation and the look are part of the colour render and work on both;
+Vibrance, Saturation, white balance and the look are part of the colour render and work on both;
 the crop, colour noise reduction and
 sharpening are applied afterwards on the CPU.
 
