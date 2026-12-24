@@ -7,11 +7,27 @@ namespace Mige.Codecs.Dng.Develop.Color;
 /// Camera Raw's colour grading and split toning: tints and lifts the shadows, midtones, highlights and the
 /// whole image, the first three weighted by zones of Rec.709 luma. Camera Raw writes the shadow and
 /// highlight wheels and the balance under the split-toning names; the <c>ColorGrade*</c> spellings of those
-/// are aliases, which win when present. Not yet fitted to Camera Raw.
+/// are aliases, which win when present, except that an override beats a value of the file under the other
+/// spelling. Not yet fitted to Camera Raw.
 /// </summary>
 public sealed class ColorGradeStep : IPostRenderStep
 {
     private const string Label = "colour grading";
+
+    // The settings that have two spellings: the alias and Camera Raw's name.
+    private static readonly (string Alias, string Name) ShadowHue = ("ColorGradeShadowHue", "SplitToningShadowHue"),
+        ShadowSat = ("ColorGradeShadowSat", "SplitToningShadowSaturation"),
+        HighlightHue = ("ColorGradeHighlightHue", "SplitToningHighlightHue"),
+        HighlightSat = ("ColorGradeHighlightSat", "SplitToningHighlightSaturation"),
+        BalanceName = ("ColorGradeBalance", "SplitToningBalance");
+
+    // The settings with one spelling.
+    private static readonly string[] SingleNames =
+    [
+        "ColorGradeMidtoneHue", "ColorGradeMidtoneSat", "ColorGradeGlobalHue", "ColorGradeGlobalSat",
+        "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum",
+        "ColorGradeBlending",
+    ];
 
     // The split points stay this far from black and white.
     private const double MinSplit = 0.05, MaxSplit = 0.95;
@@ -33,16 +49,6 @@ public sealed class ColorGradeStep : IPostRenderStep
         _gamma = Math.Pow(2, tuning["Grade.BlendingPower"] * (0.5 - blending));
     }
 
-    /// <summary>Every setting the step reads, aliases included; a created step applies them.</summary>
-    public static IReadOnlyList<string> SettingNames { get; } =
-    [
-        "SplitToningShadowHue", "SplitToningShadowSaturation", "SplitToningHighlightHue", "SplitToningHighlightSaturation",
-        "ColorGradeShadowHue", "ColorGradeShadowSat", "ColorGradeHighlightHue", "ColorGradeHighlightSat",
-        "ColorGradeMidtoneHue", "ColorGradeMidtoneSat", "ColorGradeGlobalHue", "ColorGradeGlobalSat",
-        "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum",
-        "ColorGradeBlending", "SplitToningBalance", "ColorGradeBalance",
-    ];
-
     public string Name => Label;
 
     /// <summary>
@@ -50,13 +56,14 @@ public sealed class ColorGradeStep : IPostRenderStep
     /// the balance or the blending alone does nothing.
     /// </summary>
     /// <param name="notes">Receives a message for a value that was clamped or replaced by its default.</param>
-    public static ColorGradeStep? TryCreate(DevelopSettings s, DevelopTuning tuning, List<string> notes)
+    /// <param name="overrides">The settings given on top of the file's, which <paramref name="s"/> already holds.</param>
+    public static ColorGradeStep? TryCreate(DevelopSettings s, DevelopTuning tuning, List<string> notes,
+        IReadOnlyDictionary<string, string>? overrides = null)
     {
         double Read(string name, double fallback, double min, double max) =>
             PostPixels.ReadModifier(s, Label, name, fallback, min, max, notes);
 
-        // The alias when the file has it, else Camera Raw's name.
-        string Pick(string alias, string name) => s.GetString(alias) is null ? name : alias;
+        string Chosen((string Alias, string Name) pair) => Pick(s, overrides, pair);
 
         Zone ReadZone(string hue, string saturation, string lum)
         {
@@ -65,17 +72,59 @@ public sealed class ColorGradeStep : IPostRenderStep
             return new Zone(sat == 0 ? 0 : Read(hue, 0, 0, 360), sat / 100, Read(lum, 0, -100, 100) / 100);
         }
 
-        var shadow = ReadZone(Pick("ColorGradeShadowHue", "SplitToningShadowHue"),
-            Pick("ColorGradeShadowSat", "SplitToningShadowSaturation"), "ColorGradeShadowLum");
+        var shadow = ReadZone(Chosen(ShadowHue), Chosen(ShadowSat), "ColorGradeShadowLum");
         var midtone = ReadZone("ColorGradeMidtoneHue", "ColorGradeMidtoneSat", "ColorGradeMidtoneLum");
-        var highlight = ReadZone(Pick("ColorGradeHighlightHue", "SplitToningHighlightHue"),
-            Pick("ColorGradeHighlightSat", "SplitToningHighlightSaturation"), "ColorGradeHighlightLum");
+        var highlight = ReadZone(Chosen(HighlightHue), Chosen(HighlightSat), "ColorGradeHighlightLum");
         var global = ReadZone("ColorGradeGlobalHue", "ColorGradeGlobalSat", "ColorGradeGlobalLum");
         if (shadow.IsNeutral && midtone.IsNeutral && highlight.IsNeutral && global.IsNeutral) return null;
 
-        double balance = Read(Pick("ColorGradeBalance", "SplitToningBalance"), 0, -100, 100);
+        double balance = Read(Chosen(BalanceName), 0, -100, 100);
         double blending = Read("ColorGradeBlending", 50, 0, 100);
         return new ColorGradeStep(shadow, midtone, highlight, global, balance / 100, blending / 100, tuning);
+    }
+
+    /// <summary>
+    /// Brings <paramref name="applied"/>, the names the plan has dealt with, up to date for the colour-grading
+    /// settings; <paramref name="created"/> says whether <see cref="TryCreate"/> gave a step. A step applies
+    /// every name it reads and the file's values under the other spellings; an override whose value was not
+    /// used is never applied.
+    /// </summary>
+    internal static void MarkApplied(DevelopSettings s, IReadOnlyDictionary<string, string>? overrides, bool created,
+        ISet<string> applied)
+    {
+        bool Overridden(string name) => overrides?.ContainsKey(name) == true;
+
+        (string Alias, string Name)[][] wheels = [[ShadowHue, ShadowSat], [HighlightHue, HighlightSat], [BalanceName]];
+        if (created)
+        {
+            applied.UnionWith(SingleNames);
+            foreach (var (alias, name) in wheels.SelectMany(w => w)) applied.UnionWith([alias, name]);
+        }
+
+        foreach (var wheel in wheels)
+        {
+            // An override of a wheel's saturation replaces the file's wheel, under either spelling, even when
+            // it turns the wheel off and there is no step.
+            if (wheel.Length > 1 && Overridden(Pick(s, overrides, wheel[1])))
+            {
+                applied.UnionWith(wheel.SelectMany(p => new[] { p.Alias, p.Name }).Where(n => !Overridden(n)));
+            }
+
+            foreach (var pair in wheel)
+            {
+                string other = Pick(s, overrides, pair) == pair.Alias ? pair.Name : pair.Alias;
+                if (Overridden(other)) applied.Remove(other);
+            }
+        }
+    }
+
+    // The spelling whose value counts: an overridden one over one from the file, else the alias when present.
+    private static string Pick(DevelopSettings s, IReadOnlyDictionary<string, string>? overrides,
+        (string Alias, string Name) pair)
+    {
+        bool alias = overrides?.ContainsKey(pair.Alias) == true, name = overrides?.ContainsKey(pair.Name) == true;
+        if (alias != name) return alias ? pair.Alias : pair.Name;
+        return s.GetString(pair.Alias) is null ? pair.Name : pair.Alias;
     }
 
     public DecodedImage Apply(DecodedImage image, Action<string> note)

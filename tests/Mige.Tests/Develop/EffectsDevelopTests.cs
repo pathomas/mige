@@ -272,7 +272,8 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
             ["ColorGradeBlending"] = "70", ["ColorGradeBalance"] = "10", ["SplitToningBalance"] = "-10",
         };
 
-        Assert.Empty(Plan("", overrides).Unapplied);
+        // The alias balance wins, so the other one is not applied.
+        Assert.Equal(["SplitToningBalance"], Plan("", overrides).Unapplied);
     }
 
     [GoldenFact]
@@ -289,6 +290,84 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         Assert.Equal(["ColorGradeBalance", "ColorGradeBlending", "SplitToningBalance"], Plan("", overrides).Unapplied);
         Assert.Empty(Plan("", defaults).Unapplied);
+    }
+
+    private const string AliasGrade = """
+        crs:ColorGradeShadowHue="240" crs:ColorGradeShadowSat="50" crs:ColorGradeHighlightHue="120"
+        crs:ColorGradeHighlightSat="30" crs:ColorGradeBalance="40"
+        """;
+
+    // What the plan's one step makes of a grey ramp.
+    private static byte[] Graded(DevelopPlan plan) =>
+        Assert.IsType<ColorGradeStep>(Assert.Single(plan.PostSteps)).Apply(TestImages.Ramp(256), _ => { }).Pixels;
+
+    private static Dictionary<string, string> SplitToningOverrides() => new()
+    {
+        ["SplitToningShadowHue"] = "20", ["SplitToningShadowSaturation"] = "80",
+        ["SplitToningHighlightHue"] = "300", ["SplitToningHighlightSaturation"] = "70",
+        ["SplitToningBalance"] = "-60",
+    };
+
+    [GoldenFact]
+    public void Split_toning_override_beats_a_file_alias()
+    {
+        var plan = Plan(AliasGrade, SplitToningOverrides());
+
+        Assert.Empty(plan.Unapplied);
+        var expected = Plan("""
+            crs:ColorGradeShadowHue="20" crs:ColorGradeShadowSat="80" crs:ColorGradeHighlightHue="300"
+            crs:ColorGradeHighlightSat="70" crs:ColorGradeBalance="-60"
+            """);
+        Assert.Equal(Graded(expected), Graded(plan));
+    }
+
+    [GoldenFact]
+    public void Alias_override_beats_the_split_toning_override_which_is_reported()
+    {
+        var overrides = SplitToningOverrides();
+        overrides["ColorGradeShadowHue"] = "240";
+        overrides["ColorGradeShadowSat"] = "50";
+        overrides["ColorGradeHighlightHue"] = "120";
+        overrides["ColorGradeHighlightSat"] = "30";
+        overrides["ColorGradeBalance"] = "40";
+
+        var plan = Plan("", overrides);
+
+        Assert.Equal(Graded(Plan(AliasGrade)), Graded(plan));
+        Assert.Equal(
+            ["SplitToningShadowSaturation", "SplitToningHighlightSaturation", "SplitToningShadowHue", "SplitToningHighlightHue", "SplitToningBalance"],
+            plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void File_alias_wins_over_the_file_split_toning_names_without_a_report()
+    {
+        var plan = Plan(AliasGrade + " " + SplitToning);
+
+        Assert.Empty(plan.Unapplied);
+        Assert.Equal(Graded(Plan(AliasGrade + """ crs:ColorGradeBlending="70" """)), Graded(plan));
+    }
+
+    [GoldenFact]
+    public void Split_toning_override_of_zero_turns_off_a_file_alias_quietly()
+    {
+        var overrides = new Dictionary<string, string> { ["SplitToningShadowSaturation"] = "0" };
+
+        var plan = Plan("""crs:ColorGradeShadowHue="240" crs:ColorGradeShadowSat="50" """, overrides);
+
+        Assert.Empty(plan.PostSteps);
+        Assert.Empty(plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void Hue_override_of_a_wheel_turned_off_by_override_is_reported()
+    {
+        var overrides = new Dictionary<string, string>
+        {
+            ["SplitToningShadowSaturation"] = "0", ["SplitToningShadowHue"] = "200",
+        };
+
+        Assert.Equal(["SplitToningShadowHue"], Plan("""crs:ColorGradeShadowSat="50" """, overrides).Unapplied);
     }
 
     private static PreparedNegative Prepare(string sample = Sample)

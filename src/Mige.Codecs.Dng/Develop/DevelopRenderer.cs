@@ -229,11 +229,9 @@ public static class DevelopRenderer
             steps.Add(noise);
         }
 
-        if (ColorGradeStep.TryCreate(settings, options.EffectiveTuning, notes) is { } grade)
-        {
-            steps.Add(grade);
-            applied.UnionWith(ColorGradeStep.SettingNames);
-        }
+        var grade = ColorGradeStep.TryCreate(settings, options.EffectiveTuning, notes, options.Overrides);
+        if (grade is not null) steps.Add(grade);
+        ColorGradeStep.MarkApplied(settings, options.Overrides, grade is not null, applied);
 
         if (SharpenStep.TryCreate(settings, options.EffectiveTuning, note => notes.Add($"sharpening: {note}")) is { } sharpen)
         {

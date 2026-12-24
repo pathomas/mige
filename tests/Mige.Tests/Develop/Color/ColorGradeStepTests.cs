@@ -107,6 +107,56 @@ public sealed class ColorGradeStepTests
         }
     }
 
+    // The unit chroma of blue is (-0.0773, -0.0773, 0.9940), and 0.15 of the range is 38.25 codes.
+    [Theory]
+    [InlineData(100, 125, 166)]
+    [InlineData(50, 127, 147)]
+    public void Tint_amplitude_is_the_strength_times_the_saturation_along_the_chroma(int saturation, int rg, int b)
+    {
+        var graded = Grade($"""crs:ColorGradeGlobalHue="240" crs:ColorGradeGlobalSat="{saturation}" """);
+
+        Assert.Equal((rg, rg, b), At(graded, 128));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60)]
+    [InlineData(120)]
+    [InlineData(180)]
+    [InlineData(240)]
+    [InlineData(300)]
+    public void Tint_does_not_change_luma(int hue)
+    {
+        var (r, g, b) = At(Grade($"""crs:ColorGradeGlobalHue="{hue}" crs:ColorGradeGlobalSat="100" """), 128);
+
+        // Each channel is rounded on its own.
+        Assert.InRange(0.2126 * r + 0.7152 * g + 0.0722 * b, 127.5, 128.5);
+        Assert.NotEqual((128, 128, 128), (r, g, b));
+    }
+
+    [Fact]
+    public void Midtone_hue_tints_mid_greys_and_leaves_black_and_white()
+    {
+        var graded = Grade("""crs:ColorGradeMidtoneHue="120" crs:ColorGradeMidtoneSat="100" """);
+
+        var (r, g, b) = At(graded, 128);
+        Assert.True(g > r && g > b, $"R {r}, G {g}, B {b}");
+        Assert.Equal((0, 0, 0), At(graded, 0));
+        Assert.Equal((255, 255, 255), At(graded, 255));
+    }
+
+    [Fact]
+    public void Global_hue_tints_every_zone()
+    {
+        var graded = Grade("""crs:ColorGradeGlobalHue="0" crs:ColorGradeGlobalSat="60" """);
+
+        foreach (int x in new[] { 40, 128, 220 })
+        {
+            var (r, g, b) = At(graded, x);
+            Assert.True(r > x && g < x && b < x, $"at {x}: R {r}, G {g}, B {b}");
+        }
+    }
+
     [Fact]
     public void Aliases_win_over_split_toning_names()
     {
