@@ -87,11 +87,13 @@ public static class DevelopRenderer
             }
         }
 
+        // The names this plan applies; each part adds its own. The detail steps apply theirs or say in a note
+        // why not.
+        var applied = new HashSet<string>(DetailNames, StringComparer.Ordinal) { "Exposure2012", "CameraProfile" };
+
         // The tone sliders, the parametric curve and the master point curve, in the order Camera Raw draws
         // them: one curve after the profile's own, in a copy of the profile. After the look, whose settings
         // the copy is made for.
-        bool toneApplied = false;
-        string[] curvesApplied = [];
         var sliders = ToneSliders.Build(settings, options.EffectiveTuning);
         var parametric = ToneCurvePanel.Parametric(settings, options.EffectiveTuning, out string? splitProblem, out bool parametricFlattened);
         var point = ToneCurvePanel.Point(settings, MasterCurve, out string? pointProblem);
@@ -110,14 +112,15 @@ public static class DevelopRenderer
             else
             {
                 renderSettings = renderSettings with { ProfileOverride = ProfileToneCurve.WithGammaCurve(negative, renderSettings, toneCurve) };
-                toneApplied = sliders is not null;
-                curvesApplied =
-                [
-                    .. ToneCurvePanel.ParametricNames.Where(name => parametric is not null && CameraRawDefaults.IsActive(settings, name)),
+                if (sliders is not null) applied.UnionWith(ToneSliders.Names);
+                if (parametric is not null)
+                {
+                    applied.UnionWith(ToneCurvePanel.ParametricNames.Where(name => CameraRawDefaults.IsActive(settings, name)));
                     // Invalid splits fall back to 25/50/75, so the given ones are not applied.
-                    .. parametric is not null && splitProblem is null ? ToneCurvePanel.SplitNames : [],
-                    .. point is null ? Array.Empty<string>() : [MasterCurve],
-                ];
+                    if (splitProblem is null) applied.UnionWith(ToneCurvePanel.SplitNames);
+                }
+
+                if (point is not null) applied.Add(MasterCurve);
                 if (splitProblem is not null) notes.Add(splitProblem);
                 // The override keeps a running maximum, so a dip is not rendered as drawn.
                 if (point is not null && ToneCurvePanel.Decreases(point)) notes.Add($"tone curve {MasterCurve}: decreasing parts flattened");
@@ -127,7 +130,6 @@ public static class DevelopRenderer
 
         // Saturation and Vibrance: one edit of the look table, in a copy of the profile. After the tone
         // override, so that one copy carries both. A table has no gamma-space placement, so HDR is fine.
-        bool colourApplied = false;
         if (ColorSliders.Build(settings, options.EffectiveTuning) is { } colourEdit)
         {
             if ((renderSettings.ProfileOverride ?? negative.Profile) is null)
@@ -137,13 +139,12 @@ public static class DevelopRenderer
             else
             {
                 renderSettings = renderSettings with { ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings, colourEdit) };
-                colourApplied = true;
+                applied.UnionWith(ColorSliders.Names);
             }
         }
 
         // HSL: one more edit of the look table, after the colour sliders', so that the copy carries all
         // of them.
-        string[] hslApplied = [];
         if (HslAdjust.Edit(settings, options.EffectiveTuning) is { } hslEdit)
         {
             if ((renderSettings.ProfileOverride ?? negative.Profile) is null)
@@ -154,13 +155,13 @@ public static class DevelopRenderer
             {
                 renderSettings = renderSettings with { ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings, hslEdit) };
                 // Not a --set value that is not a number: it did not go into the edit.
-                hslApplied = [.. HslAdjust.Names.Where(name => settings.GetDouble(name, 0) != 0)];
+                applied.UnionWith(HslAdjust.Names.Where(name => settings.GetDouble(name, 0) != 0));
             }
         }
 
         // A crop with HasCrop=True is either applied or noted; its values are dealt with either way.
         bool cropHandled = settings.GetBool("HasCrop");
-        bool angleApplied = false, angleMissed = false;
+        bool angleMissed = false;
         if (cropHandled)
         {
             var crop = CropStep.TryCreate(settings, out string? problem);
@@ -169,7 +170,8 @@ public static class DevelopRenderer
             CropStep.ReadAngle(settings, out string? angleProblem);
             // With an unusable rectangle the problem above does not mention the angle.
             if (crop is null && angleProblem is not null) notes.Add(angleProblem);
-            angleApplied = crop is not null && angleProblem is null;
+            applied.UnionWith(["HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight"]);
+            if (crop is not null && angleProblem is null) applied.Add("CropAngle");
             // An unusable angle is listed even when it is not a number.
             angleMissed = angleProblem is not null;
         }
@@ -178,7 +180,7 @@ public static class DevelopRenderer
         if (ChannelCurveStep.TryCreate(settings, notes.Add) is { } channels)
         {
             steps.Add(channels);
-            curvesApplied = [.. curvesApplied, .. channels.CurveNames];
+            applied.UnionWith(channels.CurveNames);
         }
 
         // The detail steps. Noise is reduced before the crop in Camera Raw, so its radius follows the whole frame.
@@ -211,8 +213,10 @@ public static class DevelopRenderer
 
         // A preset sets the white by itself. Temperature and Tint stored next to it are part of the preset, but
         // one given with --set is not applied, so it stays listed.
-        string[] balanceApplied = !wb.Applied ? []
-            : [.. WhiteBalanceNames.Where(name => name == "WhiteBalance" || wb.Mode == "Custom" || options.Overrides?.ContainsKey(name) != true)];
+        if (wb.Applied)
+        {
+            applied.UnionWith(WhiteBalanceNames.Where(name => name == "WhiteBalance" || wb.Mode == "Custom" || options.Overrides?.ContainsKey(name) != true));
+        }
 
         // Under a Custom white balance that is not applied, a Temperature or Tint that is present is not applied
         // either, whatever its value and whether or not the file itself says Custom (--set can imply it).
@@ -221,7 +225,7 @@ public static class DevelopRenderer
             : [];
 
         string[] missed = angleMissed ? [.. balanceMissed, "CropAngle"] : balanceMissed;
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, angleApplied, toneApplied, curvesApplied, colourApplied, hslApplied, balanceApplied, missed);
+        var unapplied = Unapplied(settings, options.Overrides, applied, missed);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -297,29 +301,21 @@ public static class DevelopRenderer
     private static bool IsPre2012(string processVersion) =>
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
-    // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric (with its
-    // valid splits), master and per-channel point curve names in curvesApplied, Saturation and Vibrance when
-    // their look table was, the HSL names that went into theirs, the look, sharpening and colour noise
-    // reduction, the white-balance names that went into the target white, the crop names when HasCrop is
-    // True, and CropAngle when the crop was made with it. Order: KnownSliders, then OtherChecks, then any
-    // other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is
-    // listed unless its value is the one that does nothing, so an explicit override is never dropped
-    // silently. The names in missed are listed as well.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool angleApplied, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] hslApplied, string[] balanceApplied, string[] missed)
+    // Applied (the set Plan builds): Exposure2012, the tone sliders when their curve was built, the parametric
+    // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
+    // look table was, the HSL names that went into theirs, sharpening and colour noise reduction, the
+    // white-balance names that went into the target white, the crop names when HasCrop is True, and CropAngle
+    // when the crop was made with it. Order: KnownSliders, then OtherChecks, then any other --set name,
+    // ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its
+    // value is the one that does nothing, so an explicit override is never dropped silently. The names in
+    // missed are listed as well.
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, ISet<string> applied, string[] missed)
     {
-        bool Applied(string name) =>
-            name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
-            || curvesApplied.Contains(name)
-            || (colourApplied && ColorSliders.Names.Contains(name))
-            || hslApplied.Contains(name)
-            || balanceApplied.Contains(name)
-            || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight")
-            || (angleApplied && name == "CropAngle");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
-            && !Applied(name) && !CameraRawDefaults.IsDefaultValue(name, value);
+            && !applied.Contains(name) && !CameraRawDefaults.IsDefaultValue(name, value);
 
         var unapplied = CameraRawDefaults.KnownSliders.Concat(CameraRawDefaults.OtherChecks)
-            .Where(name => !Applied(name)
+            .Where(name => !applied.Contains(name)
                 && (missed.Contains(name) || CameraRawDefaults.IsActive(settings, name) || Overridden(name)))
             .ToList();
         if (overrides is not null)
