@@ -1,0 +1,57 @@
+namespace Mige.Codecs.Dng.Develop.Detail;
+
+/// <summary>Separable Gaussian blur of a float plane (row-major, width × height).</summary>
+public static class GaussianBlur
+{
+    /// <summary>
+    /// <paramref name="input"/> blurred with a kernel of half-width ceil(3σ), edge values replicated beyond the
+    /// borders. A <paramref name="sigma"/> of 0 or less returns a copy.
+    /// </summary>
+    public static float[] Apply(ReadOnlySpan<float> input, int width, int height, double sigma)
+    {
+        Plane.CheckLength(input.Length, width, height, nameof(input));
+        if (!double.IsFinite(sigma))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sigma), sigma, "must be finite");
+        }
+
+        if (sigma <= 0 || input.Length == 0) return input.ToArray();
+
+        float[] kernel = Kernel(sigma);
+        int half = kernel.Length / 2;
+        float[] source = input.ToArray();
+        var rows = new float[source.Length];
+        Parallel.For(0, height, y =>
+        {
+            int row = y * width;
+            for (int x = 0; x < width; x++)
+            {
+                float sum = 0;
+                for (int k = -half; k <= half; k++) sum += kernel[k + half] * source[row + Math.Clamp(x + k, 0, width - 1)];
+                rows[row + x] = sum;
+            }
+        });
+
+        var result = new float[source.Length];
+        Parallel.For(0, height, y =>
+        {
+            Span<float> target = result.AsSpan(y * width, width);
+            for (int k = -half; k <= half; k++)
+            {
+                float weight = kernel[k + half];
+                ReadOnlySpan<float> from = rows.AsSpan(Math.Clamp(y + k, 0, height - 1) * width, width);
+                for (int x = 0; x < width; x++) target[x] += weight * from[x];
+            }
+        });
+        return result;
+    }
+
+    private static float[] Kernel(double sigma)
+    {
+        int half = checked((int)Math.Ceiling(3 * sigma));
+        var weights = new double[checked(2 * half + 1)];
+        for (int k = -half; k <= half; k++) weights[k + half] = Math.Exp(-(double)k * k / (2 * sigma * sigma));
+        double total = weights.Sum();
+        return Array.ConvertAll(weights, w => (float)(w / total));
+    }
+}
