@@ -1,0 +1,173 @@
+using System.Text;
+using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Color;
+using Mige.Codecs.Dng.Develop.Tone;
+using Mige.Codecs.Dng.Gpu;
+using Mige.Core;
+using Mige.Tests.Support;
+using Xunit.Abstractions;
+
+namespace Mige.Tests.Develop.Color;
+
+public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
+{
+    private static readonly DngDecodeOptions Develop = new(ApplyXmpDevelop: true, LookDirectories: []);
+
+    private readonly string _dir = Directory.CreateTempSubdirectory("mige-hsl-").FullName;
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    private static PreparedNegative Prepare(string sample)
+    {
+        using var stream = File.OpenRead(GoldenData.SamplePath(sample));
+        return DngDevelop.Prepare(stream);
+    }
+
+    private static string Packet(string attributes, string curve = "") => $"""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {attributes}>
+        {curve}
+        </rdf:Description></rdf:RDF></x:xmpmeta>
+        """;
+
+    private static DevelopSettings Xmp(string attributes, string curve = "") =>
+        DevelopSettings.Parse(Encoding.UTF8.GetBytes(Packet(attributes, curve)));
+
+    // Decodes a temp copy of the sample with a sidecar.
+    private DecodedImage Decode(string sample, string? attributes)
+    {
+        string path = Path.Combine(_dir, sample + ".dng");
+        File.Copy(GoldenData.SamplePath(sample), path, overwrite: true);
+        string sidecar = Path.ChangeExtension(path, ".xmp");
+        File.Delete(sidecar);
+        if (attributes is not null) File.WriteAllText(sidecar, Packet(attributes));
+        using var stream = File.OpenRead(path);
+        return new DngImageDecoder(null, note => Assert.DoesNotContain("Adjustment", note), Develop)
+            .Decode(stream, new DecodeContext(path));
+    }
+
+    private static double MeanSpread(DecodedImage image)
+    {
+        long sum = 0;
+        for (int i = 0; i < image.Pixels.Length; i += 3)
+        {
+            byte r = image.Pixels[i], g = image.Pixels[i + 1], b = image.Pixels[i + 2];
+            sum += Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+        }
+
+        return sum / (image.Pixels.Length / 3.0);
+    }
+
+    [GoldenFact]
+    public void Hsl_gives_a_look_table_override_and_is_not_reported()
+    {
+        var plan = DevelopRenderer.Plan(Prepare("21_orientation_1"),
+            Xmp("""crs:HueAdjustmentRed="+40" crs:SaturationAdjustmentBlue="-50" crs:LuminanceAdjustmentGreen="+30" """), Develop);
+
+        Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    [GoldenFact]
+    public void Zero_override_wins_over_xmp()
+    {
+        var overrides = new Dictionary<string, string> { ["HueAdjustmentRed"] = "0" };
+        var settings = Xmp("""crs:HueAdjustmentRed="+20" """).With(overrides);
+
+        var plan = DevelopRenderer.Plan(Prepare("21_orientation_1"), settings, new(Overrides: overrides));
+
+        Assert.Null(plan.Settings.ProfileOverride);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    [GoldenFact]
+    public void Zero_hsl_with_a_parametric_curve_adds_no_look_table_edit()
+    {
+        var n = Prepare("21_orientation_1");
+
+        var plan = DevelopRenderer.Plan(n, Xmp("""crs:ParametricDarks="+30" crs:HueAdjustmentRed="0" """), Develop);
+
+        Assert.Same(n.Profile!.LookTable, plan.Settings.ProfileOverride!.LookTable);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    [GoldenFact]
+    public void A_set_value_that_is_not_a_number_stays_reported()
+    {
+        var overrides = new Dictionary<string, string> { ["HueAdjustmentBlue"] = "abc" };
+        var settings = Xmp("""crs:HueAdjustmentRed="+20" """).With(overrides);
+
+        var plan = DevelopRenderer.Plan(Prepare("21_orientation_1"), settings, new(Overrides: overrides));
+
+        Assert.Equal(["HueAdjustmentBlue"], plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void No_profile_reports_and_notes()
+    {
+        var n = PreparedNegatives.WithProfile(Prepare("21_orientation_1"), null);
+
+        var plan = DevelopRenderer.Plan(n, Xmp("""crs:HueAdjustmentRed="+40" crs:LuminanceAdjustmentBlue="-10" """), Develop);
+
+        Assert.Null(plan.Settings.ProfileOverride);
+        Assert.Equal(["HueAdjustmentRed", "LuminanceAdjustmentBlue"], plan.Unapplied);
+        Assert.Equal("HSL not applied: no camera profile", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
+    public void Desaturating_every_band_gives_grey()
+    {
+        string attributes = string.Concat(HueBands.Names.Select(band => $"""crs:SaturationAdjustment{band}="-100" """));
+
+        double before = MeanSpread(Decode("21_orientation_6", null));
+        double after = MeanSpread(Decode("21_orientation_6", attributes));
+
+        output.WriteLine($"mean channel spread: {before:0.000} -> {after:0.000}");
+        Assert.True(after < 2, $"mean spread {after:0.000}");
+    }
+
+    [GoldenFact]
+    public void Hsl_composes_with_the_tone_curve_override()
+    {
+        var n = Prepare("21_orientation_1");
+        const string curve = "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>128, 64</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>";
+        var toneOnly = DevelopRenderer.Plan(n, Xmp("", curve), Develop).Settings.ProfileOverride!;
+
+        var plan = DevelopRenderer.Plan(n, Xmp("""crs:HueAdjustmentRed="+40" """, curve), Develop);
+
+        var profile = plan.Settings.ProfileOverride!;
+        Assert.Equal(toneOnly.ToneCurve!, profile.ToneCurve!);
+        Assert.NotNull(profile.LookTable);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    [GpuTheory]
+    [InlineData("21_orientation_6")]
+    public void Gpu_accepts_and_matches_cpu_within_2_codes(string sample)
+    {
+        var n = Prepare(sample);
+        var settings = Xmp("""crs:HueAdjustmentRed="+40" crs:SaturationAdjustmentBlue="-50" crs:LuminanceAdjustmentGreen="+30" """);
+        using var gpu = new GpuDngRenderBackend();
+        Assert.True(gpu.IsAvailable, "GPU backend reports no device");
+
+        // The GPU must accept this plan, or the comparison below would be CPU against CPU.
+        var plan = DevelopRenderer.Plan(n, settings, Develop);
+        Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
+        Assert.True(gpu.CanRender(n, plan.Settings), "GPU backend declines the HSL plan");
+
+        static void Note(string note)
+        {
+            if (note.Contains(DngDevelop.GpuFallbackMarker)) Assert.Fail(note);
+        }
+
+        var stats = ImageDiff.Compare(DngDevelop.Render(n, settings, Develop, gpu, Note), DngDevelop.Render(n, settings, Develop, null, Note));
+        output.WriteLine($"{sample}: max {stats.Max}, mean {stats.Mean:0.00000}, p99 {stats.P99}");
+        Assert.True(stats.Max <= 2, $"{sample}: GPU vs CPU max {stats.Max}, mean {stats.Mean:0.000}");
+    }
+}

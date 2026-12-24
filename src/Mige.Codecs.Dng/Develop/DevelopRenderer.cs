@@ -140,6 +140,22 @@ public static class DevelopRenderer
             }
         }
 
+        // HSL: one more edit of the look table, after the colour sliders' so that the copy carries all of them.
+        string[] hslApplied = [];
+        if (HslAdjust.Edit(settings, options.EffectiveTuning) is { } hslEdit)
+        {
+            if ((renderSettings.ProfileOverride ?? negative.Profile) is null)
+            {
+                notes.Add("HSL not applied: no camera profile");
+            }
+            else
+            {
+                renderSettings = renderSettings with { ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings, hslEdit) };
+                // Not a --set value that is not a number: it did not go into the edit.
+                hslApplied = [.. HslAdjust.Names.Where(name => settings.GetDouble(name, 0) != 0)];
+            }
+        }
+
         // A crop with HasCrop=True is either applied or noted; its values are dealt with either way.
         bool cropHandled = settings.GetBool("HasCrop");
         if (cropHandled)
@@ -194,7 +210,7 @@ public static class DevelopRenderer
             ? [.. WhiteBalanceNames.Where(name => name != "WhiteBalance" && settings.GetString(name) is not null)]
             : [];
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, curvesApplied, colourApplied, balanceApplied, balanceMissed);
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, curvesApplied, colourApplied, hslApplied, balanceApplied, balanceMissed);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -272,18 +288,19 @@ public static class DevelopRenderer
 
     // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric (with its
     // valid splits), master and per-channel point curve names in curvesApplied, Saturation and Vibrance when
-    // their look table was, the look, sharpening and colour noise reduction, the white-balance names that
+    // their look table was, the HSL names that went into theirs, the look, sharpening and colour noise reduction, the white-balance names that
     // went into the target white, and the crop names when HasCrop is True. CropAngle stays listed because the crop is
     // applied without its rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal
     // (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its value is
     // the one that does nothing, so an explicit override is never dropped silently. The names in balanceMissed
     // are listed as well.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] balanceApplied, string[] balanceMissed)
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] hslApplied, string[] balanceApplied, string[] balanceMissed)
     {
         bool Applied(string name) =>
             name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
             || curvesApplied.Contains(name)
             || (colourApplied && ColorSliders.Names.Contains(name))
+            || hslApplied.Contains(name)
             || balanceApplied.Contains(name)
             || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
