@@ -204,6 +204,101 @@ items below are scheduled in
   has no public copy, which rules out calling its public `SetAsShotNeutral`
   on a per-render copy.
 
+## Deferred from the milestone reviews (M1–M9)
+
+Items the per-task and final reviews of M1–M9 left open, checked against
+the code on 2026-12-24 (items fixed since are left out). The source lists
+are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
+
+### Fits waiting on data or memory
+
+- [ ] **Part B fits (Camera Raw exports).** Parked in M7 (white-balance
+  presets), M8 (parametric curve, HSL, crop angle) and M9 (every M9 effect),
+  because `MIGE_DEVELOP_EXPORTS` is unset. Run each plan's Part B task once
+  the single-slider exports exist (roadmap export items).
+- [ ] **Refit local Highlights/Shadows.** `Local.ToneRadius` fitted to 299,
+  at its upper bound 300: raise the bound (e.g. 600) and refit. The fit ran
+  on 39 files (`--limit 16`) because the 48-file run exceeds the 8 GB
+  prepared-negative budget; refit at 48 with more memory. 40 of 168 tone
+  files got worse, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
+- [ ] **Detail fits:** exclude the `-Enhanced-NR` files (or refit sharpening
+  without them) now that luminance noise reduction exists; make the fit's
+  start score explicit (`Runner.cs`, detail guard); drop inert duplicate
+  files from detail-fit selection; test the detail guard's failing-start
+  path.
+- [ ] **Unverified by exports:** the Vibrance skin window (15–55°) and
+  Vibrance +100 scaling near-greys by 2.8; sharpening edge masking
+  (`EdgeMaskScale` unpinned).
+- [ ] **Pin the M9 effect shapes after Part B:** grain amplitude and
+  midtone weighting, Texture floor gate, radius and amplitude, Dehaze
+  `Omega`/`MinTransmission` (positive Dehaze is tested only for direction).
+
+### "Never silently ignore" gaps
+
+- [ ] Out-of-range tone values (`Contrast2012`, `Highlights2012`, ...) are
+  clamped with no note, both from the file and from `--set`, and so is
+  local tone. Fix once, in `ToneSliders.Slider`, for all five sliders.
+- [ ] `--set SharpenRadius=2` with no sharpening amount makes no step and no
+  note (the plan's "a modifier changes nothing alone"); decide whether a
+  `--set` modifier on its own should be reported.
+- [ ] A stored `Temperature="warm"` with As Shot white balance plus
+  `--set Tint=10` lists only `Tint` as unapplied; `Temperature` appears only
+  in the note text (`IsActive` stops at the white-balance check).
+- [ ] A `--set` hue on a saturation-0 colour-grade wheel counts as applied
+  when another zone makes the step, and is reported when none does.
+- [ ] `--set ConvertToGrayscale=True` on a B&W look uses the look's own
+  mixer; decide whether the file's `GrayMixer*` values should win.
+- [ ] Grayscale mode marks all 24 HSL names applied even for a non-numeric
+  override (harmless: `--set` rejects non-numbers).
+
+### Tests to add
+
+- [ ] Golden support: always-on `ReferenceImage` tests, and reject float
+  `SAMPLEFORMAT`/tiled TIFFs; the corruption test's failure message names
+  the case; `Plain_tiff` test name overstates.
+- [ ] XMP: decode-level tests for an unreadable sidecar, malformed embedded
+  XMP, and overrides without `--xmp-develop`; several top-level
+  `rdf:Description` elements; NaN/Infinity `--exposure` rows.
+- [ ] Tone: a plan-level look + tone test (and GPU `CanRender` with both);
+  the closure test lists the tone names as literals (use
+  `ToneSliders.Names`); pin the tuning in the Whites half of
+  `Whites_and_blacks_move_the_ends`.
+- [ ] Colour: `LookTableBuilder` node check compares only SatScale (compare
+  all three) and has no one-saturation-division case; give the NaN Look
+  Amount guard a direct test; route `Override_to_zero_wins_over_xmp` through
+  `DngDevelop.Render`; `GpuFactAttribute` probes for a device twice.
+- [ ] White balance: pin the green normalisation in `WhiteBalanceGains`;
+  the implied-Custom test does not assert the other slider; `Range_ends_apply`
+  checks only `Applied`, not the target values.
+- [ ] HSL on an HDR profile; HSL composed with Saturation/Vibrance; the
+  1/255 tolerance in the curve `Decreases` check.
+- [ ] M9: the one-value-division sRGB grayscale path (`v_c = 0.5`); the
+  tiny-image NaN test passes if a flat image gives NaN at every size; the
+  local-tone detail test uses a loose whole-image tolerance.
+
+### Code and docs tidy-up
+
+- [ ] Share one slider reader (`ColorSliders.Slider` duplicates
+  `ToneSliders.Slider`) and one hardened XML loader (`LookParameters`
+  duplicates `DevelopSettings`).
+- [ ] `Unapplied` takes 10 positional parameters; fold them into one input.
+- [ ] `Hsl.LumSatPower` allows 0, where `pow(0, 0) = 1` scales greys; raise
+  the minimum.
+- [ ] `VignetteStep`'s encoding relies on `Math.Pow` being monotone
+  (checked on one machine only).
+- [ ] Epsilon wording: `Detail.ChromaEpsilon` and the `GuidedFilter`
+  comment still call a regulariser a variance threshold.
+- [ ] `OneValueDivision` placement and the `Compose` doc (value 1 vs 0.5).
+- [ ] Lines over 150 characters: `CameraRawDefaults.cs:41,110`,
+  `DevelopRenderer.cs:321,441`, `WhiteBalanceResolver.cs:98`,
+  `DevelopFit/ReferenceSet.cs:14`, `Reports.cs:153`, `Runner.cs:420,590`.
+- [ ] `docs/develop-baseline-2026-12.md:582` "each ratio is monotone only on
+  its own slider's axis" is too strong (R/B is also monotone over Tint).
+- [ ] copilot-instructions "Never silently ignore" does not state the rule
+  for listing a Custom white balance that is not applied.
+- [ ] The Debug speed tests (M6 sharpening, M9 post steps) have about 10%
+  headroom; switch to a Release-only assert if they flake.
+
 ## P2 — New options worth exposing in the CLI
 
 All are opt-in fields on `RenderSettings`; defaults match native.
