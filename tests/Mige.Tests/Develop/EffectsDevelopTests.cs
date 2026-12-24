@@ -317,13 +317,14 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
         var plan = DevelopRenderer.Plan(n, settings, options);
 
         // M4's curve, built and rendered without the plan.
-        var m4 = ProfileToneCurve.WithGammaCurve(n, new RenderSettings(), ToneSliders.Build(settings, DevelopTuning.Defaults)!);
+        var m4 = ProfileToneCurve.WithGammaCurve(n, new RenderSettings(), ToneSliders.Build(settings, ToneBlend(0))!);
         Assert.Equal(m4.ToneCurve!, plan.Settings.ProfileOverride!.ToneCurve!);
         Assert.Empty(plan.PostSteps);
         Assert.Empty(plan.Unapplied);
         var expected = DngRenderer.RenderRgb8(n, new RenderSettings { ProfileOverride = m4 });
         Assert.Equal(expected, DngDevelop.Render(n, settings, options, null, note => Assert.Fail(note)).Pixels);
-        Assert.Equal(expected, DngDevelop.Render(n, settings, Develop, null, note => Assert.Fail(note)).Pixels);
+        // The fitted default gives a share to the local step, so the default render is no longer M4's.
+        Assert.IsType<LocalToneStep>(Assert.Single(DevelopRenderer.Plan(n, settings, Develop).PostSteps));
     }
 
     [GoldenFact]

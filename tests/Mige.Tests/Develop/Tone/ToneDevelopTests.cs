@@ -49,7 +49,9 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
 
         var plan = Plan(n, settings);
 
-        var expected = ProfileToneCurve.WithGammaCurve(n, new RenderSettings(), ToneSliders.Build(settings, DevelopTuning.Defaults)!);
+        // The global curve keeps the share that Local.ToneBlend does not give to the local step.
+        var expected = ProfileToneCurve.WithGammaCurve(n, new RenderSettings(),
+            ToneSliders.Build(settings, DevelopTuning.Defaults, DevelopTuning.Defaults["Local.ToneBlend"])!);
         Assert.Equal(expected.ToneCurve!, plan.Settings.ProfileOverride!.ToneCurve!);
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Notes);

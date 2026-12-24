@@ -97,32 +97,52 @@ It plugs into one of four places, the first three of which run on both backends:
    after the profile's curve; SDR only, once per plan. Look-table edits go
    through `LookTableBuilder.WithEdit` (built on `LookTableBuilder.Compose`),
    composed after any tone override (`Develop/Color`: `ColorSliders` is
-   Saturation and Vibrance, then `HslAdjust` is HSL; `HueBands` is the shared
-   eight-band hue model).
+   Saturation and Vibrance, then `HslAdjust` is HSL, then `GrayscaleMix` is
+   grayscale and the B&W mix, the last edit, which skips HSL; `HueBands` is the
+   shared eight-band hue model).
 3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance
    (`Develop/Balance`: `WhiteBalanceResolver` turns the settings into a target
    white or a "not applied" note, `WhiteBalanceGains` into red/blue gains;
    applied after every profile override). `--set Temperature`/`Tint` without
    `WhiteBalance` implies Custom. Preset values are `DevelopTuning` entries.
 4. Post-render pixel steps (`IPostRenderStep`): crop (with its angle), the
-   per-channel point curves (`ChannelCurveStep`, position 2), spatial filters.
-   CPU only. `DevelopRenderer.PostStepOrder` is the one list that orders them; a
-   new step is inserted at its place there. `GuidedFilter.Apply` (`Develop/Detail`) is
-   the shared edge-aware filter.
+   per-channel point curves (`ChannelCurveStep`, position 2), spatial filters
+   and M9's effects (luminance noise reduction, Dehaze, Clarity/Texture, local
+   Highlights/Shadows, colour grading, vignette, grain). CPU only. Post steps
+   take their place from `DevelopRenderer.PostStepOrder`, the one list that
+   orders them; a new step is inserted at its place there. A step never mutates
+   its input and parallelises over rows (`Parallel.For`). The shared helpers:
+   `PostPixels` (`Develop/Post`: float planes, Rec.709 luma, the luma change
+   added to R, G and B, size scaling by `max(W,H)/6000`, slider reading with
+   clamp-and-note), `GuidedFilter` (the edge-aware filter; guide and input the
+   same memory takes a faster path with the same bits) and `GaussianBlur`
+   (`Develop/Detail`). Grain is seeded from `DngDecodeOptions.SourceName` (the
+   decoder sets the file name, DevelopFit the case's): FNV-1a 32-bit over the
+   UTF-8 of the lower-case name (0 without one), counter-based noise, never
+   `string.GetHashCode`. Local Highlights/Shadows: a share `Local.ToneBlend` of
+   the two sliders moves from M4's global curve into `LocalToneStep`, a
+   base/detail step with the same Shadows and Highlights terms, so the two add
+   up to M4's curve on a flat region; at 0 there is no step and the output is
+   M8's. The share (0.652), its radius and epsilon and the two strengths were
+   fitted together on the reference set (M9 Part A).
 
 **Never silently ignore a setting.** A setting that is present, non-default and
 not applied must appear in the single `Camera Raw settings not applied: ...`
 note; look and crop problems are separate notes of their own, and so are the
 detail steps' (`sharpening: ...`, `colour noise reduction: ...`, for example a
-colour noise radius that rounds to 0).
+colour noise radius that rounds to 0) and the M9 steps' (a value clamped to
+its range, `PostCropVignetteAmount 500 clamped to 100`, or
+`post-crop vignette not applied: unknown style <v>`).
 `DevelopRenderer.Plan` builds the list from `CameraRawDefaults.IsActive` over
 `CameraRawDefaults.KnownSliders` (numeric sliders, with a default each; a
 colour-grade or split-toning hue counts only with its saturation) and
 `CameraRawDefaults.OtherChecks` (white balance other than As Shot,
 `ConvertToGrayscale`, point tone curves that are not the identity or not
 usable, and non-empty masks, retouching, point colour and lens blur, read from
-`DevelopSettings.Structured`; a curve the plan applies is filtered out again
-through its applied set, so only an unapplied or invalid one is reported), a
+`DevelopSettings.Structured`; a curve, white balance or grayscale conversion
+the plan applies is filtered out again through its applied set, so only one
+that cannot be applied, such as grayscale without a camera profile, or an
+invalid curve is reported), a
 `CameraProfile` other than the rendered profile (`PreparedNegative.Profile.Name`; its `LookTable` goes with it), plus
 every `--set` name the plan did not apply whose value is not the one that does
 nothing.
@@ -142,8 +162,9 @@ embedded XMP with a note and never fails the conversion, and so does a sidecar
 with no `crs:` content at all. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
 the README come from `CameraRawDefaults.KnownSliders` plus the crop,
-white-balance, detail-modifier and parametric-split names in
-`src/Mige.Codecs.Dng/Develop/CameraRawSet.cs`; keep them in sync.
+white-balance, detail-modifier, parametric-split, grayscale, B&W-mix and M9
+modifier names in `src/Mige.Codecs.Dng/Develop/CameraRawSet.cs`, which also
+holds the M9 names' ranges (`CameraRawSet.TryGetRange`); keep them in sync.
 
 **Fitting harness.** `tools/DevelopFit` renders the reference set through
 `DngDevelop` and reports ΔE2000 per file and per slider group, and sweeps or

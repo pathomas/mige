@@ -103,16 +103,16 @@ uses the same profile and settings:
 | Temperature, Tint (custom WB), `WhiteBalance` presets | 3 | yes | well defined: Temperature/Tint → xy (dngSharp has the `dng_temperature` port) → camera neutral → red/blue gains. **Done (M7): applied (presets not yet fitted)** |
 | Contrast2012 | 2 | yes | global S-curve around mid-grey; fit |
 | Whites2012, Blacks2012 | 2 | yes | curve end points / toe and shoulder; fit |
-| Highlights2012, Shadows2012 | 2, then 4 | yes / no | phase 1: global curve (fast, GPU); phase 2: local, edge-aware (guided or bilateral filter on luminance) as in PV2012 |
+| Highlights2012, Shadows2012 | 2, then 4 | yes / no | phase 1: global curve (fast, GPU); phase 2: local, edge-aware (guided or bilateral filter on luminance) as in PV2012. **Phase 2 done (M9 Part A)**: `LocalToneStep` takes a share `Local.ToneBlend` of the two sliders as a guided-filter base/detail step; fitted on the reference set with the radius, epsilon and both strengths (`Local.ToneBlend` 0.652; tone files -0.30 `MeanDeltaE` on the fitted 39, see the baseline) |
 | ToneCurvePV2012 (+ Red/Green/Blue), parametric curve (`ParametricShadows`…, split points) | 2 | yes | exact maths, placement approximated (dngSharp already does this for a Look's curve). **Done (M8): applied, not yet fitted**; per-channel curves are a CPU post step (4); the parametric shifts are bounded by their room (tanh), so Part B checks the shape at large values, not only `Curve.ParametricStrength` |
 | Saturation, Vibrance | 2 | yes | look-table sat scale; Vibrance weighted towards low saturation with skin-hue protection. **Done (M5)** |
 | HSL: `HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*` (8 colours) | 2 | yes | look-table cells by hue band; good fit expected. **Done (M8): applied, not yet fitted** |
-| Colour grading / split toning (`SplitToning*`, `ColorGrade*`) | 2 or 4 | partly | tint by luminance band |
-| ConvertToGrayscale, B&W mix (`GrayMixer*`) | 2 or 4 | partly | |
-| Clarity2012, Texture, Dehaze | 4 | no | local contrast at different radii; Dehaze needs a dark-channel estimate. Approximate. |
+| Colour grading / split toning (`SplitToning*`, `ColorGrade*`) | 2 or 4 | partly | tint by luminance band. **Done (M9 Part A): applied, not yet fitted** (CPU post step, 4); needs export item 5 |
+| ConvertToGrayscale, B&W mix (`GrayMixer*`) | 2 or 4 | partly | **Done (M9 Part A): applied, not yet fitted**, as a look-table edit (2) on GPU and CPU; needs export item 5 |
+| Clarity2012, Texture, Dehaze | 4 | no | local contrast at different radii; Dehaze needs a dark-channel estimate. Approximate. **Done (M9 Part A): applied, not yet fitted** (guided-filter base/detail; dark channel prior) |
 | Sharpness, `SharpenRadius/Detail/EdgeMasking` | 4 | no | unsharp mask with edge mask. **Done (M6)**; edge masking is not fitted |
-| LuminanceSmoothing, ColorNoiseReduction | 4 | no | approximate denoise. ColorNoiseReduction **done (M6)**; LuminanceSmoothing is M9 |
-| PostCropVignette*, Grain* | 4 | no | well defined enough to match closely |
+| LuminanceSmoothing, ColorNoiseReduction | 4 | no | approximate denoise. ColorNoiseReduction **done (M6)**; LuminanceSmoothing **done (M9 Part A): applied, not yet fitted**; needs export item 5 |
+| PostCropVignette*, Grain* | 4 | no | well defined enough to match closely. **Done (M9 Part A): applied, not yet fitted**; grain seeded from the file name |
 | Crop (`CropTop/Left/Bottom/Right`, `CropAngle`), `HasCrop` | 4 | n/a | exact: crop and rotate after render (after orientation). **Done (M2; angle M8: applied, model not yet verified)** |
 | `PerspectiveUpright`, Transform | — | — | out of scope |
 | Masks, healing, AI features | — | — | out of scope |
@@ -174,8 +174,13 @@ items below are scheduled in
      `docs/develop-baseline-2026-12.md`); HSL done (M8): applied, not yet
      fitted.
   6. Vignette, grain, grayscale/B&W mix, colour grading.
+     Done (M9 Part A): applied, not yet fitted.
   7. Sharpening, Clarity, Texture, Dehaze, local Highlights/Shadows.
+     Sharpening done (M6); Clarity, Texture, Dehaze done (M9 Part A):
+     applied, not yet fitted; local Highlights/Shadows (M9 Part A):
+     fitted (`Local.ToneBlend` 0.652).
   8. Noise reduction.
+     Colour done (M6); luminance done (M9 Part A): applied, not yet fitted.
 - [ ] **Fit negative Vibrance.** `Color.VibranceNegativeStrength` is a
   hand-set 1.0 because the reference set has no negative `Vibrance`. Fit it
   once Camera Raw references at Vibrance -50 and -100 exist.

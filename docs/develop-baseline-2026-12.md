@@ -1,4 +1,4 @@
-# Camera Raw develop baseline (M2 to M8)
+# Camera Raw develop baseline (M2 to M9)
 
 Measured 2026-12-22, code at commit `6c77ea7`, on the GPU (RTX 3060).
 These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
@@ -696,3 +696,163 @@ about `Curve.ParametricStrength`, and nothing was tuned on it.
   not a product (Ruling T4-1). A colour between two band centres gets both
   bands' amounts summed by weight; Part B should check combinations of
   adjacent bands (for example Red and Orange together) against Camera Raw.
+
+## M9 Part A: effects and local
+
+Measured 2026-12-24. Post-crop vignette, grain, grayscale and the B&W mix,
+colour grading and split toning, Clarity, Texture, Dehaze, local
+Highlights/Shadows and luminance noise reduction are applied, with best-guess
+coefficients (`DevelopTuning.Known`, `Effects.*`, `Grade.*`, `Local.*`,
+`Detail.Luma*`), none fitted to Camera Raw. Part B pending: export items 1
+and 4 (the roadmap's "Still needed from the user"); grayscale, colour grading
+and luminance noise reduction also need export item 5, which items 1 to 4
+do not contain.
+
+### Benchmark
+
+`PostStepBenchmarkTests.All_M9_steps_on_24MP_under_4_s`: every M9 post step,
+active at ±50 (Luminance 50, Dehaze +50, Clarity +50 and Texture +50,
+Highlights -50 and Shadows +50 at `Local.ToneBlend` 1, colour grading with
+three wheels at saturation 50 and global luminance +50, vignette -50, grain
+50), in `PostStepOrder` order on a 6000x4000 noise image, Debug build (as
+`dotnet test` runs it), median of three. The same test on the code before
+the speed work (`bcdcaa2`) and after (`8814c97`), on the same idle machine
+(RTX 3060 host, 16 threads), per step the three runs:
+
+| Step | Before (s) | After (s) |
+|---|---|---|
+| Luminance noise reduction | 0.85, 0.69, 0.66 | 0.48, 0.37, 0.39 |
+| Dehaze | 1.53, 1.50, 1.56 | 1.32, 0.84, 0.88 |
+| Clarity and Texture | 1.28, 1.45, 1.39 | 0.83, 0.94, 0.96 |
+| Local Highlights/Shadows | 0.63, 0.76, 0.76 | 0.41, 0.47, 0.45 |
+| Colour grading | 0.19, 0.25, 0.26 | 0.18, 0.23, 0.24 |
+| Vignette | 0.41, 0.47, 0.47 | 0.21, 0.28, 0.29 |
+| Grain | 0.44, 0.45, 0.45 | 0.32, 0.41, 0.39 |
+| **All (median of the totals)** | **5.56** (fails 4 s) | **3.59** (3.39 to 3.59 over runs) |
+
+The output did not change by a bit: the guided filter's self-guided path
+(2 of 6 box filters fewer), the vectorised vertical box pass, the fused
+luma path that skips the float RGB copy, rounding without calls, the
+vectorised patch minimum, the per-worker airlight histogram and the
+vignette's threshold encoding are each compared with the old code by a
+test, and 23 step settings hashed on 24 MP, 333x217, 3x2 and 1x1 images were
+identical before and after. The test is slow with another heavy process on
+the machine (5.7 s while a DevelopFit run was going).
+
+### No change on the reference set
+
+The whole set, full size, default coefficients (`Local.ToneBlend` 0),
+`--gpu auto`, a Release build of `bcdcaa2`:
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m9-a0
+```
+
+Compared with the M8 run (`m8-parta`, and for `IMG_0983-HDR` a fresh
+single-file run of `5794bb3`, the M8 code with the bounded parametric
+curve: `MeanDeltaE` 18.2424), `results.csv` has the same 266 files and
+columns, and every column of every file is identical, `Reason` (the not
+applied and unrecognised lists) included. No file of the set has an M9
+setting active, so every group is the M8 section's (with `IMG_0983-HDR` at
+18.2424, "all" is 7.3234 over 243 files). The speed work after `bcdcaa2`
+keeps the bits (above). This is the run at `Local.ToneBlend` 0, before the
+fit below made local tone the default.
+
+### Local Highlights/Shadows: fit
+
+The plan's command, on a Release build of `8814c97` (the step code of the
+commit below, local tone defaults still 0):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m9-tone --limit 48 --proxy 4 --group-contains Highlights2012 --sdr-only --fit Local.ToneBlend,Local.ToneRadius,Local.ToneEpsilon,Tone.HighlightsStrength,Tone.ShadowsStrength --iterations 3
+```
+
+stopped at the 8 GB budget for prepared negatives (case 43 of 95): most tone
+files fall back from their proxy to full size, because sharpening (M6) makes
+the proxy differ from the full render by more than 1 `MeanDeltaE`. The fit
+was therefore run on fewer files, `--limit 16` (16 per group: 40 cases, 39
+compared, `IMG_9564-HDR` excluded; 28 of the 39 at full size) with
+`DOTNET_GCHeapHardLimit` raised. Even so the process ran out of memory twice
+after a pass, so the three passes ran as one pass (10 GB, then 20 GB heap
+limit; it died after pass 1) and two more passes from pass 1's values (28 GB):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m9-tone16b --limit 16 --proxy 4 --group-contains Highlights2012 --sdr-only --tune Local.ToneBlend=0.503472 --tune Local.ToneRadius=299.084 --tune Local.ToneEpsilon=0.11939 --tune Tone.HighlightsStrength=0.182852 --tune Tone.ShadowsStrength=0.101773 --fit Local.ToneBlend,Local.ToneRadius,Local.ToneEpsilon,Tone.HighlightsStrength,Tone.ShadowsStrength --iterations 2
+```
+
+`fit.md` of the two runs (objective: mean `MeanDeltaE` over the 39 cases at
+their proxies):
+
+| Pass | ToneBlend | ToneRadius | ToneEpsilon | HighlightsStrength | ShadowsStrength | Objective |
+|---|---:|---:|---:|---:|---:|---:|
+| Start (M8) | 0 | 60 | 0.01 | 0.158 | 0.0567 | 8.2434 |
+| 1 | 0.503472 | 299.084 | 0.11939 | 0.182852 | 0.101773 | 7.9491 |
+| 2 | 0.652476 | 299.084 | 0.112121 | 0.193496 | 0.106431 | 7.9333 |
+| 3 | 0.652476 | 299.084 | 0.11413 | 0.193496 | 0.106431 | 7.9333 |
+
+```
+--tune Local.ToneBlend=0.652476 --tune Local.ToneEpsilon=0.11413 --tune Local.ToneRadius=299.084 --tune Tone.HighlightsStrength=0.193496 --tune Tone.ShadowsStrength=0.106431
+```
+
+On the 39 files at full size, with those values, `MeanDeltaE` goes from
+8.2929 to 7.9880 (-0.305; 28 better, 11 worse), more than the 0.05 the plan
+asked for, so the values are the new defaults, to 3 significant figures:
+`Local.ToneBlend` 0.652, `Local.ToneRadius` 299, `Local.ToneEpsilon` 0.114,
+`Tone.HighlightsStrength` 0.193, `Tone.ShadowsStrength` 0.106. The radius
+ends at its upper bound (300, for a 6000 pixel long edge), so a wider base
+might do better still; the two strengths grew because the local share has
+less effect than the global curve on large flat regions.
+
+### The reference set with local tone
+
+The whole set again, full size, the new defaults, a Release build of the
+working tree for the commit below (`m9-a1`; same command as `m9-a0`). Every
+file without the tone sliders is unchanged to the bit, and so is every
+`Reason`. Per group (`MeanDeltaE`):
+
+| Group | Files | M8 (`m9-a0`) | M9 Part A |
+|---|---:|---:|---:|
+| Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.2079 | 3.6945 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.1681 | 8.8916 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 122 | 7.9298 | 7.4765 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Parametric+Look | 1 | 18.2424 | 17.3044 |
+| Exposure2012+Highlights2012+Shadows2012+Look | 2 | 5.3569 | 5.5637 |
+| Look | 59 | 5.3245 | 5.3245 |
+| none | 16 | 6.5383 | 6.5383 |
+| tone files (`Highlights2012` in the group) | 168 | 8.1001 | 7.7198 |
+| all | 243 | 7.3234 | 7.0604 |
+
+Over all 243: `P99DeltaE` 18.6514 to 18.1379, `MeanAbs` 21.0174 to 20.3099,
+`DetailRatio` 1.1159 to 1.0967. Of the 168 tone files 128 move closer to
+Camera Raw and 40 move away; the two small groups (5 and 2 files) get worse,
+and the files that get worse most are low-error ones (`IMG_8992-HDR` 2.72 to
+4.12, `IMG_8911-HDR` 2.56 to 3.70, `IMG_9630-HDR` 4.99 to 6.24), while the
+best gains are near 1.8 (`IMG_1864-HDR` 5.60 to 3.78, `IMG_1867-HDR` 5.42 to
+3.68).
+
+### Five worst files
+
+The same five as at M8, all tone files, each a little closer:
+
+| File | M8 | M9 Part A |
+|---|---:|---:|
+| IMG_0926-HDR | 27.7562 | 27.0365 |
+| IMG_0911-HDR | 25.3109 | 24.6247 |
+| IMG_0914-HDR | 24.7386 | 24.0426 |
+| IMG_0950-HDR | 23.7376 | 22.8422 |
+| IMG_0923-HDR | 23.5535 | 22.8321 |
+
+### Limits
+
+- Part B pending: export items 1 and 4. Grayscale, colour grading and
+  luminance noise reduction also need export item 5 (roadmap, "Still
+  needed"): no file in the reference set uses an M9 setting other than the
+  tone sliders, so vignette, grain, grayscale and the B&W mix, colour grading,
+  Clarity, Texture, Dehaze and luminance noise reduction are applied with
+  best-guess coefficients, not fitted.
+- The local tone fit used 39 files, not the plan's 95, and ran in two pieces
+  (above). The radius sits at its bound.
+- Local tone is a CPU step: with it on by default, tone files now render the
+  base/detail step on the CPU after a GPU render.
+- The benchmark has about 10 % of headroom in Debug on this machine and fails
+  when another heavy process runs.

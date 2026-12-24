@@ -88,6 +88,9 @@ public sealed class ToneCurveDevelopTests(ITestOutputHelper output) : IDisposabl
         Assert.Equal(Render(n, DevelopSettings.Empty).Pixels, Render(n, settings).Pixels);
     }
 
+    // The order of the global curves, without the local share of Shadows2012.
+    private static readonly DevelopTuning GlobalOnly = DevelopTuning.Defaults.With("Local.ToneBlend", 0);
+
     [GoldenFact]
     public void Point_curve_runs_after_the_sliders()
     {
@@ -97,7 +100,7 @@ public sealed class ToneCurveDevelopTests(ITestOutputHelper output) : IDisposabl
         DecodedImage actual;
         using (var stream = File.OpenRead(path))
         {
-            actual = new DngImageDecoder(null, note => Assert.Fail(note), new(ApplyXmpDevelop: true, LookDirectories: []))
+            actual = new DngImageDecoder(null, note => Assert.Fail(note), new(ApplyXmpDevelop: true, LookDirectories: [], Tuning: GlobalOnly))
                 .Decode(stream, new DecodeContext(path));
         }
 

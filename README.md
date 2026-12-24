@@ -439,8 +439,9 @@ and applies the ones it supports:
 - **Applied:** the camera profile Mige renders with (the DNG's embedded
   profile) when `CameraProfile` is absent, `Embedded` or names that profile;
   `Exposure2012`, the tone sliders (`Contrast2012`, `Highlights2012`,
-  `Shadows2012`, `Whites2012`, `Blacks2012`, as one global tone curve; SDR
-  profiles only, see below), `Vibrance` and `Saturation` (as a profile look
+  `Shadows2012`, `Whites2012`, `Blacks2012`, as one global tone curve, with a
+  share of Highlights and Shadows applied locally, see below; SDR profiles
+  only), `Vibrance` and `Saturation` (as a profile look
   table; `colour sliders not applied: no camera profile` for a file that has
   none), the look (`crs:Look`, resolved from the Camera Raw profile folders or
   `--look-dir`, at the look's `Amount`) and the crop (`HasCrop`,
@@ -519,21 +520,79 @@ and applies the ones it supports:
   matrix and the profile's hue/saturation map stay interpolated for the
   as-shot white. With dual- or triple-illuminant profiles, a large move (for
   example tungsten to daylight) keeps the as-shot blend.
+  Also the effects and local adjustments of M9, each **applied, not yet
+  fitted** to Camera Raw (their coefficients are best guesses; see
+  `docs/develop-baseline-2026-12.md`):
+  - grayscale and the B&W mix (`ConvertToGrayscale`, `GrayMixerRed` ...
+    `GrayMixerMagenta`), as the last edit of the profile look table, on the GPU
+    and the CPU. In grayscale mode the 24 HSL sliders do nothing, as in Camera
+    Raw, and count as applied. A creative look that turns grayscale on (its
+    `Unsupported` list holds `ConvertToGrayscale`) does so with the mixer values
+    of its own parameters, unless the file sets `GrayMixer*`; the look's
+    `Amount` does not scale the conversion. Known limitation: the creative
+    look's own table runs after the conversion, and on grey input it can change
+    only value, so a look's toning of a black-and-white image is lost and the
+    result stays grey. Without a camera profile grayscale is not applied
+    (`grayscale not applied: no camera profile`) and is reported;
+  - colour grading and split toning (`SplitToningShadowHue`,
+    `SplitToningShadowSaturation`, `SplitToningHighlightHue`,
+    `SplitToningHighlightSaturation`, `SplitToningBalance`, the
+    `ColorGradeMidtone*`, `ColorGradeGlobal*` and `ColorGrade*Lum` values and
+    `ColorGradeBlending`). Camera Raw writes the shadow and highlight wheels and
+    the balance under the split-toning names; the spellings
+    `ColorGradeShadowHue`/`Sat`, `ColorGradeHighlightHue`/`Sat` and
+    `ColorGradeBalance` are accepted as aliases and win when present;
+  - `Clarity2012`, `Texture` and `Dehaze`;
+  - luminance noise reduction (`LuminanceSmoothing`,
+    `LuminanceNoiseReductionDetail`, `LuminanceNoiseReductionContrast`), whose
+    radius is in pixels of the rendered image, as for sharpening;
+  - the post-crop vignette (`PostCropVignetteAmount`, with `...Midpoint`,
+    `...Feather`, `...Roundness`, `...Style` 1, 2 or 3 and
+    `...HighlightContrast`); another style is not applied, with the note
+    `post-crop vignette not applied: unknown style <v>`, and the amount is
+    reported;
+  - grain (`GrainAmount`, `GrainSize`, `GrainFrequency`). The grain depends
+    only on the file's name and the pixel's position: the seed is FNV-1a
+    (32 bit) over the UTF-8 of the lower-case file name, without folders (0
+    when there is none), and the noise is counter-based, so the same file gets
+    the same grain on every run, on the GPU or the CPU, alone or in a batch,
+    and two names get different grain.
+
+  All but grayscale are CPU steps on the rendered image, after the crop, in
+  the fixed order luminance noise reduction, Dehaze, Clarity/Texture, local
+  Highlights/Shadows, colour grading, sharpening, vignette, grain.
+  Clarity, Texture, Dehaze, local Highlights/Shadows and grain sizes scale
+  with the long edge of the rendered image (`max(W, H) / 6000`). A value
+  outside Camera Raw's range for its slider is clamped to it, with a note
+  (`PostCropVignetteAmount 500 clamped to 100`).
+  `Highlights2012` and `Shadows2012` are now partly **local**: a share of the
+  two sliders (`Local.ToneBlend` 0.652) moves from the global tone curve into
+  an edge-aware base/detail step (a guided filter on the luma), and that share,
+  its radius and epsilon and the two sliders' strengths are **fitted on the
+  reference set** (see the baseline). On a flat region the two parts add up to
+  the global curve. Local tone is not applied with an HDR camera profile, like
+  the tone sliders.
 - **Reported, not applied:** these are named in one line on stderr,
   `note: Camera Raw settings not applied: ...`, when present and not at their
   default:
-  - every other numeric setting in the list below (texture, clarity, dehaze,
-    vignette, grain, colour
-    grading, calibration, lens profile and corrections,
-    perspective, HDR edit mode).
-    A colour-grade or
-    split-toning hue counts only when its saturation is non-zero;
+  - every other numeric setting in the list below: transform
+    (`PerspectiveVertical`, `PerspectiveHorizontal`, `PerspectiveRotate`,
+    `PerspectiveAspect`, `PerspectiveScale`, `PerspectiveX`, `PerspectiveY`,
+    `PerspectiveUpright`), lens (`LensProfileEnable`,
+    `LensManualDistortionAmount`, `VignetteAmount` (the lens vignette, not the
+    post-crop one), `AutoLateralCA`, `DefringePurpleAmount`,
+    `DefringeGreenAmount`), calibration (`ShadowTint`, `RedHue`,
+    `RedSaturation`, `GreenHue`, `GreenSaturation`, `BlueHue`,
+    `BlueSaturation`), HDR editing (`HDREditMode`) and the newer `Glow` and
+    `ReshapeAmount`;
+  - the M9 settings in the cases that cannot be applied: grayscale with no
+    camera profile, a post-crop vignette of unknown style, and the tone
+    sliders (local share included) on HDR output;
   - the tone curve, HSL and crop angle settings when they can't be applied
     (see above; `CropAngle` counts only with `HasCrop=True`);
   - `WhiteBalance`, `Temperature` and `Tint` when the white balance can't be
     applied (see above; `Temperature` and `Tint` count only with a white
     balance other than `As Shot`, or when set with `--set`);
-  - `ConvertToGrayscale=True`;
   - local corrections and retouching that are not empty
     (`MaskGroupBasedCorrections`, `GradientBasedCorrections`,
     `CircularGradientBasedCorrections`, `PaintBasedCorrections`,
@@ -554,8 +613,9 @@ and applies the ones it supports:
   `process version <v> settings (pre-2012) are not supported`.
 - **No effect:** metadata (versions, file name, digests such as
   `CameraProfileDigest`, lens profile names, crop constraints) and modifiers that only shape
-  another setting (luminance noise-reduction detail, grain size, ...) are
-  never reported. Each one is listed in `CameraRawDefaults.NoEffect`.
+  another setting (the parametric splits, the vignette's shape, grain size,
+  colour-grade blending and balance, the B&W mix, ...) are never reported on
+  their own; those of an applied setting count as applied with it. Each one is listed in `CameraRawDefaults.NoEffect`.
 
 Where the settings come from, highest priority first:
 
@@ -578,10 +638,17 @@ leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 | `--look-dir <dir>` | Extra folder searched for Camera Raw look profiles (repeatable; implies `--xmp-develop`). |
 
 `--set` accepts these names (case-sensitive). Numeric names take a number;
-`HasCrop` takes `True` or `False`; `WhiteBalance` takes a name such as
-`As Shot` (matched in any case and written as `As Shot`); the three parametric
-split points take a number from 0 to 100. Unknown names and non-numeric or
-out-of-range split values are usage errors (exit 2). The point tone curves
+`HasCrop` and `ConvertToGrayscale` take `True` or `False`; `WhiteBalance` takes
+a name such as `As Shot` (matched in any case and written as `As Shot`); the
+three parametric split points take a number from 0 to 100. The M9 sliders and
+modifiers take a number in Camera Raw's range: -100 to 100 for `Texture`,
+`Clarity2012`, `Dehaze`, `PostCropVignetteAmount`,
+`PostCropVignetteRoundness`, the balances and the `ColorGrade*Lum` values;
+0 to 360 for the hues; -200 to 200 for `GrayMixer*`; 1, 2 or 3 for
+`PostCropVignetteStyle`; 0 to 100 for the others (amounts, saturations,
+detail, contrast, midpoint, feather, highlight contrast, grain size and
+frequency, blending). Unknown names, non-numeric values and values outside
+these ranges are usage errors (exit 2). The point tone curves
 (`ToneCurvePV2012`, `...Red`, `...Green`, `...Blue`) are lists of points and
 cannot be set with `--set`; put them in a sidecar.
 Names that are not yet applied are still accepted and are reported in the
@@ -599,16 +666,25 @@ Names that are not yet applied are still accepted and are reported in the
   `ParametricLights`, `ParametricHighlights`, `ParametricShadowSplit`,
   `ParametricMidtoneSplit`, `ParametricHighlightSplit`
 - Detail: `Sharpness`, `SharpenRadius`, `SharpenDetail`,
-  `SharpenEdgeMasking`, `LuminanceSmoothing`, `ColorNoiseReduction`,
-  `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`
-- Effects: `PostCropVignetteAmount`, `GrainAmount`, `Glow`, `ReshapeAmount`
+  `SharpenEdgeMasking`, `LuminanceSmoothing`,
+  `LuminanceNoiseReductionDetail`, `LuminanceNoiseReductionContrast`,
+  `ColorNoiseReduction`, `ColorNoiseReductionDetail`,
+  `ColorNoiseReductionSmoothness`
+- Effects: `PostCropVignetteAmount`, `PostCropVignetteMidpoint`,
+  `PostCropVignetteFeather`, `PostCropVignetteRoundness`,
+  `PostCropVignetteStyle`, `PostCropVignetteHighlightContrast`,
+  `GrainAmount`, `GrainSize`, `GrainFrequency`, `Glow`, `ReshapeAmount`
+- Black and white: `ConvertToGrayscale`, `GrayMixerRed`, `GrayMixerOrange`,
+  `GrayMixerYellow`, `GrayMixerGreen`, `GrayMixerAqua`, `GrayMixerBlue`,
+  `GrayMixerPurple`, `GrayMixerMagenta`
 - Colour grading: `SplitToningShadowSaturation`,
   `SplitToningHighlightSaturation`, `ColorGradeMidtoneSat`,
   `ColorGradeGlobalHue`, `ColorGradeGlobalSat`, `ColorGradeGlobalLum`,
   `ColorGradeMidtoneHue`, `ColorGradeShadowLum`, `ColorGradeMidtoneLum`,
   `ColorGradeHighlightLum`, `SplitToningShadowHue`, `SplitToningHighlightHue`,
   `ColorGradeShadowHue`, `ColorGradeShadowSat`, `ColorGradeHighlightHue`,
-  `ColorGradeHighlightSat`
+  `ColorGradeHighlightSat`, `SplitToningBalance`, `ColorGradeBalance`,
+  `ColorGradeBlending`
 - Geometry and lens: `CropAngle`, `LensProfileEnable`, `PerspectiveRotate`,
   `PerspectiveVertical`, `PerspectiveHorizontal`, `PerspectiveAspect`,
   `PerspectiveScale`, `PerspectiveX`, `PerspectiveY`, `PerspectiveUpright`,
@@ -620,14 +696,17 @@ Names that are not yet applied are still accepted and are reported in the
 - Crop: `HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`
 
 The list is `CameraRawDefaults.KnownSliders` plus the crop, white-balance,
-detail modifier and parametric split names.
+detail modifier and parametric split names, `ConvertToGrayscale`, the B&W mix
+and the M9 modifiers (`CameraRawSet`).
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
 (`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders,
 the parametric and master point curves, Vibrance, Saturation, HSL, white
 balance and the look are part of the colour render and work on both;
-the crop (with its angle), the per-channel curves, colour noise reduction and
-sharpening are applied afterwards on the CPU.
+grayscale and the B&W mix are a look-table edit and work on both too;
+the crop (with its angle), the per-channel curves, noise reduction, Dehaze,
+Clarity, Texture, local Highlights/Shadows, colour grading, sharpening,
+vignette and grain are applied afterwards on the CPU.
 
 ## Tools
 
