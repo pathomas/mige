@@ -22,6 +22,10 @@ public static class ToneCurvePanel
     public static readonly IReadOnlyList<string> ParametricNames = Array.AsReadOnly<string>(
         ["ParametricShadows", "ParametricDarks", "ParametricLights", "ParametricHighlights"]);
 
+    /// <summary>The parametric curve's split points, in percent, darkest first.</summary>
+    public static readonly IReadOnlyList<string> SplitNames = Array.AsReadOnly<string>(
+        ["ParametricShadowSplit", "ParametricMidtoneSplit", "ParametricHighlightSplit"]);
+
     /// <summary>
     /// The parametric curve of <paramref name="settings"/>: non-decreasing, within [0, 1] (inputs outside
     /// it are clamped). Null when all four regions are 0 or absent. <paramref name="problem"/> is set when

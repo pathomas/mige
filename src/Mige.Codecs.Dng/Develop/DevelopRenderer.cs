@@ -114,6 +114,8 @@ public static class DevelopRenderer
                 curvesApplied =
                 [
                     .. ToneCurvePanel.ParametricNames.Where(name => parametric is not null && CameraRawDefaults.IsActive(settings, name)),
+                    // Invalid splits fall back to 25/50/75, so the given ones are not applied.
+                    .. parametric is not null && splitProblem is null ? ToneCurvePanel.SplitNames : [],
                     .. point is null ? Array.Empty<string>() : [MasterCurve],
                 ];
                 if (splitProblem is not null) notes.Add(splitProblem);
@@ -261,14 +263,14 @@ public static class DevelopRenderer
     private static bool IsPre2012(string processVersion) =>
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
-    // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric and master
-    // point curve names in curvesApplied, Saturation and Vibrance when their look table was, the look,
-    // sharpening and colour noise reduction, the white-balance names that went into the target white, and
-    // the crop names when HasCrop is True. CropAngle stays listed
-    // because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks, then any
-    // other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is
-    // listed unless its value is the one that does nothing, so an explicit override is never dropped silently.
-    // The names in balanceMissed are listed as well.
+    // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric (with its
+    // valid splits) and master point curve names in curvesApplied, Saturation and Vibrance when their look
+    // table was, the look, sharpening and colour noise reduction, the white-balance names that went into the
+    // target white, and the crop names when HasCrop is True. CropAngle stays listed because the crop is
+    // applied without its rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal
+    // (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its value is
+    // the one that does nothing, so an explicit override is never dropped silently. The names in balanceMissed
+    // are listed as well.
     private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] balanceApplied, string[] balanceMissed)
     {
         bool Applied(string name) =>

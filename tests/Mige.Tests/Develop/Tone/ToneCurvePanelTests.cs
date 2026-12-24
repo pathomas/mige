@@ -177,6 +177,12 @@ public sealed class ToneCurvePanelTests
         Assert.False(ToneCurvePanel.Decreases(Pt("0, 0", "64, 96", "255, 255")));
     }
 
+    [Theory]
+    [InlineData(0.99, false)]
+    [InlineData(1.01, true)]
+    public void A_dip_counts_as_decreasing_only_beyond_one_code(double codes, bool expected) =>
+        Assert.Equal(expected, ToneCurvePanel.Decreases(x => x < 0.5 ? 0.5 : 0.5 - codes / 255));
+
     [Fact]
     public void Compose_applies_in_order_and_skips_nulls()
     {

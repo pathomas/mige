@@ -172,6 +172,47 @@ public sealed class ToneCurveDevelopTests(ITestOutputHelper output) : IDisposabl
         Assert.Equal(["Contrast2012", "ParametricDarks"], plan.Unapplied);
     }
 
+    private static DevelopPlan PlanWithSetSplit(params (string Name, string Value)[] values)
+    {
+        var overrides = values.ToDictionary(v => v.Name, v => v.Value);
+        return DevelopRenderer.Plan(Prepare("21_orientation_1"), DevelopSettings.Empty.With(overrides), new(Overrides: overrides));
+    }
+
+    [GoldenTheory]
+    [InlineData("ParametricShadowSplit", "30")]
+    [InlineData("ParametricMidtoneSplit", "60")]
+    [InlineData("ParametricHighlightSplit", "80")]
+    public void A_set_split_with_an_applied_parametric_curve_is_not_reported(string split, string value)
+    {
+        var plan = PlanWithSetSplit(("ParametricDarks", "20"), (split, value));
+
+        Assert.NotNull(plan.Settings.ProfileOverride);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    [GoldenTheory]
+    [InlineData("ParametricShadowSplit", "80")]
+    [InlineData("ParametricMidtoneSplit", "10")]
+    [InlineData("ParametricHighlightSplit", "abc")]
+    public void An_invalid_set_split_is_reported_with_the_fallback_note(string split, string value)
+    {
+        var plan = PlanWithSetSplit(("ParametricDarks", "20"), (split, value));
+
+        Assert.NotNull(plan.Settings.ProfileOverride);
+        Assert.Equal([split], plan.Unapplied);
+        Assert.Equal("parametric curve: split points invalid, 25/50/75 used", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
+    public void A_set_split_without_a_parametric_curve_is_reported()
+    {
+        var plan = PlanWithSetSplit(("ParametricShadowSplit", "30"));
+
+        Assert.Null(plan.Settings.ProfileOverride);
+        Assert.Equal(["ParametricShadowSplit"], plan.Unapplied);
+    }
+
     [GoldenFact]
     public void Hdr_profile_reports_the_curve_and_notes()
     {

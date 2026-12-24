@@ -28,9 +28,10 @@ public static class CameraRawDefaults
     /// <summary>
     /// <c>crs:</c> names that change nothing on their own, so they are never reported: metadata
     /// (versions, file names, digests, profile and lens-profile identification, crop constraints) and
-    /// modifiers that only shape another setting which is itself reported when active (luminance
-    /// noise-reduction detail, parametric splits, grain size, vignette shape, defringe
-    /// hue ranges, colour-grade blending and balance, the SDR sliders of HDR editing, point-colour variance).
+    /// modifiers that only shape another setting which is itself reported when active, or applied (luminance
+    /// noise-reduction detail, parametric splits (applied with the parametric curve), grain size, vignette
+    /// shape, defringe hue ranges, colour-grade blending and balance, the SDR sliders of HDR editing,
+    /// point-colour variance).
     /// The reference-set closure test fails on any non-default name in none of: applied, reported, this list.
     /// </summary>
     public static IReadOnlySet<string> NoEffect { get; } = new HashSet<string>(StringComparer.Ordinal)
@@ -39,7 +40,7 @@ public static class CameraRawDefaults
         "Version", "CompatibleVersion", "ProcessVersion", "RawFileName", "HasSettings", "AlreadyApplied",
         "CameraProfileDigest", "AutoToneDigest", "AutoToneDigestNoSat", "ToneCurveName2012", "UUID", "DepthMapInfo", "CropConstrainToUnitSquare", "CropConstrainToWarp",
         "LensProfileSetup", "LensProfileName", "LensProfileFilename", "LensProfileDigest", "LensProfileIsEmbedded",
-        // modifiers of a reported setting
+        // modifiers of another setting, which is reported or (the parametric splits) applied
         "LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast",
         "ParametricShadowSplit", "ParametricMidtoneSplit", "ParametricHighlightSplit",
         "ColorGradeBlending", "SplitToningBalance", "GrainSize", "GrainFrequency",
