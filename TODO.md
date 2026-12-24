@@ -226,11 +226,10 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 - [ ] Local Highlights/Shadows lifts dark pixels near bright edges (Shadows
   +100, `Local.ToneBlend` 1: up to about 14 codes within about 40 px); a wider
   `Local.ToneRadius` widens it.
-- [ ] **Detail fits:** exclude the `-Enhanced-NR` files (or refit sharpening
-  without them) now that luminance noise reduction exists; make the fit's
-  start score explicit (`Runner.cs`, detail guard); drop inert duplicate
-  files from detail-fit selection; test the detail guard's failing-start
-  path.
+- [x] **Detail fits:** `--exclude-name` leaves out the `-Enhanced-NR` files
+  (denoising is baked into their references); the detail guard's failing-start
+  path is tested.
+- [ ] **Detail fits:** drop inert duplicate files from detail-fit selection.
 - [ ] **Unverified by exports:** the Vibrance skin window (15–55°) and
   Vibrance +100 scaling near-greys by 2.8; sharpening edge masking
   (`EdgeMaskScale` unpinned).

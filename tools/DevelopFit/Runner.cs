@@ -25,6 +25,12 @@ public sealed record RunnerSettings
 
     /// <summary>The most Stage 3 data a sweep or fit holds in memory: the sum of W×H×3×4 bytes of the negatives kept.</summary>
     public long MemoryBudgetBytes { get; init; } = 8L << 30;
+
+    /// <summary>
+    /// Called with a case's name before a fit renders it to score a candidate. A test throws from it to make a
+    /// case that was prepared fail to render, which no input file can do.
+    /// </summary>
+    internal Action<string>? BeforeEvaluate { get; init; }
 }
 
 /// <summary>The DevelopFit command: a plain run, a sweep or a fit over a reference folder.</summary>
@@ -114,6 +120,14 @@ public static class Runner
             var groups = cases.Select(c => c.Group).Distinct().Order(StringComparer.Ordinal).ToList();
             cases = cases.Where(c => c.Group.Split('+').Contains(part)).ToList();
             if (cases.Count == 0) throw new UsageException($"no case in a group with '{part}'; groups here: {string.Join(", ", groups)}");
+        }
+
+        if (options.ExcludeNames.Count > 0)
+        {
+            int before = cases.Count;
+            cases = cases.Where(c => !options.ExcludeNames.Any(text => c.Name.Contains(text, StringComparison.OrdinalIgnoreCase))).ToList();
+            output.WriteLine($"--exclude-name left out {before - cases.Count} of {before} cases");
+            if (cases.Count == 0) throw new UsageException("--exclude-name left no case");
         }
 
         if (options.ExcludeSettings.Count > 0)
@@ -629,6 +643,7 @@ public static class Runner
             {
                 try
                 {
+                    limits.BeforeEvaluate?.Invoke(held.Case.Name);
                     var metrics = ColorMetrics.Compare(RenderHeld(held, render), held.Reference);
                     if (metrics.Status == "Compared") comparisons.Add(metrics);
                 }

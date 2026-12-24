@@ -466,6 +466,41 @@ public sealed class RunnerTests : IDisposable
     }
 
     [GoldenFact]
+    public void Exclude_name_leaves_out_matching_cases()
+    {
+        Copies("A", "B-Enhanced-NR", "C-other");
+
+        Assert.Equal(0, Run("--exclude-name", "enhanced-nr", "--exclude-name", "OTHER"));
+
+        Assert.Equal(["A"], Names());
+        Assert.Contains("--exclude-name left out 2 of 3 cases", _output.ToString());
+    }
+
+    [GoldenFact]
+    public void Exclude_name_that_leaves_no_case_is_a_usage_error()
+    {
+        Copies("A");
+
+        Assert.Equal(2, Run("--exclude-name", "a"));
+
+        Assert.Contains("error: --exclude-name left no case", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    // A case that rendered when it was prepared cannot be made to fail from outside: the hook stands in.
+    [GoldenFact]
+    public void Detail_fit_with_a_failing_start_is_a_usage_error()
+    {
+        Case("a", Plain);
+        var settings = new RunnerSettings { BeforeEvaluate = _ => throw new InvalidOperationException("boom") };
+
+        Assert.Equal(2, Run(settings, "--fit", "Tone.ContrastStrength", "--objective", "detail"));
+
+        Assert.Contains("error: cannot fit: a case failed at the starting values", _error.ToString());
+        Assert.False(File.Exists(Path.Combine(Out, "fit.md")));
+    }
+
+    [GoldenFact]
     public void Set_reaches_the_render()
     {
         Case("a", Plain);

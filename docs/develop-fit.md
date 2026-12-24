@@ -44,8 +44,8 @@ $set = 'H:\git\dngSharp\tests\testdata'
 
 ```
 DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
-           [--group-contains <name>] [--sdr-only] [--exclude-setting <crs name>]...
-           [--where Name=value]... [--set Name=value]...
+           [--group-contains <name>] [--exclude-name <text>]... [--sdr-only]
+           [--exclude-setting <crs name>]... [--where Name=value]... [--set Name=value]...
            [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
            [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
            [--proxy F] [--save-renders] [--strict]
@@ -83,6 +83,9 @@ Selecting cases:
 - `--group <name>` keeps one group, spelled as in the report.
 - `--group-contains <name>` keeps the groups that have `<name>` as one of
   their "+" parts, for example `Contrast2012`.
+- `--exclude-name <text>` leaves out the files whose name contains `<text>`,
+  ignoring case. Repeatable. It is applied after `--group-contains` and before
+  `--exclude-setting`; check the count the run prints.
 - `--where Name=value` keeps the files whose effective setting `Name` (sidecar
   or embedded XMP, then `--set`) is `value`, compared as text, trimmed and
   ignoring case, for example `--where WhiteBalance=Daylight`. Repeatable; all
@@ -133,6 +136,15 @@ A fit moves one coefficient at a time (golden-section search over its
   the fit's starting values by more than 0.05 is refused (it scores +infinity),
   so detail is not bought with colour or tone. It is for sharpening, which ΔE
   barely sees; run it with `--proxy 1`.
+
+A detail fit, here of the sharpening gain:
+
+```powershell
+& $fit $set --out C:\temp\fit\detail --sdr-only --limit 3 --proxy 1 --exclude-name -Enhanced-NR --fit Detail.SharpenGain --objective detail
+```
+
+It leaves out the `-Enhanced-NR` files because they have denoising baked into
+the reference.
 
 ## Output
 
