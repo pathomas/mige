@@ -54,13 +54,73 @@ public sealed class ToneCurvePanelTests
         Assert.Equal(0.3, f(0.3), 9);
     }
 
+    // The peak is the tuned strength bounded by the room: R tanh(strength / R), R = gap / pi, and the gap
+    // above the shadow centre (0.125) is 0.25. (Before the bound the peaks were 0.375 and 0.225.)
     [Fact]
-    public void Parametric_peak_is_the_tuned_strength()
+    public void Parametric_peak_is_the_tuned_strength_within_the_room()
     {
+        const double room = 0.25 / Math.PI;
         var settings = Xmp("""crs:ParametricShadows="+100" """);
-        Assert.Equal(0.375, ToneCurvePanel.Parametric(settings, DevelopTuning.Defaults, out _)!(0.125), 9);
+        Assert.Equal(0.125 + room * Math.Tanh(0.25 / room), ToneCurvePanel.Parametric(settings, DevelopTuning.Defaults, out _)!(0.125), 9);
         var tuned = DevelopTuning.Defaults.With("Curve.ParametricStrength", 0.1);
-        Assert.Equal(0.225, ToneCurvePanel.Parametric(settings, tuned, out _)!(0.125), 9);
+        Assert.Equal(0.125 + room * Math.Tanh(0.1 / room), ToneCurvePanel.Parametric(settings, tuned, out _)!(0.125), 9);
+    }
+
+    [Fact]
+    public void Small_amounts_shift_by_about_the_strength()
+    {
+        var f = P("""crs:ParametricDarks="+4" """);
+        Assert.Equal(0.375 + 0.01, f(0.375), 3); // 0.00995: tanh(u) ~ u
+    }
+
+    [Fact]
+    public void Darkening_has_the_room_below_and_lifting_the_room_above()
+    {
+        // The shadow centre has 0.125 below it and 0.25 above it.
+        Assert.Equal(0.125 - 0.125 / Math.PI * Math.Tanh(0.25 / (0.125 / Math.PI)), P("""crs:ParametricShadows="-100" """)(0.125), 9);
+        Assert.Equal(0.875 + 0.125 / Math.PI * Math.Tanh(0.25 / (0.125 / Math.PI)), P("""crs:ParametricHighlights="+100" """)(0.875), 9);
+    }
+
+    public static TheoryData<string> SplitSets => new()
+    {
+        "",
+        """crs:ParametricShadowSplit="10" crs:ParametricMidtoneSplit="40" crs:ParametricHighlightSplit="90" """,
+        """crs:ParametricShadowSplit="30" crs:ParametricMidtoneSplit="60" crs:ParametricHighlightSplit="80" """,
+        """crs:ParametricShadowSplit="5" crs:ParametricMidtoneSplit="50" crs:ParametricHighlightSplit="55" """,
+    };
+
+    // Every combination of the four regions at -100/-50/0/50/100 (strength at its default and at its maximum)
+    // is strictly increasing from 0 to 1 and stays inside (0, 1) between them, with nothing flattened.
+    [Theory]
+    [MemberData(nameof(SplitSets))]
+    public void Every_slider_combination_is_strictly_increasing(string splits)
+    {
+        int[] values = [-100, -50, 0, 50, 100];
+        foreach (double strength in new[] { 0.25, 1.0 })
+        {
+            var tuning = DevelopTuning.Defaults.With("Curve.ParametricStrength", strength);
+            foreach (int a in values)
+            foreach (int b in values)
+            foreach (int c in values)
+            foreach (int d in values)
+            {
+                if (a == 0 && b == 0 && c == 0 && d == 0) continue;
+                var settings = Xmp($"""crs:ParametricShadows="{a}" crs:ParametricDarks="{b}" crs:ParametricLights="{c}" crs:ParametricHighlights="{d}" {splits}""");
+                var f = ToneCurvePanel.Parametric(settings, tuning, out string? problem, out bool flattened)!;
+                string at = $"{a}/{b}/{c}/{d} strength {strength} {splits}";
+                Assert.True(problem is null, at);
+                Assert.False(flattened, at);
+                Assert.Equal(0.0, f(0), 12);
+                Assert.Equal(1.0, f(1), 12);
+                double last = 0;
+                for (int i = 1; i < 512; i++)
+                {
+                    double y = f(i / 512.0);
+                    Assert.True(y > last && y < 1, $"{at}: f({i}/512) = {y} after {last}");
+                    last = y;
+                }
+            }
+        }
     }
 
     [Fact]
@@ -77,14 +137,19 @@ public sealed class ToneCurvePanelTests
         }
     }
 
+    // Neighbouring regions' weights sum to 1, so centres shifted alike lift what lies between them alike.
+    // The bound gives Darks and Lights (0.25 of room above each) the same shift, so the lift is uniform
+    // between their centres. (Before the bound all four shifts were 0.1 and the lift was uniform from 0.125
+    // to 0.875.)
     [Fact]
     public void Equal_regions_lift_the_middle_uniformly()
     {
+        const double room = 0.25 / Math.PI;
         var f = P("""crs:ParametricShadows="+40" crs:ParametricDarks="+40" crs:ParametricLights="+40" crs:ParametricHighlights="+40" """);
-        for (int i = 0; i <= 15; i++)
+        for (int i = 0; i <= 10; i++)
         {
-            double x = 0.125 + i * 0.05;
-            Assert.Equal(0.1, f(x) - x, 9);
+            double x = 0.375 + i * 0.025;
+            Assert.Equal(room * Math.Tanh(0.1 / room), f(x) - x, 9);
         }
     }
 

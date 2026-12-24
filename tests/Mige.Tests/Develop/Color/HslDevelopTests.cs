@@ -1,4 +1,5 @@
 using System.Text;
+using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
@@ -67,6 +68,25 @@ public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
             Xmp("""crs:HueAdjustmentRed="+40" crs:SaturationAdjustmentBlue="-50" crs:LuminanceAdjustmentGreen="+30" """), Develop);
 
         Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    // A look table has no gamma-space placement, so HSL applies on an HDR profile too (M4's HDR test, for
+    // the colour sliders: ColorDevelopTests.Hdr_profile_applies_colour).
+    [GoldenFact]
+    public void Hdr_profile_applies_hsl()
+    {
+        var golden = Prepare("21_orientation_1");
+        var hdr = golden.Profile!.CopyForEdit();
+        hdr.DynamicRange = ProfileDynamicRange.HighDynamicRange;
+        var n = PreparedNegatives.WithProfile(golden, hdr);
+        Assert.True(DngRenderer.IsHdrOutput(n, new RenderSettings()));
+
+        var plan = DevelopRenderer.Plan(n, Xmp("""crs:HueAdjustmentRed="+40" crs:SaturationAdjustmentBlue="-50" """), Develop);
+
+        Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
+        Assert.NotSame(n.Profile!.LookTable, plan.Settings.ProfileOverride!.LookTable);
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Notes);
     }

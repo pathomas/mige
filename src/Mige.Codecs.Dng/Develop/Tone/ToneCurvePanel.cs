@@ -27,13 +27,37 @@ public static class ToneCurvePanel
         ["ParametricShadowSplit", "ParametricMidtoneSplit", "ParametricHighlightSplit"]);
 
     /// <summary>
-    /// The parametric curve of <paramref name="settings"/>: non-decreasing, within [0, 1] (inputs outside
-    /// it are clamped). Null when all four regions are 0 or absent. <paramref name="problem"/> is set when
-    /// the split points are not numbers increasing inside (0, 100) and the default ones are used instead.
+    /// The parametric curve of <paramref name="settings"/>: strictly increasing from f(0) = 0 to f(1) = 1
+    /// (inputs outside [0, 1] are clamped). Null when all four regions are 0 or absent.
+    /// <paramref name="problem"/> is set when the split points are not numbers increasing inside (0, 100) and
+    /// the default ones are used instead.
     /// </summary>
-    public static Func<double, double>? Parametric(DevelopSettings settings, DevelopTuning tuning, out string? problem)
+    /// <remarks>
+    /// Each region has a centre <c>c_k</c> halfway between its split points, and 0 and 1 are fixed centres at
+    /// the ends. Between neighbouring centres the curve is <c>x + D_j + (D_(j+1) - D_j) sin^2(pi t / 2)</c>,
+    /// with <c>t</c> running from 0 to 1 across the gap, so each region's weight peaks at its centre, fades to
+    /// 0 at its neighbours' centres, and neighbouring weights sum to 1. The shift <c>D_k</c> of a centre is
+    /// the raw shift <c>s = Curve.ParametricStrength * amount / 100</c> bounded by the room the centre has
+    /// in the direction it moves: <c>D_k = R tanh(s / R)</c> with <c>R = gap / pi</c>, where gap is the
+    /// distance to the next centre above (lifting) or below (darkening). Two neighbours moving toward each
+    /// other then close a gap by less than <c>2 gap / pi</c>, which is the most the sin^2 blend (steepest
+    /// slope <c>pi / 2</c> times the average) takes before it turns back, so every combination of the
+    /// sliders and every valid split stays strictly increasing. For small amounts <c>D_k</c> is the raw
+    /// shift (tanh(u) ~ u), the unbounded formula of M8 Part A; the default splits give a shadow or
+    /// highlight centre 0.04 of room toward its end and 0.08 toward the middle.
+    /// </remarks>
+    public static Func<double, double>? Parametric(DevelopSettings settings, DevelopTuning tuning, out string? problem) =>
+        Parametric(settings, tuning, out problem, out _);
+
+    /// <summary>
+    /// <see cref="Parametric(DevelopSettings, DevelopTuning, out string?)"/>, with <paramref name="flattened"/>
+    /// true when the table's running maximum had to hold a value (a guard: the curve is increasing by
+    /// construction, so this means a numerical failure that the caller notes).
+    /// </summary>
+    public static Func<double, double>? Parametric(DevelopSettings settings, DevelopTuning tuning, out string? problem, out bool flattened)
     {
         problem = null;
+        flattened = false;
         double[] amounts = ParametricNames.Select(n => Math.Clamp(settings.GetDouble(n, 0) / 100, -1, 1)).ToArray();
         if (amounts.All(a => a == 0)) return null;
 
@@ -46,21 +70,35 @@ public static class ToneCurvePanel
             problem = "parametric curve: split points invalid, 25/50/75 used";
         }
 
-        // Each region peaks at its centre and fades to 0 at its neighbours' centres; 0 and 1 stay put.
         double[] bounds = [0, s1 / 100, s2 / 100, s3 / 100, 1];
         double[] centres = [0, .. Enumerable.Range(0, 4).Select(k => (bounds[k] + bounds[k + 1]) / 2), 1];
         double strength = tuning["Curve.ParametricStrength"];
 
+        // The bounded shift of each centre; the ends stay put.
+        var shifts = new double[centres.Length];
+        for (int k = 1; k <= 4; k++)
+        {
+            double raw = strength * amounts[k - 1];
+            double gap = raw >= 0 ? centres[k + 1] - centres[k] : centres[k] - centres[k - 1];
+            double room = gap / Math.PI;
+            shifts[k] = room * Math.Tanh(raw / room);
+        }
+
         var table = new double[TableSize];
         double highest = 0;
+        int j = 0;
         for (int i = 0; i < table.Length; i++)
         {
             double x = (double)i / (TableSize - 1);
-            double y = x;
-            for (int k = 1; k <= 4; k++) y += strength * amounts[k - 1] * Weight(x, centres[k - 1], centres[k], centres[k + 1]);
+            while (j < centres.Length - 2 && x > centres[j + 1]) j++;
+            double t = (x - centres[j]) / (centres[j + 1] - centres[j]);
+            double blend = Math.Sin(Math.PI / 2 * t);
+            double y = x + shifts[j] + (shifts[j + 1] - shifts[j]) * blend * blend;
 
-            // A running maximum, so no amounts can make the curve turn back.
-            highest = Math.Max(highest, Math.Clamp(y, 0, 1));
+            // A guard only: the curve cannot turn back or leave [0, 1], so this holds nothing in exact arithmetic.
+            double clamped = Math.Clamp(y, 0, 1);
+            if (clamped < highest || clamped != y) flattened = true;
+            highest = Math.Max(highest, clamped);
             table[i] = highest;
         }
 
@@ -129,15 +167,6 @@ public static class ToneCurvePanel
     // An absent split is the default; a present one that is not a number is NaN, which no order accepts.
     private static double Split(DevelopSettings settings, string name, double fallback) =>
         settings.GetString(name) is null ? fallback : settings.GetDouble(name, double.NaN);
-
-    // sin^2 rising from `from` to `peak`, cos^2 falling from `peak` to `to`, else 0.
-    private static double Weight(double x, double from, double peak, double to)
-    {
-        if (x < from || x > to) return 0;
-        double rise = x <= peak ? (x - from) / (peak - from) : 1 + (x - peak) / (to - peak);
-        double sine = Math.Sin(Math.PI / 2 * rise);
-        return sine * sine;
-    }
 
     // The points scaled to [0, 1], or null unless there are at least two, all in 0-255, with x strictly increasing.
     private static (double X, double Y)[]? ParsePoints(IReadOnlyList<string> items)

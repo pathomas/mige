@@ -469,9 +469,12 @@ and applies the ones it supports:
   Also the tone curve panel. The parametric curve (`ParametricShadows`,
   `ParametricDarks`, `ParametricLights`, `ParametricHighlights`, with
   `ParametricShadowSplit`, `ParametricMidtoneSplit`,
-  `ParametricHighlightSplit`) is applied, not yet fitted. It and the point
-  curve `ToneCurvePV2012` are composed with the tone sliders into one curve
-  after the profile's own (sliders, then parametric, then point). Split points
+  `ParametricHighlightSplit`) is applied, not yet fitted. Each region moves
+  its centre by an amount bounded by the room to the next centre, so the curve
+  stays smooth and increasing at any setting. It and the point curve
+  `ToneCurvePV2012` are composed with the tone sliders into one curve after
+  the profile's own (sliders, then parametric, then point); that placement of
+  the master point curve has not been verified against Camera Raw. Split points
   that are not increasing inside 0-100 are replaced by 25/50/75, with a note,
   and a point curve that decreases is flattened there, with a note. Like the
   tone sliders, these two are not applied with an HDR camera profile or without

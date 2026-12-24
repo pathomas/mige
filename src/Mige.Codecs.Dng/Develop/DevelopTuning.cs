@@ -54,7 +54,8 @@ public sealed class DevelopTuning
         new("WhiteBalance.FlashKelvin", 5500, 4500, 6500, "Temperature of the Flash white balance."),
         new("WhiteBalance.FlashTint", 0, -30, 30, "Tint of the Flash white balance."),
         new("Curve.ParametricStrength", 0.25, 0, 1,
-            "Peak change of a parametric curve region at 100. Not fitted: the reference set has no parametric curve."),
+            "Raw shift of a parametric curve region's centre at 100, before the room bound (tanh). Not fitted: only "
+            + "IMG_0983-HDR in the reference set has a parametric curve."),
         new("Hsl.HueStrength", 1, 0, 3,
             "Fraction of half the way to the next band centre that an HSL hue at 100 moves. Not fitted."),
         new("Hsl.SatStrength", 1, 0, 1.5, "How far an HSL saturation at 100 scales saturation. Not fitted."),

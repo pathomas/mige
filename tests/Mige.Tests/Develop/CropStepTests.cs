@@ -119,13 +119,21 @@ public class CropStepTests
     [Theory]
     [InlineData("60")]
     [InlineData("-45.1")]
-    [InlineData("NaN")]
-    [InlineData("abc")]
-    public void An_invalid_angle_gives_a_straight_crop_and_a_problem(string value)
+    public void An_angle_out_of_range_gives_a_straight_crop_and_a_problem(string value)
     {
         var step = CropStep.TryCreate(Settings(("HasCrop", "True"), ("CropLeft", 0.5), ("CropAngle", value)), out var problem);
         Assert.Equal(0, step!.AngleDegrees);
         Assert.Equal($"crop angle ignored: {value} is outside -45..45", problem);
+    }
+
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("abc")]
+    public void An_angle_that_is_not_a_number_gives_a_straight_crop_and_a_problem(string value)
+    {
+        var step = CropStep.TryCreate(Settings(("HasCrop", "True"), ("CropLeft", 0.5), ("CropAngle", value)), out var problem);
+        Assert.Equal(0, step!.AngleDegrees);
+        Assert.Equal($"crop angle ignored: '{value}' is not a number", problem);
     }
 
     [Fact]

@@ -494,7 +494,6 @@ public sealed class RunnerTests : IDisposable
         Assert.Equal("exact", row["Proxy"]);
     }
 
-    // The proxy is rendered uncropped and cut afterwards: an override must not crop it a second time.
     // A proxy is cut straight, which would drop the angle.
     [GoldenFact]
     public void An_angled_crop_renders_full_size_and_is_reported()
@@ -521,6 +520,7 @@ public sealed class RunnerTests : IDisposable
         return width;
     }
 
+    // The proxy is rendered uncropped and cut afterwards: an override must not crop it a second time.
     [GoldenFact]
     public void A_crop_given_with_set_is_aligned_on_a_proxy()
     {

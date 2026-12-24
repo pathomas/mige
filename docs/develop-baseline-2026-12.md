@@ -619,10 +619,10 @@ The plan expected no file to use these settings. One does: `IMG_0983-HDR` has
 `ParametricLights` -28 and `ParametricHighlights` -28 (split points at their
 defaults), so its render changes. No other file has a point curve other than
 `Linear`, a non-zero HSL slider, a parametric region or a crop angle;
-`ReferenceSetScanTests.No_reference_file_uses_the_M8_settings` checks that.
+`ReferenceSetScanTests.Only_IMG_0983_HDR_uses_the_M8_settings` checks that.
 
 The whole set, full size, default coefficients, `--gpu auto`, a Release build
-of the M8 code:
+of `32cbcf9`:
 
 ```
 DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m8-parta
@@ -637,20 +637,26 @@ the same 266 files and columns, and every column of every file except
 | Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.2079 | no change |
 | Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.1682 | no change |
 | Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 123 -> 122 | 8.0226 | 7.9298 (no file changed; `IMG_0983-HDR` left the group) |
-| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Parametric+Look (new) | 1 | - | 17.9672 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Parametric+Look (new) | 1 | - | 18.2424 (17.9672 at `32cbcf9`) |
 | Exposure2012+Highlights2012+Shadows2012+Look | 2 | 5.3569 | no change |
 | Look | 59 | 5.3245 | no change |
 | none | 16 | 6.5383 | no change |
-| all | 243 | 7.3279 | 7.3223 (`IMG_0983-HDR` only) |
+| all | 243 | 7.3279 | 7.3234 (`IMG_0983-HDR` only; 7.3223 at `32cbcf9`) |
 
 `IMG_0983-HDR` before and after:
 
 | | MeanDeltaE | P99DeltaE | MeanAbs | DetailRatio | Not applied |
 |---|---:|---:|---:|---:|---|
 | M7 | 19.3455 | 28.0 | 68.2128 | 1.5886 | ParametricLights, ParametricHighlights |
-| M8 | 17.9672 | 27.3 | 63.0117 | 1.8382 | none |
+| M8 at `32cbcf9` (unbounded parametric curve) | 17.9672 | 27.3 | 63.0117 | 1.8382 | none |
+| M8, bounded parametric curve | 18.2424 | 27.4 | 64.0482 | 1.7737 | none |
 
-It moves towards Camera Raw in colour and tone, and stays one of the files
+The last row is the commit after `32cbcf9` that bounds each region's shift
+(`dng: bound the parametric curve's shifts by their room`), measured on that
+file alone (`--files IMG_0983-HDR*`, same options); no other file has a
+parametric curve, so the rest of the table holds for it. The bound takes the
+-28 shifts of Lights and Highlights from 0.070 to 0.056, so about a fifth of
+the Part A gain goes. It moves towards Camera Raw in colour and tone, and stays one of the files
 furthest from it. Its `DetailRatio` moves further from 1. One file says little
 about `Curve.ParametricStrength`, and nothing was tuned on it.
 
@@ -673,3 +679,20 @@ about `Curve.ParametricStrength`, and nothing was tuned on it.
   Neither the sign nor the frame has been checked against Camera Raw.
 - The parametric curve's regions are sin^2/cos^2 bumps centred between the
   split points, composed after the tone sliders and before the point curve.
+- The parametric curve's shape, not only its strength (Ruling F-1). A region
+  moves its centre by `R tanh(s / R)`, where `s` is
+  `Curve.ParametricStrength * amount / 100` and `R` is the distance to the
+  next centre in the direction it moves (an end counts as a centre) over pi.
+  That is the largest room for which any combination stays strictly
+  increasing with the sin^2 blend, so Shadows -100 darkens 0.125 to 0.085
+  rather than crushing 0..0.2 to black, and Highlights +100 no longer clips
+  0.8..1. Part A's unbounded formula (an absolute 0.25 at 100) crushed,
+  clipped or turned back from about +-50. For small amounts the two agree, but
+  the bound saturates: past about 60 the strength hardly matters and the room
+  decides. Part B should compare the shape at large values (and against the
+  room: whether Camera Raw's regions are as wide and its limits as tight),
+  not only fit the one scalar.
+- HSL saturation and luminance combine overlapping bands by a weighted sum,
+  not a product (Ruling T4-1). A colour between two band centres gets both
+  bands' amounts summed by weight; Part B should check combinations of
+  adjacent bands (for example Red and Orange together) against Camera Raw.

@@ -104,7 +104,7 @@ uses the same profile and settings:
 | Contrast2012 | 2 | yes | global S-curve around mid-grey; fit |
 | Whites2012, Blacks2012 | 2 | yes | curve end points / toe and shoulder; fit |
 | Highlights2012, Shadows2012 | 2, then 4 | yes / no | phase 1: global curve (fast, GPU); phase 2: local, edge-aware (guided or bilateral filter on luminance) as in PV2012 |
-| ToneCurvePV2012 (+ Red/Green/Blue), parametric curve (`ParametricShadows`…, split points) | 2 | yes | exact maths, placement approximated (dngSharp already does this for a Look's curve). **Done (M8): applied, not yet fitted**; per-channel curves are a CPU post step (4) |
+| ToneCurvePV2012 (+ Red/Green/Blue), parametric curve (`ParametricShadows`…, split points) | 2 | yes | exact maths, placement approximated (dngSharp already does this for a Look's curve). **Done (M8): applied, not yet fitted**; per-channel curves are a CPU post step (4); the parametric shifts are bounded by their room (tanh), so Part B checks the shape at large values, not only `Curve.ParametricStrength` |
 | Saturation, Vibrance | 2 | yes | look-table sat scale; Vibrance weighted towards low saturation with skin-hue protection. **Done (M5)** |
 | HSL: `HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*` (8 colours) | 2 | yes | look-table cells by hue band; good fit expected. **Done (M8): applied, not yet fitted** |
 | Colour grading / split toning (`SplitToning*`, `ColorGrade*`) | 2 or 4 | partly | tint by luminance band |

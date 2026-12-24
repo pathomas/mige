@@ -66,6 +66,10 @@ public class DevelopRendererTests
         Assert.Empty(p.Notes);
     }
 
+    private static string AngleProblem(string angle) => angle == "abc"
+        ? "crop angle ignored: 'abc' is not a number"
+        : $"crop angle ignored: {angle} is outside -45..45";
+
     [GoldenTheory]
     [InlineData("60")]
     [InlineData("abc")]
@@ -73,7 +77,7 @@ public class DevelopRendererTests
     {
         var p = PlanOf(AngledCrop(angle));
         Assert.Equal(0, Assert.IsType<CropStep>(Assert.Single(p.PostSteps)).AngleDegrees);
-        Assert.Equal($"crop angle ignored: {angle} is outside -45..45", Assert.Single(p.Notes));
+        Assert.Equal(AngleProblem(angle), Assert.Single(p.Notes));
         Assert.Equal(["CropAngle"], p.Unapplied);
     }
 
@@ -86,7 +90,7 @@ public class DevelopRendererTests
         Assert.Empty(p.PostSteps);
         Assert.Equal(2, p.Notes.Count);
         Assert.StartsWith("crop ignored: invalid rectangle", p.Notes[0]);
-        Assert.Equal($"crop angle ignored: {angle} is outside -45..45", p.Notes[1]);
+        Assert.Equal(AngleProblem(angle), p.Notes[1]);
         Assert.Equal(["CropAngle"], p.Unapplied);
     }
 

@@ -201,7 +201,7 @@ public sealed class ReferenceSetScanTests : IDisposable
     // The plan expected no such file. IMG_0983-HDR has ParametricLights and ParametricHighlights -28, so it is
     // the one reference file whose render M8 changes (docs/develop-baseline-2026-12.md).
     [ReferenceSetFact]
-    public void No_reference_file_uses_the_M8_settings()
+    public void Only_IMG_0983_HDR_uses_the_M8_settings()
     {
         string[] m8 = ["ToneCurve", "Parametric", "HSL", "CropAngle"];
 

@@ -122,8 +122,8 @@ colour-grade or split-toning hue counts only with its saturation) and
 `ConvertToGrayscale`, point tone curves that are not the identity or not
 usable, and non-empty masks, retouching, point colour and lens blur, read from
 `DevelopSettings.Structured`; a curve the plan applies is filtered out again
-through its applied set, so only an unapplied or invalid one is reported), a `CameraProfile` other than the rendered
-profile (`PreparedNegative.Profile.Name`; its `LookTable` goes with it), plus
+through its applied set, so only an unapplied or invalid one is reported), a
+`CameraProfile` other than the rendered profile (`PreparedNegative.Profile.Name`; its `LookTable` goes with it), plus
 every `--set` name the plan did not apply whose value is not the one that does
 nothing.
 Names that change nothing on their own (metadata, and modifiers of another

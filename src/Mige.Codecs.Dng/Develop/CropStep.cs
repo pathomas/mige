@@ -64,7 +64,13 @@ public sealed class CropStep : IPostRenderStep
     {
         problem = null;
         if (s.GetString("CropAngle") is not { } text) return 0;
-        if (s.TryGetDouble("CropAngle", out double angle) && IsValidAngle(angle)) return angle;
+        if (!s.TryGetDouble("CropAngle", out double angle) || double.IsNaN(angle))
+        {
+            problem = $"crop angle ignored: '{text}' is not a number";
+            return 0;
+        }
+
+        if (IsValidAngle(angle)) return angle;
         problem = $"crop angle ignored: {text} is outside -45..45";
         return 0;
     }

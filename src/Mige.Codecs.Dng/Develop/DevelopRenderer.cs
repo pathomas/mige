@@ -93,7 +93,7 @@ public static class DevelopRenderer
         bool toneApplied = false;
         string[] curvesApplied = [];
         var sliders = ToneSliders.Build(settings, options.EffectiveTuning);
-        var parametric = ToneCurvePanel.Parametric(settings, options.EffectiveTuning, out string? splitProblem);
+        var parametric = ToneCurvePanel.Parametric(settings, options.EffectiveTuning, out string? splitProblem, out bool parametricFlattened);
         var point = ToneCurvePanel.Point(settings, MasterCurve, out string? pointProblem);
         if (pointProblem is not null) notes.Add(pointProblem);
         if (ToneCurvePanel.Compose(sliders, parametric, point) is { } toneCurve)
@@ -121,6 +121,7 @@ public static class DevelopRenderer
                 if (splitProblem is not null) notes.Add(splitProblem);
                 // The override keeps a running maximum, so a dip is not rendered as drawn.
                 if (point is not null && ToneCurvePanel.Decreases(point)) notes.Add($"tone curve {MasterCurve}: decreasing parts flattened");
+                if (parametricFlattened) notes.Add("parametric curve: decreasing parts flattened");
             }
         }
 
@@ -140,7 +141,8 @@ public static class DevelopRenderer
             }
         }
 
-        // HSL: one more edit of the look table, after the colour sliders' so that the copy carries all of them.
+        // HSL: one more edit of the look table, after the colour sliders', so that the copy carries all
+        // of them.
         string[] hslApplied = [];
         if (HslAdjust.Edit(settings, options.EffectiveTuning) is { } hslEdit)
         {
@@ -297,12 +299,12 @@ public static class DevelopRenderer
 
     // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric (with its
     // valid splits), master and per-channel point curve names in curvesApplied, Saturation and Vibrance when
-    // their look table was, the HSL names that went into theirs, the look, sharpening and colour noise reduction, the white-balance names that
-    // went into the target white, the crop names when HasCrop is True, and CropAngle when the crop was made with
-    // it. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal
-    // (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its value is
-    // the one that does nothing, so an explicit override is never dropped silently. The names in missed
-    // are listed as well.
+    // their look table was, the HSL names that went into theirs, the look, sharpening and colour noise
+    // reduction, the white-balance names that went into the target white, the crop names when HasCrop is
+    // True, and CropAngle when the crop was made with it. Order: KnownSliders, then OtherChecks, then any
+    // other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is
+    // listed unless its value is the one that does nothing, so an explicit override is never dropped
+    // silently. The names in missed are listed as well.
     private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool angleApplied, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] hslApplied, string[] balanceApplied, string[] missed)
     {
         bool Applied(string name) =>
