@@ -532,6 +532,38 @@ public sealed class RunnerTests : IDisposable
         Assert.False(Directory.Exists(Out));
     }
 
+    // As mige --set: a value that does not parse would render the file with 0 in its place.
+    [Theory]
+    [InlineData("Exposure2012=O.5", "expects a number")]
+    [InlineData("Exposure2012=0,5", "expects a number")]
+    [InlineData("SharpenRadius=", "expects a number")]
+    [InlineData("HasCrop=1", "True or False")]
+    [InlineData("WhiteBalance=", "expects a value")]
+    [InlineData("ConvertToGrayscale=True", "unknown setting")]
+    public void Bad_set_value_is_a_usage_error(string assignment, string expected)
+    {
+        Assert.Equal(2, Run("--set", assignment));
+
+        Assert.Contains(expected, _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
+    public void Set_takes_the_names_and_values_of_mige()
+    {
+        Case("a", Plain);
+
+        Assert.Equal(0, Run("--set", "SharpenRadius=1.5", "--set", "SharpenDetail=30", "--set", "SharpenEdgeMasking=10",
+            "--set", "ColorNoiseReductionDetail=40", "--set", "ColorNoiseReductionSmoothness=60",
+            "--set", "HasCrop=false", "--set", "WhiteBalance=as shot"));
+
+        // The values are written as mige normalises them.
+        Assert.Equal(
+            "ColorNoiseReductionDetail=40;ColorNoiseReductionSmoothness=60;HasCrop=False;"
+            + "SharpenDetail=30;SharpenEdgeMasking=10;SharpenRadius=1.5;WhiteBalance=As Shot",
+            Assert.Single(Csv("results.csv"))["Overrides"]);
+    }
+
     [GoldenFact]
     public void Where_selects_by_setting_value()
     {

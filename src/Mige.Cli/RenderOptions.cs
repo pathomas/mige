@@ -6,14 +6,6 @@ namespace Mige.Cli;
 
 internal static class RenderOptions
 {
-    // --set names outside CameraRawDefaults.KnownSliders: the crop, the white balance and the modifiers of
-    // sharpening and colour noise reduction.
-    private static readonly HashSet<string> ExtraSetNames = new(StringComparer.Ordinal)
-    {
-        "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "WhiteBalance",
-        "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
-    };
-
     /// <summary>
     /// Removes the render options (<c>--xmp-develop</c>, <c>--exposure</c>, <c>--recover-highlights</c>,
     /// <c>--linear-negative-exposure</c>, <c>--set</c>, <c>--look-dir</c>) from <paramref name="args"/>.
@@ -60,7 +52,7 @@ internal static class RenderOptions
                         error = "--set requires a value (Name=value)";
                         return false;
                     }
-                    if (!TryParseSet(args[++i], out string name, out string value, out error)) return false;
+                    if (!CameraRawSet.TryParse(args[++i], out string name, out string value, out error)) return false;
                     (overrides ??= new Dictionary<string, string>(StringComparer.Ordinal))[name] = value;
                     break;
                 case "--look-dir":
@@ -93,56 +85,6 @@ internal static class RenderOptions
             Overrides: overrides,
             LookDirectories: lookDirs);
         args = [.. rest];
-        return true;
-    }
-
-    private static bool TryParseSet(string text, out string name, out string value, out string? error)
-    {
-        name = value = string.Empty;
-        error = null;
-        int eq = text.IndexOf('=');
-        if (eq <= 0)
-        {
-            error = $"--set expects Name=value, got '{text}'";
-            return false;
-        }
-
-        name = text[..eq];
-        value = text[(eq + 1)..];
-        if (!CameraRawDefaults.KnownSliders.Contains(name) && !ExtraSetNames.Contains(name))
-        {
-            error = $"unknown setting '{name}'; see README for supported names";
-            return false;
-        }
-
-        switch (name)
-        {
-            case "WhiteBalance":
-                if (value.Length == 0)
-                {
-                    error = "--set WhiteBalance expects a value, e.g. 'As Shot' or 'Daylight'";
-                    return false;
-                }
-                // Camera Raw writes exactly "As Shot"; accept it in any case so it reads as the default.
-                if (string.Equals(value, "As Shot", StringComparison.OrdinalIgnoreCase)) value = "As Shot";
-                break;
-            case "HasCrop":
-                if (bool.TryParse(value, out bool b)) value = b ? "True" : "False";
-                else
-                {
-                    error = "--set HasCrop expects True or False";
-                    return false;
-                }
-                break;
-            default:
-                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) || !double.IsFinite(d))
-                {
-                    error = $"--set {name} expects a number, got '{value}'";
-                    return false;
-                }
-                break;
-        }
-
         return true;
     }
 }

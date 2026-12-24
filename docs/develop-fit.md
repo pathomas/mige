@@ -107,9 +107,9 @@ Other options:
 - `--set Name=value` overrides one Camera Raw setting in every file, as
   `mige --set` does, for example `--set WhiteBalance=As Shot` (quote the
   argument) or `--set Exposure2012=0.5`. Repeatable; a later one of the same
-  name wins. The name is a slider (`CameraRawDefaults.KnownSliders`), one of
-  `CameraRawDefaults.OtherChecks` (such as `WhiteBalance`), `HasCrop` or a
-  `Crop...` edge; another name is a usage error. Values are not checked. The
+  name wins. It takes the names and values `mige --set` takes
+  (`CameraRawSet`): the sliders, the crop, `WhiteBalance` and the sharpening
+  and colour noise reduction modifiers; anything else is a usage error. The
   overrides do not change a file's group or whether it is excluded.
 - `--gpu auto` (the default) renders on the GPU when there is one; `on` fails
   without one; `off` uses the CPU.

@@ -30,9 +30,6 @@ internal sealed class RunnerOptions
     private const int DefaultIterations = 2;
     private const int MaxSweepValues = 1000;
 
-    // --set names outside CameraRawDefaults.KnownSliders and OtherChecks.
-    private static readonly string[] CropNames = ["HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight"];
-
     public string SetFolder { get; private set; } = "";
     public string OutFolder { get; private set; } = "";
     public string? Files { get; private set; }
@@ -77,8 +74,12 @@ internal sealed class RunnerOptions
                 case "--where": options.Where.Add(Assignment(arg, Value())); break;
                 case "--set":
                 {
-                    var (name, value) = Assignment(arg, Value());
-                    options.Overrides[SetName(name)] = value;
+                    if (!CameraRawSet.TryParse(Value(), out string name, out string value, out string? problem))
+                    {
+                        throw new UsageException(problem!);
+                    }
+
+                    options.Overrides[name] = value;
                     break;
                 }
                 case "--gpu":
@@ -143,11 +144,6 @@ internal sealed class RunnerOptions
         if (options.SaveRenders && options.Sweep is not null) throw new UsageException("--save-renders cannot be used with --sweep");
         return options;
     }
-
-    private static string SetName(string name) =>
-        CameraRawDefaults.KnownSliders.Contains(name) || CameraRawDefaults.OtherChecks.Contains(name) || CropNames.Contains(name)
-            ? name
-            : throw new UsageException($"unknown --set name '{name}' (expected a crs: setting name, for example Exposure2012 or WhiteBalance)");
 
     private static TuningParameter Known(string name) =>
         DevelopTuning.Known.FirstOrDefault(p => p.Name == name)
