@@ -223,10 +223,10 @@ public class DevelopRendererTests
             <crs:ToneCurvePV2012>{Identity}</crs:ToneCurvePV2012><crs:ToneCurvePV2012Red>{Identity}</crs:ToneCurvePV2012Red>
             <crs:ToneCurvePV2012Green>{Identity}</crs:ToneCurvePV2012Green><crs:ToneCurvePV2012Blue>{Identity}</crs:ToneCurvePV2012Blue>
             """)));
-        // The master curve is applied; the channel curves are not yet.
-        Assert.Equal(["ToneCurvePV2012Blue"], Unapplied(Xmp("", $"""
+        // Real curves are applied; an unusable one is not.
+        Assert.Equal(["ToneCurvePV2012Green"], Unapplied(Xmp("", $"""
             <crs:ToneCurvePV2012>{SCurve}</crs:ToneCurvePV2012><crs:ToneCurvePV2012Red>{Identity}</crs:ToneCurvePV2012Red>
-            <crs:ToneCurvePV2012Blue>{SCurve}</crs:ToneCurvePV2012Blue>
+            <crs:ToneCurvePV2012Blue>{SCurve}</crs:ToneCurvePV2012Blue><crs:ToneCurvePV2012Green><rdf:Seq><rdf:li>128, 128</rdf:li></rdf:Seq></crs:ToneCurvePV2012Green>
             """)));
     }
 

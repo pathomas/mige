@@ -29,7 +29,7 @@ public static class DevelopRenderer
     /// </list>
     /// Only implemented steps are listed, so a step missing here is a failure and not a silent no-op.
     /// </summary>
-    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ColorNoiseStep), typeof(SharpenStep)];
+    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(SharpenStep)];
 
     public static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options)
     {
@@ -148,6 +148,13 @@ public static class DevelopRenderer
             else if (problem is not null) notes.Add(problem);
         }
 
+        // The per-channel point curves work on the 8-bit output, so no profile (HDR included) is in the way.
+        if (ChannelCurveStep.TryCreate(settings, notes.Add) is { } channels)
+        {
+            steps.Add(channels);
+            curvesApplied = [.. curvesApplied, .. channels.CurveNames];
+        }
+
         // The detail steps. Noise is reduced before the crop in Camera Raw, so its radius follows the whole frame.
         var frame = negative.Stage3.Bounds;
         if (ColorNoiseStep.TryCreate(settings, options.EffectiveTuning, (int)Math.Max(frame.W, frame.H),
@@ -264,9 +271,9 @@ public static class DevelopRenderer
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
     // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric (with its
-    // valid splits) and master point curve names in curvesApplied, Saturation and Vibrance when their look
-    // table was, the look, sharpening and colour noise reduction, the white-balance names that went into the
-    // target white, and the crop names when HasCrop is True. CropAngle stays listed because the crop is
+    // valid splits), master and per-channel point curve names in curvesApplied, Saturation and Vibrance when
+    // their look table was, the look, sharpening and colour noise reduction, the white-balance names that
+    // went into the target white, and the crop names when HasCrop is True. CropAngle stays listed because the crop is
     // applied without its rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal
     // (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its value is
     // the one that does nothing, so an explicit override is never dropped silently. The names in balanceMissed
