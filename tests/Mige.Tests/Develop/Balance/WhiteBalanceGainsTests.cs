@@ -70,6 +70,15 @@ public sealed class WhiteBalanceGainsTests(ITestOutputHelper output)
         Assert.True(double.IsFinite(r) && r > 0 && double.IsFinite(b) && b > 0);
     }
 
+    [GoldenFact]
+    public void Degenerate_target_white_has_a_bounded_blue_gain()
+    {
+        var (r, b) = WhiteBalanceGains.For(P, S, new(2000, 150));
+        output.WriteLine($"2000 K tint 150: red {r}, blue {b}");
+        Assert.True(double.IsFinite(b) && b > 0);
+        Assert.True(b <= 1000, $"blue gain {b}");
+    }
+
     // A fresh profile with no illuminants: CopyForEdit is a shallow copy, so removing the matrices from a
     // copy would remove them from the sample's profile too.
     private static DngCameraProfile ProfileWithoutMatrices() => new();

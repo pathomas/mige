@@ -34,11 +34,17 @@ public static class WhiteBalanceGains
         Stage3Renderer.ResolveWhiteXy(profile, shared)
         ?? throw new ArgumentException("White balance needs a profile with a colour matrix.", nameof(profile));
 
-    /// <summary>The camera values of <paramref name="white"/>, largest 1, as AsShotNeutral states them.</summary>
+    /// <summary>
+    /// The camera values of <paramref name="white"/>, largest 1 and each pinned to [0.001, 1], as the render
+    /// builds its camera white (native <c>dng_color_spec</c>). Without the pin an extreme white (2000 K,
+    /// tint +150) has a camera value near 0, and so a gain in the hundreds of thousands.
+    /// </summary>
     private static (double R, double G, double B) Neutral(DngCameraProfile profile, DngShared shared, XyCoord white)
     {
         var camera = CameraWhitePoint.FindXyzToCamera(profile, shared, white).ColorMatrix * white.ToXyz();
         double max = camera.MaxEntry();
-        return (camera[0] / max, camera[1] / max, camera[2] / max);
+        return (Pin(camera[0]), Pin(camera[1]), Pin(camera[2]));
+
+        double Pin(double value) => Math.Clamp(value / max, 0.001, 1.0);
     }
 }
