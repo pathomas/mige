@@ -125,7 +125,7 @@ public class SharpenStepTests
         Assert.Equal(3.0, tuned.Sigma, 1e-12);
     }
 
-    [Theory, InlineData(null), InlineData("0"), InlineData("abc"), InlineData("NaN")]
+    [Theory, InlineData(null), InlineData("0")]
     public void Zero_or_absent_sharpness_gives_no_step(string? amount)
     {
         DevelopSettings s = amount is null ? DevelopSettings.Empty : Settings(("Sharpness", amount));
@@ -133,6 +133,17 @@ public class SharpenStepTests
         s = s.With(new Dictionary<string, string> { ["SharpenRadius"] = "abc" });
 
         Assert.Null(SharpenStep.TryCreate(s, DevelopTuning.Defaults, NoNote));
+    }
+
+    [Theory, InlineData("abc"), InlineData("NaN")]
+    public void A_non_numeric_sharpness_gives_no_step_and_a_note(string amount)
+    {
+        var notes = new List<string>();
+
+        Assert.Null(SharpenStep.TryCreate(
+            Settings(("Sharpness", amount), ("SharpenRadius", "abc")), DevelopTuning.Defaults, notes.Add));
+
+        Assert.Equal(["Sharpness is not a number; not applied"], notes);
     }
 
     [Theory]

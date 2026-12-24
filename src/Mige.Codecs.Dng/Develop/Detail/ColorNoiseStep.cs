@@ -1,3 +1,4 @@
+using System.Globalization;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng.Develop.Detail;
@@ -20,18 +21,18 @@ public sealed class ColorNoiseStep : IPostRenderStep
 
     /// <summary>
     /// The step for <paramref name="s"/>, or null when there is nothing to do: <c>ColorNoiseReduction</c> is
-    /// absent, not a number or not above 0, or the radius rounds to 0 pixels.
+    /// absent or not above 0; or, with a note, it is not a number or the radius rounds to 0 pixels.
     /// </summary>
     /// <param name="frameMaxSide">
     /// The longer side of the whole rendered frame, before any crop (Camera Raw denoises before it crops).
     /// </param>
-    /// <param name="note">Receives a message for a value that was clamped or replaced by its default.</param>
+    /// <param name="note">
+    /// Receives a message for a value that was clamped or replaced by its default, or why there is no step.
+    /// </param>
     public static ColorNoiseStep? TryCreate(DevelopSettings s, DevelopTuning tuning, int frameMaxSide,
         Action<string> note)
     {
-        if (!s.TryGetDouble("ColorNoiseReduction", out double amount)) return null;
-        amount = DetailSettings.Clamp("ColorNoiseReduction", amount, 0, 100, note);
-        if (amount <= 0) return null;
+        if (!DetailSettings.TryAmount(s, "ColorNoiseReduction", 100, note, out double amount)) return null;
 
         double detail = DetailSettings.Modifier(s, "ColorNoiseReductionDetail", 50, 0, 100, note);
         double smoothness = DetailSettings.Modifier(s, "ColorNoiseReductionSmoothness", 50, 0, 100, note);
@@ -39,7 +40,11 @@ public sealed class ColorNoiseStep : IPostRenderStep
         int radius = (int)Math.Round(
             tuning["Detail.ChromaRadius"] * amount / 25 * (1 + smoothness / 100) * frameMaxSide / 6000,
             MidpointRounding.AwayFromZero);
-        if (radius <= 0) return null;
+        if (radius <= 0)
+        {
+            note(string.Create(CultureInfo.InvariantCulture, $"radius rounds to 0 at {frameMaxSide:G} px; not applied"));
+            return null;
+        }
 
         // More detail: a smaller epsilon, so the filter follows Y more closely.
         float epsilon = (float)(tuning["Detail.ChromaEpsilon"] * Math.Pow(2, (50 - detail) / 25));
@@ -50,8 +55,7 @@ public sealed class ColorNoiseStep : IPostRenderStep
     {
         var (y, cb, cr) = Luma.Split(image);
         int width = image.Width, height = image.Height;
-        cb = GuidedFilter.Apply(y, cb, width, height, Radius, Epsilon);
-        cr = GuidedFilter.Apply(y, cr, width, height, Radius, Epsilon);
+        (cb, cr) = GuidedFilter.ApplyPair(y, cb, cr, width, height, Radius, Epsilon);
         return Luma.Join(width, height, y, cb, cr);
     }
 }

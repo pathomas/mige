@@ -460,6 +460,15 @@ and applies the ones it supports:
   1.0: at -100 muted colours lose most of their saturation, but outside skin
   hues only true greys reach zero. Large and negative values have not been
   compared with Camera Raw.
+  Also sharpening (`Sharpness`, `SharpenRadius`, `SharpenDetail`,
+  `SharpenEdgeMasking`) and colour noise reduction (`ColorNoiseReduction`,
+  `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`), as CPU steps
+  on the rendered image, after the crop. Their coefficients are not fitted
+  yet. Camera Raw's defaults (`Sharpness` 40, `ColorNoiseReduction` 25) are
+  applied like any other value; 0 turns a step off. A value that is out of
+  range or not a number, or a noise radius that rounds to 0 pixels on a small
+  image, is named in a `sharpening: ...` or `colour noise reduction: ...`
+  note.
 - **Reported, not applied:** these are named in one line on stderr,
   `note: Camera Raw settings not applied: ...`, when present and not at their
   default:
@@ -467,8 +476,7 @@ and applies the ones it supports:
     HSL, parametric curve, vignette, grain, colour
     grading, calibration, crop angle, lens profile and corrections,
     perspective, HDR edit mode).
-    `Sharpness` and `ColorNoiseReduction` are reported whenever non-zero,
-    because Mige does no sharpening or noise reduction yet. A colour-grade or
+    A colour-grade or
     split-toning hue counts only when its saturation is non-zero; Temperature
     and Tint count only with a white balance other than As Shot; `CropAngle`
     counts only with `HasCrop=True`;
@@ -496,7 +504,7 @@ and applies the ones it supports:
   `process version <v> settings (pre-2012) are not supported`.
 - **No effect:** metadata (versions, file name, digests such as
   `CameraProfileDigest`, lens profile names, crop constraints) and modifiers that only shape a reported
-  setting (sharpening radius, noise-reduction detail, grain size, ...) are
+  setting (luminance noise-reduction detail, grain size, ...) are
   never reported. Each one is listed in `CameraRawDefaults.NoEffect`.
 
 Where the settings come from, highest priority first:
@@ -535,7 +543,9 @@ Names that are not yet applied are still accepted and are reported in the
 - HSL luminance: `LuminanceAdjustmentRed`, `LuminanceAdjustmentOrange`, `LuminanceAdjustmentYellow`, `LuminanceAdjustmentGreen`, `LuminanceAdjustmentAqua`, `LuminanceAdjustmentBlue`, `LuminanceAdjustmentPurple`, `LuminanceAdjustmentMagenta`
 - Parametric curve: `ParametricShadows`, `ParametricDarks`,
   `ParametricLights`, `ParametricHighlights`
-- Detail: `Sharpness`, `LuminanceSmoothing`, `ColorNoiseReduction`
+- Detail: `Sharpness`, `SharpenRadius`, `SharpenDetail`,
+  `SharpenEdgeMasking`, `LuminanceSmoothing`, `ColorNoiseReduction`,
+  `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`
 - Effects: `PostCropVignetteAmount`, `GrainAmount`, `Glow`, `ReshapeAmount`
 - Colour grading: `SplitToningShadowSaturation`,
   `SplitToningHighlightSaturation`, `ColorGradeMidtoneSat`,
@@ -552,13 +562,14 @@ Names that are not yet applied are still accepted and are reported in the
 - HDR: `HDREditMode`
 - Crop: `HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`
 
-The list is `CameraRawDefaults.KnownSliders` plus the crop and white-balance
-names.
+The list is `CameraRawDefaults.KnownSliders` plus the crop, white-balance and
+detail modifier names.
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
 (`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders,
 Vibrance, Saturation and the look are part of the colour render and work on both;
-the crop is applied afterwards on the CPU.
+the crop, colour noise reduction and
+sharpening are applied afterwards on the CPU.
 
 ## Tools
 

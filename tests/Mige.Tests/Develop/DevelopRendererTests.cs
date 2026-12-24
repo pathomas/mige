@@ -49,8 +49,8 @@ public class DevelopRendererTests
 
     [GoldenFact]
     public void Lists_active_sliders_it_does_not_apply_in_known_order() =>
-        Assert.Equal(["Texture", "Clarity2012", "Dehaze", "Sharpness"],
-            DevelopRenderer.Plan(N, Settings(("Dehaze", 10), ("Sharpness", 40), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
+        Assert.Equal(["Texture", "Clarity2012", "Dehaze", "LuminanceSmoothing"],
+            DevelopRenderer.Plan(N, Settings(("Dehaze", 10), ("LuminanceSmoothing", 40), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
                 new(ApplyXmpDevelop: true)).Unapplied);
 
     [GoldenFact]
@@ -308,6 +308,8 @@ public class DevelopRendererTests
         Assert.NotNull(p.Settings.Look);
         // Holds with or without Camera Raw profiles installed: a missing table is the only table note.
         Assert.All(p.Notes.Where(n => n.Contains("table not found")), n => Assert.StartsWith("look '", n));
-        Assert.All(p.Notes.Where(n => !n.Contains("table not found") && !n.StartsWith("crop")), n => Assert.Contains("not applied:", n));
+        Assert.All(p.Notes.Where(n => !n.Contains("table not found") && !n.StartsWith("crop")
+            // The 96 px sample is too small for the colour noise radius.
+            && !n.StartsWith("colour noise reduction:")), n => Assert.Contains("not applied:", n));
     }
 }

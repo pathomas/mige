@@ -20,11 +20,24 @@ public static class GaussianBlur
         float[] kernel = Kernel(sigma);
         int half = kernel.Length / 2;
         float[] source = input.ToArray();
+        // The inner loops index arrays and call nothing, which keeps them fast in a Debug build too.
         var rows = new float[source.Length];
         Parallel.For(0, height, y =>
         {
             int row = y * width;
-            for (int x = 0; x < width; x++)
+            // Between the borders every tap is inside the row and needs no clamp.
+            int first = Math.Min(half, width), last = Math.Max(first, width - half);
+            for (int x = 0; x < first; x++) Clamped(x);
+            for (int x = first; x < last; x++)
+            {
+                float sum = 0;
+                for (int k = 0, n = row + x - half; k < kernel.Length; k++, n++) sum += kernel[k] * source[n];
+                rows[row + x] = sum;
+            }
+
+            for (int x = last; x < width; x++) Clamped(x);
+
+            void Clamped(int x)
             {
                 float sum = 0;
                 for (int k = -half; k <= half; k++) sum += kernel[k + half] * source[row + Math.Clamp(x + k, 0, width - 1)];
@@ -35,12 +48,11 @@ public static class GaussianBlur
         var result = new float[source.Length];
         Parallel.For(0, height, y =>
         {
-            Span<float> target = result.AsSpan(y * width, width);
             for (int k = -half; k <= half; k++)
             {
                 float weight = kernel[k + half];
-                ReadOnlySpan<float> from = rows.AsSpan(Math.Clamp(y + k, 0, height - 1) * width, width);
-                for (int x = 0; x < width; x++) target[x] += weight * from[x];
+                int from = Math.Clamp(y + k, 0, height - 1) * width;
+                for (int n = y * width, end = n + width; n < end; n++, from++) result[n] += weight * rows[from];
             }
         });
         return result;

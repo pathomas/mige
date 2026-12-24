@@ -30,15 +30,15 @@ public sealed class SharpenStep : IPostRenderStep
     public double Sigma { get; }
 
     /// <summary>
-    /// The step for <paramref name="s"/>, or null when there is nothing to do: <c>Sharpness</c> is absent,
-    /// not a number or not above 0.
+    /// The step for <paramref name="s"/>, or null when there is nothing to do: <c>Sharpness</c> is absent or
+    /// not above 0; or, with a note, it is not a number.
     /// </summary>
-    /// <param name="note">Receives a message for a value that was clamped or replaced by its default.</param>
+    /// <param name="note">
+    /// Receives a message for a value that was clamped or replaced by its default, or why there is no step.
+    /// </param>
     public static SharpenStep? TryCreate(DevelopSettings s, DevelopTuning tuning, Action<string> note)
     {
-        if (!s.TryGetDouble("Sharpness", out double sharpness)) return null;
-        sharpness = DetailSettings.Clamp("Sharpness", sharpness, 0, 150, note);
-        if (sharpness <= 0) return null;
+        if (!DetailSettings.TryAmount(s, "Sharpness", 150, note, out double sharpness)) return null;
 
         double radius = DetailSettings.Modifier(s, "SharpenRadius", 1, 0.5, 3, note);
         double detail = DetailSettings.Modifier(s, "SharpenDetail", 25, 0, 100, note);

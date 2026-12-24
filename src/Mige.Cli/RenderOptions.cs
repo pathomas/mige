@@ -6,10 +6,12 @@ namespace Mige.Cli;
 
 internal static class RenderOptions
 {
-    // --set names outside CameraRawDefaults.KnownSliders: the crop and the white balance.
+    // --set names outside CameraRawDefaults.KnownSliders: the crop, the white balance and the modifiers of
+    // sharpening and colour noise reduction.
     private static readonly HashSet<string> ExtraSetNames = new(StringComparer.Ordinal)
     {
         "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "WhiteBalance",
+        "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
     };
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Globalization;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng.Develop.Color;
+using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Tone;
 
 namespace Mige.Codecs.Dng.Develop;
@@ -9,6 +10,26 @@ namespace Mige.Codecs.Dng.Develop;
 /// <summary>Turns Camera Raw settings and render options into a <see cref="DevelopPlan"/>.</summary>
 public static class DevelopRenderer
 {
+    /// <summary>
+    /// The order post-render steps run in; <see cref="Plan"/> sorts by it. The whole fixed order, so that
+    /// a later step goes in at its place:
+    /// <list type="number">
+    /// <item>Crop (rotation included, M8)</item>
+    /// <item>Per-channel point curves (M8)</item>
+    /// <item>Colour noise reduction (M6)</item>
+    /// <item>Luminance noise reduction (M9)</item>
+    /// <item>Dehaze (M9)</item>
+    /// <item>Clarity / Texture (M9)</item>
+    /// <item>Local Highlights/Shadows (M9)</item>
+    /// <item>Colour grading (M9)</item>
+    /// <item>Sharpening (M6)</item>
+    /// <item>Vignette (M9)</item>
+    /// <item>Grain (M9)</item>
+    /// </list>
+    /// Only implemented steps are listed, so a step missing here is a failure and not a silent no-op.
+    /// </summary>
+    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ColorNoiseStep), typeof(SharpenStep)];
+
     public static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options)
     {
         ArgumentNullException.ThrowIfNull(negative);
@@ -110,6 +131,19 @@ public static class DevelopRenderer
             else if (problem is not null) notes.Add(problem);
         }
 
+        // The detail steps. Noise is reduced before the crop in Camera Raw, so its radius follows the whole frame.
+        var frame = negative.Stage3.Bounds;
+        if (ColorNoiseStep.TryCreate(settings, options.EffectiveTuning, (int)Math.Max(frame.W, frame.H),
+                note => notes.Add($"colour noise reduction: {note}")) is { } noise)
+        {
+            steps.Add(noise);
+        }
+
+        if (SharpenStep.TryCreate(settings, options.EffectiveTuning, note => notes.Add($"sharpening: {note}")) is { } sharpen)
+        {
+            steps.Add(sharpen);
+        }
+
         var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
@@ -117,7 +151,17 @@ public static class DevelopRenderer
             unapplied.Add("CameraProfile");
         }
 
-        return new DevelopPlan(negative, renderSettings, steps, unapplied, notes, Unrecognised(settings));
+        return new DevelopPlan(negative, renderSettings, steps.OrderBy(Position).ToList(), unapplied, notes, Unrecognised(settings));
+    }
+
+    private static int Position(IPostRenderStep step)
+    {
+        for (int i = 0; i < PostStepOrder.Count; i++)
+        {
+            if (PostStepOrder[i] == step.GetType()) return i;
+        }
+
+        throw new InvalidOperationException($"post step {step.GetType().Name} is not in {nameof(PostStepOrder)}");
     }
 
     // The look's Amount, in Camera Raw's range of 0 to 2; a value that is not a number is the full look.
@@ -133,8 +177,15 @@ public static class DevelopRenderer
         return clamped;
     }
 
+    // Read by the detail steps, which apply them or say in a note why not.
+    private static readonly string[] DetailNames =
+    [
+        "Sharpness", "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
+        "ColorNoiseReduction", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
+    ];
+
     // Names Plan applies outside KnownSliders and OtherChecks (CameraProfile goes with LookTable).
-    private static readonly HashSet<string> AppliedElsewhere = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> AppliedElsewhere = new(DetailNames, StringComparer.Ordinal)
     {
         "Exposure2012", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look", "CameraProfile", "LookTable",
     };
@@ -165,14 +216,15 @@ public static class DevelopRenderer
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
     // Applied so far: Exposure2012, the tone sliders when their curve was built, Saturation and Vibrance
-    // when their look table was, the look, and the crop names when HasCrop is True. CropAngle stays listed
+    // when their look table was, the look, sharpening and colour noise reduction, and the crop names when
+    // HasCrop is True. CropAngle stays listed
     // because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends
     // CameraProfile last). A --set name the plan does not apply is listed unless its value is the one
     // that does nothing, so an explicit override is never dropped silently.
     private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied)
     {
         bool Applied(string name) =>
-            name is "Exposure2012" or "CameraProfile" || (toneApplied && ToneSliders.Names.Contains(name))
+            name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
             || (colourApplied && ColorSliders.Names.Contains(name))
             || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)

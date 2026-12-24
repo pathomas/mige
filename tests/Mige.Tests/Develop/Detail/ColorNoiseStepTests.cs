@@ -80,11 +80,27 @@ public class ColorNoiseStepTests
     [Fact]
     public void A_radius_that_rounds_to_zero_gives_no_step()
     {
+        var notes = new List<string>();
+
         Assert.Null(ColorNoiseStep.TryCreate(
-            Settings(("ColorNoiseReduction", "25")), DevelopTuning.Defaults, 300, NoNote));
+            Settings(("ColorNoiseReduction", "25")), DevelopTuning.Defaults, 300, notes.Add));
+
+        Assert.Equal(["radius rounds to 0 at 300 px; not applied"], notes);
     }
 
-    [Theory, InlineData(null), InlineData("0"), InlineData("abc"), InlineData("NaN")]
+    [Theory, InlineData("abc"), InlineData("NaN")]
+    public void A_non_numeric_amount_gives_no_step_and_a_note(string amount)
+    {
+        var notes = new List<string>();
+
+        Assert.Null(ColorNoiseStep.TryCreate(
+            Settings(("ColorNoiseReduction", amount), ("ColorNoiseReductionDetail", "abc")),
+            DevelopTuning.Defaults, 6000, notes.Add));
+
+        Assert.Equal(["ColorNoiseReduction is not a number; not applied"], notes);
+    }
+
+    [Theory, InlineData(null), InlineData("0")]
     public void Zero_or_absent_amount_gives_no_step(string? amount)
     {
         DevelopSettings s = amount is null ? DevelopSettings.Empty : Settings(("ColorNoiseReduction", amount));

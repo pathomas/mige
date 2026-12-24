@@ -26,6 +26,16 @@ public class RenderOptionsTests
     }
 
     [Fact]
+    public void Set_accepts_the_detail_modifiers()
+    {
+        string[] args = ["--set", "SharpenRadius=2", "--set", "SharpenDetail=30", "--set", "SharpenEdgeMasking=10",
+            "--set", "ColorNoiseReductionDetail=60", "--set", "ColorNoiseReductionSmoothness=10"];
+        var o = Extract(ref args);
+        Assert.Equal(["ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness", "SharpenDetail", "SharpenEdgeMasking", "SharpenRadius"],
+            o.Overrides!.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Xmp_develop()
     {
         string[] args = ["a.dng", "--xmp-develop", "b.jpg"];

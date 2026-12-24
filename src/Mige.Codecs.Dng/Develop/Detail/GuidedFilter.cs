@@ -14,73 +14,118 @@ public static class GuidedFilter
     public static float[] Apply(ReadOnlySpan<float> guide, ReadOnlySpan<float> input, int width, int height,
         int radius, float epsilon)
     {
-        Plane.CheckLength(guide.Length, width, height, nameof(guide));
-        Plane.CheckLength(input.Length, width, height, nameof(input));
+        Check(guide.Length, input.Length, width, height, radius, epsilon);
+        return radius == 0 || input.Length == 0
+            ? input.ToArray()
+            : Filter(guide.ToArray(), [input.ToArray()], width, height, radius, epsilon)[0];
+    }
+
+    // Apply to two inputs with one guide, whose mean and variance are then computed once.
+    internal static (float[] First, float[] Second) ApplyPair(ReadOnlySpan<float> guide, ReadOnlySpan<float> first,
+        ReadOnlySpan<float> second, int width, int height, int radius, float epsilon)
+    {
+        Check(guide.Length, first.Length, width, height, radius, epsilon);
+        Plane.CheckLength(second.Length, width, height, nameof(second));
+        if (radius == 0 || first.Length == 0) return (first.ToArray(), second.ToArray());
+
+        var results = Filter(guide.ToArray(), [first.ToArray(), second.ToArray()], width, height, radius, epsilon);
+        return (results[0], results[1]);
+    }
+
+    private static void Check(int guide, int input, int width, int height, int radius, float epsilon)
+    {
+        Plane.CheckLength(guide, width, height, nameof(guide));
+        Plane.CheckLength(input, width, height, nameof(input));
         ArgumentOutOfRangeException.ThrowIfNegative(radius);
         if (!(epsilon > 0) || !float.IsFinite(epsilon))
         {
             throw new ArgumentOutOfRangeException(nameof(epsilon), epsilon, "must be positive and finite");
         }
+    }
 
-        if (radius == 0 || input.Length == 0) return input.ToArray();
-
+    // The inputs' buffers are overwritten.
+    private static float[][] Filter(float[] i, float[][] inputs, int width, int height, int radius, float epsilon)
+    {
         // A wider window than the image covers nothing more, and this keeps x + radius from overflowing.
         radius = Math.Min(radius, Math.Max(width, height));
 
-        float[] i = guide.ToArray(), p = input.ToArray();
         var temp = new float[i.Length];
         var meanI = (float[])i.Clone();
         var corrI = new float[i.Length];
-        var corrIp = new float[i.Length];
         Parallel.For(0, height, y =>
         {
-            for (int n = y * width, end = n + width; n < end; n++)
-            {
-                corrI[n] = i[n] * i[n];
-                corrIp[n] = i[n] * p[n];
-            }
+            for (int n = y * width, end = n + width; n < end; n++) corrI[n] = i[n] * i[n];
         });
-
-        var meanP = p; // p is not read again, so its mean takes its buffer
         Box(meanI, temp, width, height, radius);
-        Box(meanP, temp, width, height, radius);
         Box(corrI, temp, width, height, radius);
-        Box(corrIp, temp, width, height, radius);
 
-        // a takes corr_Ip's buffer and b takes mean_p's.
-        float[] a = corrIp, b = meanP;
-        Parallel.For(0, height, y =>
+        var results = new float[inputs.Length][];
+        for (int k = 0; k < inputs.Length; k++)
         {
-            for (int n = y * width, end = n + width; n < end; n++)
+            float[] p = inputs[k];
+            var corrIp = new float[i.Length];
+            Parallel.For(0, height, y =>
             {
-                double mean = meanI[n];
-                double variance = Math.Max(0, corrI[n] - mean * mean); // rounding can take it below 0
-                double slope = (corrIp[n] - mean * meanP[n]) / (variance + epsilon);
-                b[n] = (float)(meanP[n] - slope * mean);
-                a[n] = (float)slope;
-            }
-        });
+                for (int n = y * width, end = n + width; n < end; n++) corrIp[n] = i[n] * p[n];
+            });
 
-        Box(a, temp, width, height, radius);
-        Box(b, temp, width, height, radius);
+            var meanP = p; // p is not read again, so its mean takes its buffer
+            Box(meanP, temp, width, height, radius);
+            Box(corrIp, temp, width, height, radius);
 
-        Parallel.For(0, height, y =>
-        {
-            for (int n = y * width, end = n + width; n < end; n++) temp[n] = a[n] * i[n] + b[n];
-        });
-        return temp;
+            // a takes corr_Ip's buffer and b takes mean_p's.
+            float[] a = corrIp, b = meanP;
+            Parallel.For(0, height, y =>
+            {
+                for (int n = y * width, end = n + width; n < end; n++)
+                {
+                    double mean = meanI[n];
+                    double variance = Math.Max(0, corrI[n] - mean * mean); // rounding can take it below 0
+                    double slope = (corrIp[n] - mean * meanP[n]) / (variance + epsilon);
+                    b[n] = (float)(meanP[n] - slope * mean);
+                    a[n] = (float)slope;
+                }
+            });
+
+            Box(a, temp, width, height, radius);
+            Box(b, temp, width, height, radius);
+
+            // The result takes a's buffer.
+            Parallel.For(0, height, y =>
+            {
+                for (int n = y * width, end = n + width; n < end; n++) a[n] = a[n] * i[n] + b[n];
+            });
+            results[k] = a;
+        }
+
+        return results;
     }
 
     // Replaces each value by the mean of its clipped window: running sums in double along the rows, then
     // down the columns. A clipped window is a rectangle, so the mean of the row means is its mean.
+    // The inner loops index arrays and call nothing, which keeps them fast in a Debug build too.
     private static void Box(float[] plane, float[] temp, int width, int height, int radius)
     {
         Parallel.For(0, height, y =>
         {
             int row = y * width;
             double sum = 0;
-            for (int x = 0; x < Math.Min(radius, width); x++) sum += plane[row + x];
-            for (int x = 0; x < width; x++)
+            for (int x = 0, end = Math.Min(radius, width); x < end; x++) sum += plane[row + x];
+
+            // Between the borders the window is whole: one value enters, one leaves.
+            int first = Math.Min(radius + 1, width), last = Math.Max(first, width - radius);
+            for (int x = 0; x < first; x++) Step(x);
+            double whole = 2 * radius + 1;
+            for (int n = row + first, end = row + last; n < end; n++)
+            {
+                sum += plane[n + radius];
+                sum -= plane[n - radius - 1];
+                temp[n] = (float)(sum / whole);
+            }
+
+            for (int x = last; x < width; x++) Step(x);
+
+            void Step(int x)
             {
                 if (x + radius < width) sum += plane[row + x + radius];
                 if (x - radius - 1 >= 0) sum -= plane[row + x - radius - 1];
@@ -92,29 +137,26 @@ public static class GuidedFilter
         Parallel.For(0, (width + Strip - 1) / Strip, strip =>
         {
             int x0 = strip * Strip, columns = Math.Min(Strip, width - x0);
-            Span<double> sums = stackalloc double[Strip];
-            sums.Clear();
+            var sums = new double[columns];
             for (int y = 0; y < Math.Min(radius, height); y++)
             {
-                for (int x = 0; x < columns; x++) sums[x] += temp[y * width + x0 + x];
+                for (int x = 0, n = y * width + x0; x < columns; x++, n++) sums[x] += temp[n];
             }
 
             for (int y = 0; y < height; y++)
             {
                 if (y + radius < height)
                 {
-                    int entering = (y + radius) * width + x0;
-                    for (int x = 0; x < columns; x++) sums[x] += temp[entering + x];
+                    for (int x = 0, n = (y + radius) * width + x0; x < columns; x++, n++) sums[x] += temp[n];
                 }
 
                 if (y - radius - 1 >= 0)
                 {
-                    int leaving = (y - radius - 1) * width + x0;
-                    for (int x = 0; x < columns; x++) sums[x] -= temp[leaving + x];
+                    for (int x = 0, n = (y - radius - 1) * width + x0; x < columns; x++, n++) sums[x] -= temp[n];
                 }
 
-                int count = Math.Min(height - 1, y + radius) - Math.Max(0, y - radius) + 1;
-                for (int x = 0; x < columns; x++) plane[y * width + x0 + x] = (float)(sums[x] / count);
+                double count = Math.Min(height - 1, y + radius) - Math.Max(0, y - radius) + 1;
+                for (int x = 0, n = y * width + x0; x < columns; x++, n++) plane[n] = (float)(sums[x] / count);
             }
         });
     }

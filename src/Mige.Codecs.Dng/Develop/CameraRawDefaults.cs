@@ -27,8 +27,8 @@ public static class CameraRawDefaults
     /// <summary>
     /// <c>crs:</c> names that change nothing on their own, so they are never reported: metadata
     /// (versions, file names, digests, profile and lens-profile identification, crop constraints) and
-    /// modifiers that only shape another setting which is itself reported when active (sharpening
-    /// radius and detail, noise-reduction detail, parametric splits, grain size, vignette shape, defringe
+    /// modifiers that only shape another setting which is itself reported when active (luminance
+    /// noise-reduction detail, parametric splits, grain size, vignette shape, defringe
     /// hue ranges, colour-grade blending and balance, the SDR sliders of HDR editing, point-colour variance).
     /// The reference-set closure test fails on any non-default name in none of: applied, reported, this list.
     /// </summary>
@@ -39,8 +39,6 @@ public static class CameraRawDefaults
         "CameraProfileDigest", "AutoToneDigest", "AutoToneDigestNoSat", "ToneCurveName2012", "UUID", "DepthMapInfo", "CropConstrainToUnitSquare", "CropConstrainToWarp",
         "LensProfileSetup", "LensProfileName", "LensProfileFilename", "LensProfileDigest", "LensProfileIsEmbedded",
         // modifiers of a reported setting
-        "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
-        "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
         "LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast",
         "ParametricShadowSplit", "ParametricMidtoneSplit", "ParametricHighlightSplit",
         "ColorGradeBlending", "SplitToningBalance", "GrainSize", "GrainFrequency",
@@ -138,7 +136,7 @@ public static class CameraRawDefaults
 
         if (!s.TryGetDouble(name, out double value)) return false;
 
-        // Camera Raw's defaults for these are real processing that Mige does not do yet, so any non-zero counts.
+        // Camera Raw's defaults for these two are real processing, so the value that does nothing is 0.
         double def = name is "Sharpness" or "ColorNoiseReduction" ? 0 : Defaults.GetValueOrDefault(name, 0);
         return value != def;
     }
