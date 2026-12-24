@@ -142,6 +142,15 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
     }
 
     [GoldenFact]
+    public void Out_of_range_highlights_are_noted_once()
+    {
+        // Highlights2012 is read by the global curve and by LocalToneStep; the clamp is noted once.
+        var plan = Plan(Prepare("21_orientation_1"), Settings(("Highlights2012", "150")));
+
+        Assert.Equal("Highlights2012 150 clamped to 100", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
     public void Non_numeric_tone_value_gets_no_clamp_note()
     {
         var plan = Plan(Prepare("21_orientation_1"), Settings(("Contrast2012", "abc")));
@@ -157,6 +166,42 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
         var plan = Plan(n, Settings(("Contrast2012", "150")));
 
         Assert.Equal("tone sliders not applied: no camera profile", Assert.Single(plan.Notes));
+    }
+
+    [GpuFact]
+    public void Look_and_tone_together()
+    {
+        var n = Prepare("21_orientation_1");
+
+        var plan = DevelopRenderer.Plan(n, WithInlineLook("""crs:Contrast2012="50" """), new(ApplyXmpDevelop: true, LookDirectories: []));
+
+        // The look is set, and the one profile override carries the tone curve, built as without the look.
+        Assert.NotNull(plan.Settings.Look?.Table);
+        var toneOnly = Plan(n, Settings(("Contrast2012", "50")));
+        Assert.Equal(toneOnly.Settings.ProfileOverride!.ToneCurve!, plan.Settings.ProfileOverride!.ToneCurve!);
+        Assert.Empty(plan.Notes);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Unrecognised);
+        using var gpu = new GpuDngRenderBackend();
+        Assert.True(gpu.IsAvailable, "GPU backend reports no device");
+        Assert.True(gpu.CanRender(n, plan.Settings), "GPU backend declines a plan with a look and a tone curve");
+    }
+
+    // A packet with the given crs: attributes and crs:Look naming a small inline look table (crs:Table_<digest>).
+    private static DevelopSettings WithInlineLook(string crsAttributes)
+    {
+        var data = new float[4 * 3 * 1 * 3];
+        for (int i = 0; i < data.Length; i += 3) { data[i] = 10 * (i % 5); data[i + 1] = 1.2f; data[i + 2] = 0.9f; }
+        var table = new XmpLookTable(new HueSatMap(4, 3, 1, data), 1.0, 1.0, 0);
+        string digest = XmpBigTable.Digest(table);
+        return DevelopSettings.Parse(System.Text.Encoding.UTF8.GetBytes($"""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {crsAttributes}
+             crs:Table_{digest}="{XmpBigTable.EncodeLookTable(table)}">
+            <crs:Look><rdf:Description crs:Name="Mige Test Look" crs:Amount="1"><crs:Parameters>
+            <rdf:Description crs:LookTable="{digest}"/></crs:Parameters></rdf:Description></crs:Look>
+            </rdf:Description></rdf:RDF></x:xmpmeta>
+            """));
     }
 
     [GoldenFact]

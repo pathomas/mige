@@ -4,6 +4,7 @@ using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Tone;
 using Mige.Tests.Support;
 using Xunit.Abstractions;
 
@@ -25,13 +26,13 @@ public class CameraRawClosureTests(ITestOutputHelper output)
     // --set crop value without HasCrop is reported by the plan, but embedded XMP has no --set). The look
     // is resolved and rendered, and its own problems are separate notes. CameraProfile and its LookTable
     // are classified per file below (applied when they name the rendered profile).
-    private static readonly HashSet<string> Applied = new(StringComparer.Ordinal)
-    {
-        "Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012", "Vibrance", "Saturation", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look",
+    private static readonly HashSet<string> Applied = new(
+    [
+        "Exposure2012", .. ToneSliders.Names, "Vibrance", "Saturation", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look",
         "Sharpness", "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
         "ColorNoiseReduction", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
         "ParametricLights", "ParametricHighlights",
-    };
+    ], StringComparer.Ordinal);
 
     [ReferenceSetFact]
     public void Every_non_default_setting_in_the_reference_set_is_applied_reported_or_has_no_effect()

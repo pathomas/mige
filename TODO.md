@@ -260,7 +260,7 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 - [x] XMP: decode-level tests for an unreadable sidecar, malformed embedded
   XMP, and overrides without `--xmp-develop`; several top-level
   `rdf:Description` elements; NaN/Infinity `--exposure` rows.
-- [ ] Tone: a plan-level look + tone test (and GPU `CanRender` with both);
+- [x] Tone: a plan-level look + tone test (and GPU `CanRender` with both);
   the closure test lists the tone names as literals (use
   `ToneSliders.Names`); pin the tuning in the Whites half of
   `Whites_and_blacks_move_the_ends`.
