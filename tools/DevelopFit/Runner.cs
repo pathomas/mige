@@ -58,6 +58,26 @@ public static class Runner
         }
     }
 
+    /// <summary>The most mean ΔE2000 a detail fit may give up against its starting values.</summary>
+    private const double DetailDeltaEAllowance = 0.05;
+
+    /// <summary>
+    /// The objective of <c>--objective detail</c>: the mean of <c>|ln DetailRatio|</c> over the rows with a
+    /// finite, positive ratio. +∞ when the rows' mean ΔE2000 exceeds <paramref name="startMeanDeltaE"/> by
+    /// more than 0.05, so that detail is not bought with colour or tone, and when no row has a ratio.
+    /// </summary>
+    public static double DetailObjective(IReadOnlyList<ImageComparison> rows, double startMeanDeltaE)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (Aggregate.Of(rows).MeanDeltaE > startMeanDeltaE + DetailDeltaEAllowance) return double.PositiveInfinity;
+
+        return rows.Select(r => r.DetailRatio)
+            .Where(r => double.IsFinite(r) && r > 0)
+            .Select(r => Math.Abs(Math.Log(r)))
+            .DefaultIfEmpty(double.PositiveInfinity)
+            .Average();
+    }
+
     private static GpuDngRenderBackend? OpenGpu(GpuMode mode, TextWriter error)
     {
         if (mode == GpuMode.Off) return null;
@@ -476,7 +496,7 @@ public static class Runner
             using var csv = Reports.CreateCsv(Out($"sweep-{sweep.Name}.csv"), Reports.SweepHeader);
             foreach (double value in sweep.Values)
             {
-                var (aggregate, _) = Evaluate(prepared, options.Tuning.With(sweep.Name, value));
+                var aggregate = Aggregate.Of(Evaluate(prepared, options.Tuning.With(sweep.Name, value)).Comparisons);
                 Reports.WriteSweepRow(csv, value, aggregate);
                 output.WriteLine($"{sweep.Name}={Text(value)}: MeanDeltaE {Reports.Number(aggregate.MeanDeltaE)} over {aggregate.Files} files");
             }
@@ -493,18 +513,24 @@ public static class Runner
                 throw new UsageException("nothing to fit: no selected case could be compared");
             }
 
-            var seen = new Dictionary<string, double>(StringComparer.Ordinal);
-            double Objective(DevelopTuning candidate)
+            bool detail = options.Objective == FitObjective.Detail;
+            // The detail objective's guard is relative to the mean ΔE at the starting values.
+            double startDeltaE = double.NaN;
+            var seen = new Dictionary<string, (double Objective, double MeanDeltaE)>(StringComparer.Ordinal);
+            (double Objective, double MeanDeltaE) Score(DevelopTuning candidate)
             {
                 string key = Describe(candidate);
-                if (!seen.TryGetValue(key, out double value))
+                if (!seen.TryGetValue(key, out var score))
                 {
-                    var (aggregate, complete) = Evaluate(prepared, candidate);
+                    var (comparisons, complete) = Evaluate(prepared, candidate);
+                    double deltaE = Aggregate.Of(comparisons).MeanDeltaE;
+                    if (double.IsNaN(startDeltaE)) startDeltaE = deltaE; // the descent scores the start first
+                    double value = detail ? DetailObjective(comparisons, startDeltaE) : deltaE;
                     // A case that will not render must not make a candidate look better.
-                    seen[key] = value = complete ? aggregate.MeanDeltaE : double.PositiveInfinity;
+                    seen[key] = score = (complete ? value : double.PositiveInfinity, deltaE);
                 }
 
-                return value;
+                return score;
             }
 
             var parameters = options.Fit.Select(n => DevelopTuning.Known.First(p => p.Name == n)).ToList();
@@ -515,20 +541,21 @@ public static class Runner
             var report = new StringBuilder();
             report.AppendLine("# DevelopFit fit").AppendLine();
             report.AppendLine($"Fitted: {string.Join(", ", options.Fit)}. Cases: {prepared.Count}. Proxy factor: {options.Proxy}.");
-            report.AppendLine("Objective: mean MeanDeltaE over the cases.").AppendLine();
+            report.AppendLine(detail
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $"Objective: detail, the mean |ln DetailRatio| over the cases; refused when the mean MeanDeltaE exceeds the start's by more than {DetailDeltaEAllowance}.")
+                : "Objective: deltae, the mean MeanDeltaE over the cases.").AppendLine();
 
             var (fitted, _) = Descend(parameters, options.Fit.Select(n => options.Tuning[n]).ToList(), options.Iterations,
-                values => Objective(Tuned(values)),
+                values => Score(Tuned(values)).Objective,
                 (pass, values, best) =>
                 {
-                    if (pass == 0)
-                    {
-                        report.AppendLine($"Start: {Values(Tuned(values))}; objective {Reports.Number(best)}");
-                        return;
-                    }
-
-                    string line = $"Pass {pass}: {Values(Tuned(values))}; objective {Reports.Number(best)}";
+                    var reached = Tuned(values);
+                    string line = $"{(pass == 0 ? "Start" : $"Pass {pass}")}: {Values(reached)}; "
+                        + $"objective {Reports.Number(best)}; MeanDeltaE {Reports.Number(Score(reached).MeanDeltaE)}";
                     report.AppendLine(line);
+                    if (pass == 0) return;
+
                     output.WriteLine(line);
                     File.WriteAllText(Out("fit.md"), report.ToString(), Reports.Utf8);
                 });
@@ -547,8 +574,8 @@ public static class Runner
             string Values(DevelopTuning t) => string.Join(", ", options.Fit.Select(n => $"{n}={Text(t[n])}"));
         }
 
-        // The aggregate over the held cases; Complete is false when one failed to render or compare.
-        private (Aggregate Aggregate, bool Complete) Evaluate(IReadOnlyList<Prepared> prepared, DevelopTuning tuning)
+        // The comparisons of the held cases; Complete is false when one failed to render or compare.
+        private (List<ImageComparison> Comparisons, bool Complete) Evaluate(IReadOnlyList<Prepared> prepared, DevelopTuning tuning)
         {
             var render = Options(tuning);
             var comparisons = new List<ImageComparison>(prepared.Count);
@@ -565,7 +592,7 @@ public static class Runner
                 }
             }
 
-            return (Aggregate.Of(comparisons), comparisons.Count == prepared.Count);
+            return (comparisons, comparisons.Count == prepared.Count);
         }
 
         private DngDecodeOptions Options(DevelopTuning tuning) => RenderOptions(options, tuning);

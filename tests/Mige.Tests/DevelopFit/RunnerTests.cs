@@ -177,6 +177,7 @@ public sealed class RunnerTests : IDisposable
     [InlineData("--sweep Tone.ContrastStrength=-2:1:0.5")]
     [InlineData("--sweep Tone.ContrastStrength=0:1:0.5 --fit Tone.ContrastStrength")]
     [InlineData("--proxy 2")]
+    [InlineData("--objective detail")]
     [InlineData("--fit Tone.ContrastStrength --proxy 0")]
     [InlineData("--limit 0")]
     [InlineData("--gpu maybe")]
@@ -236,6 +237,59 @@ public sealed class RunnerTests : IDisposable
         Assert.Equal(3, rows.Count);
         Assert.All(rows, r => Assert.Equal("Tone.ContrastStrength=0.00621", r["Tuning"]));
         Assert.All(rows, r => Assert.Equal("exact", r["Proxy"]));
+    }
+
+    private static ImageComparison Row(double deltaE, double detailRatio) =>
+        new("Compared", deltaE, 0, 0, detailRatio, 1, 1, null);
+
+    [Fact]
+    public void Detail_objective_is_the_mean_abs_log_ratio() =>
+        Assert.Equal(Math.Log(2), Runner.DetailObjective([Row(2, 0.5), Row(2, 2)], 2), 12);
+
+    [Fact]
+    public void Detail_objective_skips_nan_and_zero_ratios()
+    {
+        ImageComparison[] rows = [Row(2, 0.5), Row(2, double.NaN), Row(2, 0), Row(2, double.PositiveInfinity)];
+
+        Assert.Equal(Math.Log(2), Runner.DetailObjective(rows, 2), 12);
+        // With no ratio left there is nothing to prefer a candidate by.
+        Assert.Equal(double.PositiveInfinity, Runner.DetailObjective([Row(2, double.NaN)], 2));
+    }
+
+    [Fact]
+    public void Detail_objective_guard_rejects_worse_delta_e()
+    {
+        Assert.Equal(double.PositiveInfinity, Runner.DetailObjective([Row(2.02, 0.5), Row(2.10, 0.5)], 2.00));
+        Assert.Equal(Math.Log(2), Runner.DetailObjective([Row(2.00, 0.5), Row(2.08, 0.5)], 2.00), 12);
+    }
+
+    [Fact]
+    public void Unknown_objective_is_a_usage_error()
+    {
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--objective", "sharpness"));
+
+        Assert.Contains("sharpness", _error.ToString());
+        Assert.Contains("deltae, detail", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenTheory]
+    [InlineData(null, "Objective: deltae")]
+    [InlineData("detail", "Objective: detail")]
+    public void Fit_md_names_the_objective(string? objective, string expected)
+    {
+        Case("a", Plain);
+
+        Assert.Equal(0, Run(["--fit", "Tone.ContrastStrength", "--iterations", "1",
+            .. objective is null ? Array.Empty<string>() : ["--objective", objective]]));
+
+        var lines = File.ReadAllLines(Path.Combine(Out, "fit.md"));
+        Assert.Contains(lines, line => line.StartsWith(expected, StringComparison.Ordinal));
+        foreach (string pass in new[] { "Start: ", "Pass 1: " })
+        {
+            string line = Assert.Single(lines, l => l.StartsWith(pass, StringComparison.Ordinal));
+            Assert.Matches(@"; objective [0-9.]+; MeanDeltaE [0-9.]+$", line);
+        }
     }
 
     [GoldenFact]

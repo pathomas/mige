@@ -8,6 +8,9 @@ internal sealed class UsageException(string message) : Exception(message);
 
 internal enum GpuMode { Auto, On, Off }
 
+/// <summary>What a fit minimises: see <see cref="Runner.DetailObjective"/> for <see cref="Detail"/>.</summary>
+internal enum FitObjective { DeltaE, Detail }
+
 /// <summary><c>--sweep Name=from:to:step</c>, expanded to its values.</summary>
 internal sealed record Sweep(string Name, IReadOnlyList<double> Values);
 
@@ -18,8 +21,8 @@ internal sealed class RunnerOptions
         usage: DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
                    [--group-contains <name>] [--sdr-only] [--exclude-setting <crs name>]...
                    [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
-                   [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N]] [--proxy F]
-                   [--save-renders] [--strict]
+                   [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
+                   [--proxy F] [--save-renders] [--strict]
         """;
 
     private const int DefaultProxy = 4;
@@ -41,6 +44,7 @@ internal sealed class RunnerOptions
     public IReadOnlyList<string> Fit { get; private set; } = [];
     public int Iterations { get; private set; } = DefaultIterations;
     public int Proxy { get; private set; } = DefaultProxy;
+    public FitObjective Objective { get; private set; } = FitObjective.DeltaE;
     public bool SaveRenders { get; private set; }
     public bool Strict { get; private set; }
 
@@ -48,7 +52,7 @@ internal sealed class RunnerOptions
     public static RunnerOptions Parse(string[] args)
     {
         var options = new RunnerOptions();
-        bool proxy = false, iterations = false;
+        bool proxy = false, iterations = false, objective = false;
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
@@ -96,6 +100,15 @@ internal sealed class RunnerOptions
                     break;
                 case "--iterations": options.Iterations = Positive(arg, Value()); iterations = true; break;
                 case "--proxy": options.Proxy = Positive(arg, Value()); proxy = true; break;
+                case "--objective":
+                    options.Objective = Value().ToLowerInvariant() switch
+                    {
+                        "deltae" => FitObjective.DeltaE,
+                        "detail" => FitObjective.Detail,
+                        var name => throw new UsageException($"unknown --objective '{name}' (expected one of: deltae, detail)"),
+                    };
+                    objective = true;
+                    break;
                 case "--save-renders": options.SaveRenders = true; break;
                 case "--strict": options.Strict = true; break;
                 default:
@@ -111,6 +124,7 @@ internal sealed class RunnerOptions
         if (options.Sweep is not null && options.Fit.Count > 0) throw new UsageException("--sweep and --fit cannot be combined");
         if (proxy && options.Sweep is null && options.Fit.Count == 0) throw new UsageException("--proxy needs --sweep or --fit");
         if (iterations && options.Fit.Count == 0) throw new UsageException("--iterations needs --fit");
+        if (objective && options.Fit.Count == 0) throw new UsageException("--objective needs --fit");
         if (options.SaveRenders && options.Sweep is not null) throw new UsageException("--save-renders cannot be used with --sweep");
         return options;
     }
