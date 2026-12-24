@@ -235,9 +235,9 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 
 ### "Never silently ignore" gaps
 
-- [ ] Out-of-range tone values (`Contrast2012`, `Highlights2012`, ...) are
-  clamped with no note, both from the file and from `--set`, and so is
-  local tone. Fix once, in `ToneSliders.Slider`, for all five sliders.
+- [x] Out-of-range tone values (`Contrast2012`, `Highlights2012`, ...) are
+  noted when clamped from the file (colour sliders too) and are usage errors
+  with `--set` (`DevelopSliders`).
 - [ ] `--set SharpenRadius=2` with no sharpening amount makes no step and no
   note (the plan's "a modifier changes nothing alone"); decide whether a
   `--set` modifier on its own should be reported.

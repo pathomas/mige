@@ -42,8 +42,8 @@ public sealed class LocalToneStep : IPostRenderStep
     public static LocalToneStep? TryCreate(DevelopSettings s, DevelopTuning tuning)
     {
         double share = tuning["Local.ToneBlend"];
-        double highlights = ToneSliders.Slider(s, "Highlights2012");
-        double shadows = ToneSliders.Slider(s, "Shadows2012");
+        double highlights = DevelopSliders.Unit(s, "Highlights2012");
+        double shadows = DevelopSliders.Unit(s, "Shadows2012");
         return share == 0 || (highlights == 0 && shadows == 0) ? null : new LocalToneStep(highlights, shadows, share, tuning);
     }
 

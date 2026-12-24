@@ -567,7 +567,8 @@ and applies the ones it supports:
   Clarity, Texture, Dehaze, local Highlights/Shadows and grain sizes scale
   with the long edge of the rendered image (`max(W, H) / 6000`). A value
   outside Camera Raw's range for its slider is clamped to it, with a note
-  (`PostCropVignetteAmount 500 clamped to 100`).
+  (`PostCropVignetteAmount 500 clamped to 100`); the tone and colour sliders do
+  the same (`Contrast2012 150 clamped to 100`).
   `Highlights2012` and `Shadows2012` are now partly **local**: a share of the
   two sliders (`Local.ToneBlend` 0.652) moves from the global tone curve into
   an edge-aware base/detail step (a guided filter on the luma), and that share,
@@ -643,8 +644,10 @@ leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 `--set` accepts these names (case-sensitive). Numeric names take a number;
 `HasCrop` and `ConvertToGrayscale` take `True` or `False`; `WhiteBalance` takes
 a name such as `As Shot` (matched in any case and written as `As Shot`); the
-three parametric split points take a number from 0 to 100. The M9 sliders and
-modifiers take a number in Camera Raw's range: -100 to 100 for `Texture`,
+three parametric split points take a number from 0 to 100. The tone and colour
+sliders (`Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`,
+`Blacks2012`, `Saturation`, `Vibrance`) and the M9 sliders and modifiers take a
+number in Camera Raw's range: -100 to 100 for the tone and colour sliders, `Texture`,
 `Clarity2012`, `Dehaze`, `PostCropVignetteAmount`,
 `PostCropVignetteRoundness`, the balances and the `ColorGrade*Lum` values;
 0 to 360 for the hues; -200 to 200 for `GrayMixer*`; 1, 2 or 3 for

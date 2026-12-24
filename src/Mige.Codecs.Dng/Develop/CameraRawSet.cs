@@ -24,8 +24,8 @@ public static class CameraRawSet
         "LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast",
     };
 
-    // Camera Raw's range of each M9 slider and modifier the plan applies; a --set value outside it is a usage
-    // error. The steps clamp a file's value to the same range, with a note.
+    // Camera Raw's range of each tone and colour slider and each M9 slider and modifier the plan applies; a --set
+    // value outside it is a usage error. A file's value is clamped to the same range, with a note.
     private static readonly Dictionary<string, (double Min, double Max)> Ranges = BuildRanges();
 
     /// <summary>The range a numeric <c>--set</c> value must lie in, when the name has one.</summary>
@@ -44,6 +44,7 @@ public static class CameraRawSet
             foreach (string name in names) r[name] = range;
         }
 
+        Add((-100, 100), [.. ToneSliders.Names, .. ColorSliders.Names]);
         Add((-100, 100), "Texture", "Clarity2012", "Dehaze", "PostCropVignetteAmount", "PostCropVignetteRoundness",
             "SplitToningBalance", "ColorGradeBalance",
             "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum");
@@ -63,7 +64,7 @@ public static class CameraRawSet
     /// Splits and checks one <c>Name=value</c>: the name is one of <see cref="CameraRawDefaults.KnownSliders"/>,
     /// the crop, <c>WhiteBalance</c>, a detail modifier, a parametric split, <c>ConvertToGrayscale</c>, a B&amp;W mix
     /// value or an effect modifier; the value is a finite invariant number (0 to 100 for a split, in Camera Raw's
-    /// range for an M9 slider or modifier, see <see cref="TryGetRange"/>, and 1, 2 or 3 for the vignette style),
+    /// range for a tone or colour slider or an M9 slider or modifier, see <see cref="TryGetRange"/>, and 1, 2 or 3 for the vignette style),
     /// True/False for <c>HasCrop</c> and <c>ConvertToGrayscale</c> (normalised) and non-empty for
     /// <c>WhiteBalance</c> ("As Shot" normalised).
     /// </summary>

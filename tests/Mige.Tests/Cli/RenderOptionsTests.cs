@@ -95,6 +95,22 @@ public class RenderOptionsTests
         Assert.Single(Extract(ref args).Overrides!);
     }
 
+    [Theory]
+    [InlineData("Contrast2012")]
+    [InlineData("Highlights2012")]
+    [InlineData("Shadows2012")]
+    [InlineData("Whites2012")]
+    [InlineData("Blacks2012")]
+    [InlineData("Saturation")]
+    [InlineData("Vibrance")]
+    public void Set_accepts_a_tone_or_colour_slider_at_the_ends_of_its_range(string name)
+    {
+        string[] args = ["--set", $"{name}=-100", "--set", $"{name}=100"];
+        Assert.Equal("100", Extract(ref args).Overrides![name]);
+        Assert.True(CameraRawSet.TryGetRange(name, out double min, out double max), name);
+        Assert.Equal((-100, 100), (min, max));
+    }
+
     [Fact]
     public void Xmp_develop()
     {
@@ -205,6 +221,8 @@ public class RenderOptionsTests
     [InlineData(new[] { "a.dng", "--set", "PostCropVignetteStyle=1.5" }, "expects 1, 2 or 3")]
     [InlineData(new[] { "a.dng", "--set", "GrainSize=-5" }, "from 0 to 100")]
     [InlineData(new[] { "a.dng", "--set", "GrayMixerRed=201" }, "from -200 to 200")]
+    [InlineData(new[] { "a.dng", "--set", "Saturation=150" }, "--set Saturation expects a number from -100 to 100, got '150'")]
+    [InlineData(new[] { "a.dng", "--set", "Contrast2012=-101" }, "--set Contrast2012 expects a number from -100 to 100, got '-101'")]
     [InlineData(new[] { "a.dng", "--look-dir" }, "--look-dir requires a value")]
     [InlineData(new[] { "a.dng", "--look-dir", "Z:\\no\\such\\dir\\ever" }, "look directory not found")]
     [InlineData(new[] { "a.dng", "--set", "ParametricShadowSplit=-1" }, "from 0 to 100")]

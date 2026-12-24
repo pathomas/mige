@@ -130,6 +130,36 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
     }
 
     [GoldenFact]
+    public void Out_of_range_tone_value_is_noted_once()
+    {
+        var n = Prepare("21_orientation_1");
+
+        var plan = Plan(n, Settings(("Contrast2012", "150")));
+
+        Assert.Equal("Contrast2012 150 clamped to 100", Assert.Single(plan.Notes));
+        Assert.Equal(Plan(n, Settings(("Contrast2012", "100"))).Settings.ProfileOverride!.ToneCurve!,
+            plan.Settings.ProfileOverride!.ToneCurve!);
+    }
+
+    [GoldenFact]
+    public void Non_numeric_tone_value_gets_no_clamp_note()
+    {
+        var plan = Plan(Prepare("21_orientation_1"), Settings(("Contrast2012", "abc")));
+
+        Assert.DoesNotContain(plan.Notes, note => note.Contains("clamped"));
+    }
+
+    [GoldenFact]
+    public void Clamp_note_is_not_given_when_tone_is_declined()
+    {
+        var n = ProfileToneCurveTests.Relabel(Prepare("21_orientation_1"), profile: null, outputReferred: false);
+
+        var plan = Plan(n, Settings(("Contrast2012", "150")));
+
+        Assert.Equal("tone sliders not applied: no camera profile", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
     public void Decode_with_tone_sliders_differs_from_without()
     {
         string path = Path.Combine(_dir, "21_orientation_1.dng");

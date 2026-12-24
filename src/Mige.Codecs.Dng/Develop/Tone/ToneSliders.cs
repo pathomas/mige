@@ -30,11 +30,11 @@ public static class ToneSliders
         ArgumentOutOfRangeException.ThrowIfLessThan(localShare, 0);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(localShare, 1);
         double globalShare = 1 - localShare;
-        double contrast = Slider(settings, "Contrast2012");
-        double highlights = Slider(settings, "Highlights2012") * globalShare;
-        double shadows = Slider(settings, "Shadows2012") * globalShare;
-        double whites = Slider(settings, "Whites2012");
-        double blacks = Slider(settings, "Blacks2012");
+        double contrast = DevelopSliders.Unit(settings, "Contrast2012");
+        double highlights = DevelopSliders.Unit(settings, "Highlights2012") * globalShare;
+        double shadows = DevelopSliders.Unit(settings, "Shadows2012") * globalShare;
+        double whites = DevelopSliders.Unit(settings, "Whites2012");
+        double blacks = DevelopSliders.Unit(settings, "Blacks2012");
         if (contrast == 0 && highlights == 0 && shadows == 0 && whites == 0 && blacks == 0) return null;
 
         double blacksStrength = tuning["Tone.BlacksStrength"], blacksPower = tuning["Tone.BlacksPower"];
@@ -82,9 +82,5 @@ public static class ToneSliders
     }
 
     /// <summary>True when any of the five sliders is non-zero, so that the curve at share 0 is not null.</summary>
-    internal static bool IsActive(DevelopSettings settings) => Names.Any(name => Slider(settings, name) != 0);
-
-    // A slider's value in [-1, 1].
-    internal static double Slider(DevelopSettings settings, string name) =>
-        Math.Clamp(settings.GetDouble(name, 0) / 100, -1, 1);
+    internal static bool IsActive(DevelopSettings settings) => Names.Any(name => DevelopSliders.Unit(settings, name) != 0);
 }

@@ -181,6 +181,9 @@ public static class DevelopRenderer
             }
         }
 
+        // Only for the sliders applied above: a declined one has its own note.
+        DevelopSliders.NoteClamped(settings, ToneSliders.Names.Concat(ColorSliders.Names).Where(applied.Contains), notes.Add);
+
         // HSL: one more edit of the look table, after the colour sliders', so that the copy carries all
         // of them. As in Camera Raw, it has no effect in grayscale mode, so it is skipped there and its
         // names count as applied (below).

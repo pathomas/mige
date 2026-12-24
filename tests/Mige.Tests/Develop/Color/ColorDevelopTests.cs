@@ -44,6 +44,14 @@ public sealed class ColorDevelopTests(ITestOutputHelper output) : IDisposable
     }
 
     [GoldenFact]
+    public void Out_of_range_colour_value_is_noted()
+    {
+        var plan = Plan(Prepare("21_orientation_1"), Settings(("Saturation", "-150")));
+
+        Assert.Equal("Saturation -150 clamped to -100", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
     public void All_zero_gives_no_override()
     {
         var plan = Plan(Prepare("21_orientation_1"), Settings(("Vibrance", "0"), ("Saturation", "0")));

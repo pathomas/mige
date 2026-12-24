@@ -24,8 +24,8 @@ public static class ColorSliders
     /// </summary>
     public static Func<double, double, double, HueSatMap.HsbModify>? Build(DevelopSettings settings, DevelopTuning tuning)
     {
-        double vibrance = Slider(settings, "Vibrance");
-        double saturation = Slider(settings, "Saturation");
+        double vibrance = DevelopSliders.Unit(settings, "Vibrance");
+        double saturation = DevelopSliders.Unit(settings, "Saturation");
         if (vibrance == 0 && saturation == 0) return null;
 
         double saturationStrength = tuning["Color.SaturationStrength"];
@@ -42,8 +42,4 @@ public static class ColorSliders
             return new HueSatMap.HsbModify(0, (float)(overall * weighted), 1);
         };
     }
-
-    // A slider's value in [-1, 1].
-    private static double Slider(DevelopSettings settings, string name) =>
-        Math.Clamp(settings.GetDouble(name, 0) / 100, -1, 1);
 }
