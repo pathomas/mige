@@ -33,13 +33,13 @@ public sealed class DevelopTuning
             "How far Vibrance at -100 scales the saturation of a grey. Not fitted: the reference set has no negative Vibrance."),
         new("Color.VibranceFalloff", 0.996, 0.5, 6, "How fast Vibrance fades as saturation rises."),
         new("Color.VibranceSkinProtect", 0.249, 0, 1, "Fraction of Vibrance withheld from skin hues."),
-        new("Detail.ChromaRadius", 6, 1, 30,
+        new("Detail.ChromaRadius", 3.61, 1, 30,
             "Colour noise reduction radius in pixels at amount 25, smoothness 0, on a 6000 px frame."),
-        new("Detail.ChromaEpsilon", 0.0004, 0.000001, 0.05,
+        new("Detail.ChromaEpsilon", 0.000659, 0.000001, 0.05,
             "Luma variance below which colour noise reduction averages, at detail 50."),
-        new("Detail.SharpenGain", 1.0, 0, 4, "Factor of the luma detail added back at Sharpness 100."),
-        new("Detail.RadiusScale", 1.0, 0.3, 3, "Gaussian sigma in pixels per unit of SharpenRadius."),
-        new("Detail.HaloKnee", 0.05, 0.005, 0.5, "Luma difference at which halo suppression is at half."),
+        new("Detail.SharpenGain", 4.42, 0, 8, "Factor of the luma detail added back at Sharpness 100."),
+        new("Detail.RadiusScale", 1.73, 0.3, 3, "Gaussian sigma in pixels per unit of SharpenRadius."),
+        new("Detail.HaloKnee", 0.0376, 0.005, 0.5, "Luma difference at which halo suppression is at half."),
         new("Detail.EdgeMaskScale", 0.1, 0.01, 0.5, "Luma gradient per pixel at the middle of the edge mask, at SharpenEdgeMasking 100."),
     ]);
 

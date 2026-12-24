@@ -1,4 +1,4 @@
-# Camera Raw develop baseline (M2, M3, M4, M5)
+# Camera Raw develop baseline (M2 to M6)
 
 Measured 2026-12-22, code at commit `6c77ea7`, on the GPU (RTX 3060).
 These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
@@ -369,3 +369,137 @@ only, and has not been compared with Camera Raw.
 - Exports of `Vibrance` and `Saturation` alone at +/-50 and +/-100 (roadmap,
   "Still needed from the user", item 1) would separate the two and test the range.
 - HSL is M8.
+
+## M6: detail
+
+Measured 2026-12-23 with the `Detail.*` defaults below, on the GPU
+(RTX 3060); sharpening and colour noise reduction run on the CPU after it.
+Over the whole set "all" mean `|ln DetailRatio|` goes from 1.5042 (M5) to
+0.4343 and mean `MeanDeltaE` from 7.9408 to 7.3279. Of the 243 files, 220 have
+a lower `MeanDeltaE` than at M5 and 7 a higher one; the other 16 carry no
+`Sharpness` or `ColorNoiseReduction` setting and score the same.
+
+### Fits
+
+Both leave out the files with `LensProfileEnable` (50 of 266). Colour noise
+reduction was fitted first, with sharpening off (`Detail.SharpenGain=0`),
+because sharpening's radius is not scaled on proxies:
+
+```
+tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe H:\git\dngSharp\tests\testdata --out <scratch>\m6-fit-cnr
+  --sdr-only --limit 24 --proxy 2 --exclude-setting LensProfileEnable --tune Detail.SharpenGain=0
+  --fit Detail.ChromaRadius,Detail.ChromaEpsilon --iterations 2
+```
+
+80 files were fitted. `fit.md`:
+
+    Start: Detail.ChromaRadius=6, Detail.ChromaEpsilon=0.0004; objective 6.4075; MeanDeltaE 6.4075
+    Pass 1: Detail.ChromaRadius=3.61493, Detail.ChromaEpsilon=0.000658768; objective 6.3806; MeanDeltaE 6.3806
+    Pass 2: Detail.ChromaRadius=3.61493, Detail.ChromaEpsilon=0.000658768; objective 6.3806; MeanDeltaE 6.3806
+
+    Reproduce with:
+
+    --tune Detail.ChromaEpsilon=0.000658768 --tune Detail.ChromaRadius=3.61493 --tune Detail.SharpenGain=0
+
+The gain from the fit is small (6.4075 to 6.3806).
+
+Sharpening was then fitted at full size, with the detail objective:
+
+```
+tools\DevelopFit\bin\Release\net10.0\DevelopFit.exe H:\git\dngSharp\tests\testdata --out <scratch>\m6-fit-sharpen8
+  --sdr-only --limit 3 --proxy 1 --exclude-setting LensProfileEnable --objective detail
+  --tune Detail.ChromaRadius=3.61493 --tune Detail.ChromaEpsilon=0.000658768
+  --fit Detail.SharpenGain,Detail.RadiusScale,Detail.HaloKnee --iterations 3
+```
+
+16 files were fitted. `fit.md`:
+
+    Start: Detail.SharpenGain=1, Detail.RadiusScale=1, Detail.HaloKnee=0.05; objective 1.1789; MeanDeltaE 7.0485
+    Pass 1: Detail.SharpenGain=4.3932, Detail.RadiusScale=2.27481, Detail.HaloKnee=0.0415848; objective 0.5224; MeanDeltaE 7.0316
+    Pass 2: Detail.SharpenGain=4.40856, Detail.RadiusScale=1.84536, Detail.HaloKnee=0.0381473; objective 0.5197; MeanDeltaE 7.0155
+    Pass 3: Detail.SharpenGain=4.41805, Detail.RadiusScale=1.72523, Detail.HaloKnee=0.0375602; objective 0.519; MeanDeltaE 7.0123
+
+    Reproduce with:
+
+    --tune Detail.ChromaEpsilon=0.000658768 --tune Detail.ChromaRadius=3.61493 --tune Detail.HaloKnee=0.0375602 --tune Detail.RadiusScale=1.72523 --tune Detail.SharpenGain=4.41805
+
+The defaults are these values to 3 significant figures. A first sharpening fit
+had `Detail.SharpenGain` on its maximum of 4 (3.98758 after passes 1 and 2), so
+the maximum was widened to 8 and the fit run again; that first run was stopped
+there. No default is on a bound now.
+
+A full-size sweep or fit can use far more memory than the Stage 3 data it
+counts, because the .NET garbage collector is slow to give memory back: the
+sharpening fit reached 23 GB on a 48 GB machine. It was run with
+`DOTNET_GCHeapHardLimit=0x280000000` (10 GB); 8 GB ran out of memory once.
+
+### Results
+
+The full-size run, with the same command as M3 and `--out <scratch>\m6-final`.
+Each cell is M5 -> M6. `DetailRatio` 1 is the target, and `|ln DetailRatio|` 0.
+
+| Group | Files | MeanDeltaE | P99DeltaE | DetailRatio | mean \|ln DetailRatio\| |
+|---|---:|---:|---:|---:|---:|
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 123 | 8.6123 -> 8.0226 | 20.2244 -> 18.9301 | 0.2699 -> 1.1126 | 1.5210 -> 0.3994 |
+| Look | 59 | 6.2023 -> 5.3245 | 13.9898 -> 13.0814 | 0.2572 -> 1.3175 | 1.4681 -> 0.3034 |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.7461 -> 9.1681 | 30.4237 -> 29.9526 | 0.2552 -> 1.1546 | 1.4616 -> 0.3138 |
+| none | 16 | 6.5383 | 12.7063 | 0.2142 | 1.5545 |
+| Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.5581 -> 3.2079 | 11.34 -> 11.04 | 0.1843 -> 1.3970 | 1.7319 -> 0.3242 |
+| all | 243 | 7.9408 -> 7.3279 | 19.6103 -> 18.6539 | 0.2589 -> 1.1151 | 1.5042 -> 0.4343 |
+
+No reference file now reports `Sharpness` or `ColorNoiseReduction` as not
+applied.
+
+### Lens-profile files
+
+Split by `LensProfileEnable`. Files that have it carry a lens correction that
+Mige does not apply; they were left out of both fits.
+
+| Files | Count | MeanDeltaE | P99DeltaE | DetailRatio | mean \|ln DetailRatio\| |
+|---|---:|---:|---:|---:|---:|
+| with `LensProfileEnable` | 48 | 9.3069 -> 8.9131 | 30.6104 -> 31.1271 | 0.3411 -> 1.7115 | 1.2054 -> 0.4674 |
+| without | 195 | 7.6045 -> 6.9377 | 16.9026 -> 15.5836 | 0.2387 -> 0.9683 | 1.5778 -> 0.4262 |
+
+### Five worst files
+
+By `|ln DetailRatio|`:
+
+| File | DetailRatio | `|ln DetailRatio|` | MeanDeltaE |
+|---|---|---|---|
+| IMG_8125-HDR | 0.158 (unchanged) | 1.85 | 7.00 |
+| IMG_8566-HDR | 0.158 (unchanged) | 1.85 | 9.31 |
+| IMG_8119-HDR | 0.167 (unchanged) | 1.79 | 6.36 |
+| IMG_8226-HDR | 0.168 (unchanged) | 1.79 | 6.01 |
+| IMG_1424-Enhanced-NR | 1.238 -> 5.271 | 0.21 -> 1.66 | 5.90 -> 6.17 |
+
+The first four have no detail setting, so M6 does not touch them. The next
+worst of the files it does touch are `IMG_1449-Enhanced-NR` (1.168 -> 4.932)
+and `IMG_0787-Enhanced-NR` (1.035 -> 3.859).
+
+### Benchmark
+
+Both steps on a 24 MP image, best of three: 0.87 s in Release, 1.48 s in
+Debug, against a budget of 1.5 s. The Debug margin is small, so
+`DetailPerformanceTests` may fail on a loaded machine.
+
+### Limits
+
+- Camera Raw's demosaic and capture sharpening differ from dngSharp's, so
+  `DetailRatio` 1 is a target, not a guarantee. The mean is now above 1, and
+  123 of the 243 files have a ratio above 1.
+- Sharpening takes some `-Enhanced-NR` files far past their references
+  (`DetailRatio` up to 5.3). The likely reason is that Camera Raw denoised them
+  with AI Denoise, which Mige does not apply; not verified. The 7 files whose
+  `MeanDeltaE` is (slightly) worse than at M5 are all `-Enhanced-NR` files.
+- Lens-profile files now average a `DetailRatio` of 1.71, and their `P99DeltaE`
+  rose slightly.
+- Edge masking is unfitted: `SharpenEdgeMasking` is 0 in every reference file,
+  so `Detail.EdgeMaskScale` keeps its best-guess 0.1.
+- Sharpening was fitted on 16 files at Camera Raw's defaults (`Sharpness` 40,
+  `SharpenRadius` 1, `SharpenDetail` 25). At 40 the fitted amount is 1.77 with a
+  Gaussian sigma of 1.73 px; other values scale from there and have not been
+  compared with Camera Raw (`Sharpness` 150 gives an amount of 6.6).
+- The sharpening objective measures the amount of detail (Laplacian energy),
+  not whether it is in the right place, and halos and amplified noise count as
+  detail.
+- `LuminanceSmoothing` is M9.

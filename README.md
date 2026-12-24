@@ -463,10 +463,11 @@ and applies the ones it supports:
   Also sharpening (`Sharpness`, `SharpenRadius`, `SharpenDetail`,
   `SharpenEdgeMasking`) and colour noise reduction (`ColorNoiseReduction`,
   `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`), as CPU steps
-  on the rendered image, after the crop. Their coefficients are not fitted
-  yet. Camera Raw's defaults (`Sharpness` 40, `ColorNoiseReduction` 25) are
-  applied like any other value; 0 turns a step off. A value that is out of
-  range or not a number, or a noise radius that rounds to 0 pixels on a small
+  on the rendered image, after the crop. Their coefficients are fitted (see
+  `docs/develop-baseline-2026-12.md`), except that `SharpenEdgeMasking` is
+  applied, not yet fitted. Camera Raw's defaults (`Sharpness` 40,
+  `ColorNoiseReduction` 25) are applied like any other value; 0 turns a step
+  off. A value that is out of range or not a number, or a noise radius that rounds to 0 pixels on a small
   image, is named in a `sharpening: ...` or `colour noise reduction: ...`
   note.
 - **Reported, not applied:** these are named in one line on stderr,

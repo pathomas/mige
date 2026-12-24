@@ -45,8 +45,8 @@ $set = 'H:\git\dngSharp\tests\testdata'
 DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
            [--group-contains <name>] [--sdr-only] [--exclude-setting <crs name>]...
            [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
-           [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N]] [--proxy F]
-           [--save-renders] [--strict]
+           [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
+           [--proxy F] [--save-renders] [--strict]
 ```
 
 **Run:** every case at full size, at the default coefficients (or those given
@@ -108,8 +108,15 @@ Other options:
 
 A fit moves one coefficient at a time (golden-section search over its
 `Min`..`Max`, down to 1% of the range), `--iterations` times over the list
-(default 2). The objective is the mean of the files' `MeanDeltaE`. A value
-changes only when that strictly improves.
+(default 2). A value changes only when the objective strictly improves.
+`--objective` chooses what is minimised:
+
+- `deltae` (default): the mean of the files' `MeanDeltaE`.
+- `detail`: the mean of the files' `|ln DetailRatio|`, over the files with a
+  finite ratio above 0. A candidate whose mean `MeanDeltaE` exceeds that of
+  the fit's starting values by more than 0.05 is refused (it scores +infinity),
+  so detail is not bought with colour or tone. It is for sharpening, which ΔE
+  barely sees; run it with `--proxy 1`.
 
 ## Output
 
@@ -120,7 +127,7 @@ Everything goes to `--out`, as UTF-8 with invariant-culture numbers.
 | `results.csv` | One row per selected case, flushed as it is written, so an interrupted run or sweep keeps the rows it reached. A fit writes it only in its final full-size run. |
 | `summary.md` | Command, commit, date, the per-group table, and lists of skipped, failed, excluded and uncompared files, proxy fallbacks, unapplied settings and sidecar notes. Written at the end. |
 | `sweep-<Name>.csv` | Sweep only: one row per value with the means over the cases. |
-| `fit.md` | Fit only: the values after each pass and the `--tune` arguments that reproduce the result. |
+| `fit.md` | Fit only: the objective, then per pass the values, the objective and the mean `MeanDeltaE`, and the `--tune` arguments that reproduce the result. |
 
 A fit interrupted before its final run leaves only `fit.md`, with the passes
 completed so far and no `--tune` line (nothing at all during the first pass):

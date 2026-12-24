@@ -98,6 +98,9 @@ It plugs into one of four places, the first three of which run on both backends:
    Saturation and Vibrance).
 3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance.
 4. Post-render pixel steps (`IPostRenderStep`): crop, spatial filters. CPU only.
+   `DevelopRenderer.PostStepOrder` is the one list that orders them; a new step
+   is inserted at its place there. `GuidedFilter.Apply` (`Develop/Detail`) is
+   the shared edge-aware filter.
 
 **Never silently ignore a setting.** A setting that is present, non-default and
 not applied must appear in the single `Camera Raw settings not applied: ...`
@@ -127,8 +130,8 @@ sidecar `<name>.xmp` > embedded XMP; a broken sidecar falls back to the
 embedded XMP with a note and never fails the conversion, and so does a sidecar
 with no `crs:` content at all. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
-the README come from `CameraRawDefaults.KnownSliders` plus the crop and
-white-balance names in `RenderOptions`; keep them in sync.
+the README come from `CameraRawDefaults.KnownSliders` plus the crop,
+white-balance and detail-modifier names in `RenderOptions`; keep them in sync.
 
 **Fitting harness.** `tools/DevelopFit` renders the reference set through
 `DngDevelop` and reports ΔE2000 per file and per slider group, and sweeps or

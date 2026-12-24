@@ -6,6 +6,10 @@ namespace Mige.Tests.Develop.Detail;
 
 public class SharpenStepTests
 {
+    // Round coefficients, so that the expected values do not move with a fit of the defaults.
+    private static readonly DevelopTuning Round = DevelopTuning.Defaults
+        .With("Detail.SharpenGain", 1).With("Detail.RadiusScale", 1).With("Detail.HaloKnee", 0.05);
+
     [Fact]
     public void Flat_image_is_unchanged()
     {
@@ -102,7 +106,7 @@ public class SharpenStepTests
 
         for (int n = 0; n < y.Length; n++)
         {
-            double d = y[n] - blurred[n], u = d / DevelopTuning.Defaults["Detail.HaloKnee"];
+            double d = y[n] - blurred[n], u = d / Round["Detail.HaloKnee"];
             double expected = input.Pixels[3 * n] + 255 * d * (0.25 + 0.75 / (1 + u * u));
             Assert.Equal((byte)Math.Clamp(Math.Round(expected, MidpointRounding.AwayFromZero), 0, 255),
                 result.Pixels[3 * n]);
@@ -119,7 +123,7 @@ public class SharpenStepTests
         Assert.Equal(1.0, step.Sigma);
 
         SharpenStep tuned = SharpenStep.TryCreate(Settings(("Sharpness", "40"), ("SharpenRadius", "2")),
-            DevelopTuning.Defaults.With("Detail.SharpenGain", 2).With("Detail.RadiusScale", 1.5), NoNote)!;
+            Round.With("Detail.SharpenGain", 2).With("Detail.RadiusScale", 1.5), NoNote)!;
 
         Assert.Equal(0.8, tuned.Amount, 1e-12);
         Assert.Equal(3.0, tuned.Sigma, 1e-12);
@@ -132,7 +136,7 @@ public class SharpenStepTests
         // The modifiers of a step there is not are not worth a note.
         s = s.With(new Dictionary<string, string> { ["SharpenRadius"] = "abc" });
 
-        Assert.Null(SharpenStep.TryCreate(s, DevelopTuning.Defaults, NoNote));
+        Assert.Null(SharpenStep.TryCreate(s, Round, NoNote));
     }
 
     [Theory, InlineData("abc"), InlineData("NaN")]
@@ -141,7 +145,7 @@ public class SharpenStepTests
         var notes = new List<string>();
 
         Assert.Null(SharpenStep.TryCreate(
-            Settings(("Sharpness", amount), ("SharpenRadius", "abc")), DevelopTuning.Defaults, notes.Add));
+            Settings(("Sharpness", amount), ("SharpenRadius", "abc")), Round, notes.Add));
 
         Assert.Equal(["Sharpness is not a number; not applied"], notes);
     }
@@ -153,7 +157,7 @@ public class SharpenStepTests
     {
         var notes = new List<string>();
 
-        SharpenStep? step = SharpenStep.TryCreate(Settings(("Sharpness", amount)), DevelopTuning.Defaults, notes.Add);
+        SharpenStep? step = SharpenStep.TryCreate(Settings(("Sharpness", amount)), Round, notes.Add);
 
         Assert.Equal(expectedAmount, step?.Amount);
         Assert.Equal([expected], notes);
@@ -166,7 +170,7 @@ public class SharpenStepTests
     public void Out_of_range_radius_is_clamped_with_a_note(string radius, double sigma, string expected)
     {
         var notes = new List<string>();
-        DevelopTuning tuning = DevelopTuning.Defaults.With("Detail.RadiusScale", 1.25);
+        DevelopTuning tuning = Round.With("Detail.RadiusScale", 1.25);
 
         SharpenStep? step = SharpenStep.TryCreate(
             Settings(("Sharpness", "40"), ("SharpenRadius", radius)), tuning, notes.Add);
@@ -182,7 +186,7 @@ public class SharpenStepTests
 
         SharpenStep? step = SharpenStep.TryCreate(
             Settings(("Sharpness", "40"), ("SharpenDetail", "abc"), ("SharpenEdgeMasking", "150")),
-            DevelopTuning.Defaults, notes.Add);
+            Round, notes.Add);
 
         Assert.NotNull(step);
         Assert.Equal(["SharpenDetail is not a number; using 25", "SharpenEdgeMasking 150 clamped to 100"], notes);
@@ -218,7 +222,7 @@ public class SharpenStepTests
     {
         DevelopSettings s = Settings(("Sharpness", "40"))
             .With(values.ToDictionary(v => v.Name, v => v.Value));
-        return SharpenStep.TryCreate(s, DevelopTuning.Defaults, NoNote)!;
+        return SharpenStep.TryCreate(s, Round, NoNote)!;
     }
 
     private static DecodedImage Apply(SharpenStep step, DecodedImage image) => step.Apply(image, NoNote);

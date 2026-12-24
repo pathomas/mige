@@ -110,8 +110,8 @@ uses the same profile and settings:
 | Colour grading / split toning (`SplitToning*`, `ColorGrade*`) | 2 or 4 | partly | tint by luminance band |
 | ConvertToGrayscale, B&W mix (`GrayMixer*`) | 2 or 4 | partly | |
 | Clarity2012, Texture, Dehaze | 4 | no | local contrast at different radii; Dehaze needs a dark-channel estimate. Approximate. |
-| Sharpness, `SharpenRadius/Detail/EdgeMasking` | 4 | no | unsharp mask with edge mask |
-| LuminanceSmoothing, ColorNoiseReduction | 4 | no | approximate denoise; lowest priority |
+| Sharpness, `SharpenRadius/Detail/EdgeMasking` | 4 | no | unsharp mask with edge mask. **Done (M6)**; edge masking is not fitted |
+| LuminanceSmoothing, ColorNoiseReduction | 4 | no | approximate denoise. ColorNoiseReduction **done (M6)**; LuminanceSmoothing is M9 |
 | PostCropVignette*, Grain* | 4 | no | well defined enough to match closely |
 | Crop (`CropTop/Left/Bottom/Right`, `CropAngle`), `HasCrop` | 4 | n/a | exact: crop and rotate after render (after orientation) |
 | `PerspectiveUpright`, Transform | — | — | out of scope |

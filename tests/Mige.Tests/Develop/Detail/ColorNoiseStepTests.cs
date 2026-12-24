@@ -6,6 +6,10 @@ namespace Mige.Tests.Develop.Detail;
 
 public class ColorNoiseStepTests
 {
+    // Round coefficients, so that the expected values do not move with a fit of the defaults.
+    private static readonly DevelopTuning Round = DevelopTuning.Defaults
+        .With("Detail.ChromaRadius", 6).With("Detail.ChromaEpsilon", 0.0004);
+
     [Fact]
     public void Grey_image_is_unchanged()
     {
@@ -71,7 +75,7 @@ public class ColorNoiseStepTests
     public void Radius_scales_with_the_frame(int maxSide, int expected)
     {
         ColorNoiseStep? step = ColorNoiseStep.TryCreate(
-            Settings(("ColorNoiseReduction", "25")), DevelopTuning.Defaults, maxSide, NoNote);
+            Settings(("ColorNoiseReduction", "25")), Round, maxSide, NoNote);
 
         Assert.Equal(expected, step!.Radius);
         Assert.Equal("colour noise reduction", step.Name);
@@ -83,7 +87,7 @@ public class ColorNoiseStepTests
         var notes = new List<string>();
 
         Assert.Null(ColorNoiseStep.TryCreate(
-            Settings(("ColorNoiseReduction", "25")), DevelopTuning.Defaults, 300, notes.Add));
+            Settings(("ColorNoiseReduction", "25")), Round, 300, notes.Add));
 
         Assert.Equal(["radius rounds to 0 at 300 px; not applied"], notes);
     }
@@ -95,7 +99,7 @@ public class ColorNoiseStepTests
 
         Assert.Null(ColorNoiseStep.TryCreate(
             Settings(("ColorNoiseReduction", amount), ("ColorNoiseReductionDetail", "abc")),
-            DevelopTuning.Defaults, 6000, notes.Add));
+            Round, 6000, notes.Add));
 
         Assert.Equal(["ColorNoiseReduction is not a number; not applied"], notes);
     }
@@ -107,7 +111,7 @@ public class ColorNoiseStepTests
         // The modifiers of a step there is not are not worth a note.
         s = s.With(new Dictionary<string, string> { ["ColorNoiseReductionDetail"] = "abc" });
 
-        Assert.Null(ColorNoiseStep.TryCreate(s, DevelopTuning.Defaults, 6000, NoNote));
+        Assert.Null(ColorNoiseStep.TryCreate(s, Round, 6000, NoNote));
     }
 
     [Theory]
@@ -118,7 +122,7 @@ public class ColorNoiseStepTests
         var notes = new List<string>();
 
         ColorNoiseStep? step = ColorNoiseStep.TryCreate(
-            Settings(("ColorNoiseReduction", amount)), DevelopTuning.Defaults, 6000, notes.Add);
+            Settings(("ColorNoiseReduction", amount)), Round, 6000, notes.Add);
 
         Assert.Equal(radius, step?.Radius);
         Assert.Equal([expected], notes);
@@ -132,12 +136,12 @@ public class ColorNoiseStepTests
         ColorNoiseStep? step = ColorNoiseStep.TryCreate(
             Settings(("ColorNoiseReduction", "25"), ("ColorNoiseReductionDetail", "abc"),
                 ("ColorNoiseReductionSmoothness", "150")),
-            DevelopTuning.Defaults, 6000, notes.Add);
+            Round, 6000, notes.Add);
 
         Assert.Equal(
             ["ColorNoiseReductionDetail is not a number; using 50", "ColorNoiseReductionSmoothness 150 clamped to 100"],
             notes);
-        Assert.Equal((float)DevelopTuning.Defaults["Detail.ChromaEpsilon"], step!.Epsilon);
+        Assert.Equal((float)Round["Detail.ChromaEpsilon"], step!.Epsilon);
         Assert.Equal(12, step.Radius); // smoothness 100
     }
 
@@ -146,7 +150,7 @@ public class ColorNoiseStepTests
     {
         ColorNoiseStep step = Step(("ColorNoiseReductionDetail", detail));
 
-        Assert.Equal(DevelopTuning.Defaults["Detail.ChromaEpsilon"] * Math.Pow(2, stops), step.Epsilon, 1e-9);
+        Assert.Equal(Round["Detail.ChromaEpsilon"] * Math.Pow(2, stops), step.Epsilon, 1e-9);
     }
 
     [Theory, InlineData(1, 1), InlineData(2, 5), InlineData(3, 3)]
@@ -179,7 +183,7 @@ public class ColorNoiseStepTests
     {
         DevelopSettings s = Settings(("ColorNoiseReduction", "25"))
             .With(values.ToDictionary(v => v.Name, v => v.Value));
-        return ColorNoiseStep.TryCreate(s, DevelopTuning.Defaults, 6000, NoNote)!;
+        return ColorNoiseStep.TryCreate(s, Round, 6000, NoNote)!;
     }
 
     private static DecodedImage Apply(ColorNoiseStep step, DecodedImage image) => step.Apply(image, NoNote);

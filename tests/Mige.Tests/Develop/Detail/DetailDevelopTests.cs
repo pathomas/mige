@@ -25,6 +25,10 @@ public sealed class DetailDevelopTests(ITestOutputHelper output) : IDisposable
         "ColorNoiseReduction", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
     ];
 
+    // The colour noise radius these tests were written for: on the small sample the fitted default rounds
+    // to 0 pixels, which gives no step.
+    private static readonly DevelopTuning Round = DevelopTuning.Defaults.With("Detail.ChromaRadius", 6);
+
     private static readonly Lazy<PreparedNegative> Negative = new(() =>
     {
         using var stream = File.OpenRead(GoldenData.SamplePath(Sample));
@@ -44,7 +48,7 @@ public sealed class DetailDevelopTests(ITestOutputHelper output) : IDisposable
     private static DevelopSettings Xmp(string attributes) => DevelopSettings.Parse(Encoding.UTF8.GetBytes(Sidecar(attributes)));
 
     private static DevelopPlan Plan(DevelopSettings settings) =>
-        DevelopRenderer.Plan(Negative.Value, settings, new(ApplyXmpDevelop: true, LookDirectories: []));
+        DevelopRenderer.Plan(Negative.Value, settings, new(ApplyXmpDevelop: true, LookDirectories: [], Tuning: Round));
 
     // Decodes a copy of the sample with a sidecar holding these attributes.
     private DecodedImage Decode(string attributes, List<string> notes, Dictionary<string, string>? overrides = null)
@@ -185,7 +189,7 @@ public sealed class DetailDevelopTests(ITestOutputHelper output) : IDisposable
         using var stream = File.OpenRead(GoldenData.SamplePath(sample));
         var n = DngDevelop.Prepare(stream);
         var settings = Xmp("""crs:Sharpness="40" crs:ColorNoiseReduction="100" """);
-        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []);
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: [], Tuning: Round);
         using var gpu = new GpuDngRenderBackend();
         Assert.True(gpu.IsAvailable, "GPU backend reports no device");
 
