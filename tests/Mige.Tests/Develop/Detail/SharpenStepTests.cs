@@ -114,7 +114,7 @@ public class SharpenStepTests
     }
 
     [Fact]
-    public void Defaults_and_tuning_set_amount_and_sigma()
+    public void Tuning_sets_amount_and_sigma()
     {
         SharpenStep step = Step();
 

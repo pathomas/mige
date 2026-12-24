@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Mige.Codecs.Dng.Develop.Detail;
 
 /// <summary>Separable Gaussian blur of a float plane (row-major, width × height).</summary>
@@ -20,7 +22,9 @@ public static class GaussianBlur
         float[] kernel = Kernel(sigma);
         int half = kernel.Length / 2;
         float[] source = input.ToArray();
-        // The inner loops index arrays and call nothing, which keeps them fast in a Debug build too.
+        // Both passes work on a vector of neighbouring pixels at a time, with the same float operations in the
+        // same order as one pixel at a time. That keeps a Debug build within the time budget too.
+        int lanes = Vector<float>.Count;
         var rows = new float[source.Length];
         Parallel.For(0, height, y =>
         {
@@ -28,7 +32,15 @@ public static class GaussianBlur
             // Between the borders every tap is inside the row and needs no clamp.
             int first = Math.Min(half, width), last = Math.Max(first, width - half);
             for (int x = 0; x < first; x++) Clamped(x);
-            for (int x = first; x < last; x++)
+            int inside = first;
+            for (; inside <= last - lanes; inside += lanes)
+            {
+                Vector<float> sum = Vector<float>.Zero;
+                for (int k = 0, n = row + inside - half; k < kernel.Length; k++, n++) sum += new Vector<float>(source, n) * kernel[k];
+                sum.CopyTo(rows, row + inside);
+            }
+
+            for (int x = inside; x < last; x++)
             {
                 float sum = 0;
                 for (int k = 0, n = row + x - half; k < kernel.Length; k++, n++) sum += kernel[k] * source[n];
@@ -52,7 +64,13 @@ public static class GaussianBlur
             {
                 float weight = kernel[k + half];
                 int from = Math.Clamp(y + k, 0, height - 1) * width;
-                for (int n = y * width, end = n + width; n < end; n++, from++) result[n] += weight * rows[from];
+                int n = y * width, end = n + width;
+                for (; n <= end - lanes; n += lanes, from += lanes)
+                {
+                    (new Vector<float>(result, n) + new Vector<float>(rows, from) * weight).CopyTo(result, n);
+                }
+
+                for (; n < end; n++, from++) result[n] += weight * rows[from];
             }
         });
         return result;

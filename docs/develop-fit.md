@@ -215,6 +215,16 @@ size, so proxy fallbacks count heavily. If the limit is reached, narrow the
 selection (`--limit`, `--group`, `--files`) or raise `--proxy`. A plain run
 holds one file at a time.
 
+The 8 GB counts Stage 3 data only, and the process can use far more, because
+the .NET garbage collector is slow to give memory back: a full-size
+(`--proxy 1`) fit of 16 files reached a 23 GB working set on a 48 GB machine.
+To hold it down, set a heap limit before the run. 10 GB worked for that fit;
+8 GB ran out of memory once.
+
+```powershell
+$env:DOTNET_GCHeapHardLimit = '0x280000000'   # 10 GB, in hex
+```
+
 ## Adopting a fit
 
 Fitted values become the `Default` of their entries in

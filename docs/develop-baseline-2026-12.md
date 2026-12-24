@@ -478,9 +478,10 @@ and `IMG_0787-Enhanced-NR` (1.035 -> 3.859).
 
 ### Benchmark
 
-Both steps on a 24 MP image, best of three: 0.87 s in Release, 1.48 s in
-Debug, against a budget of 1.5 s. The Debug margin is small, so
-`DetailPerformanceTests` may fail on a loaded machine.
+Both steps on a 24 MP image, best of three: 0.79 s in Release and 1.11 to
+1.35 s over nine runs in Debug, against a budget of 1.5 s. The Gaussian blur
+works on a vector of pixels at a time, with the same output bit for bit; before
+that, Debug measured up to 1.48 s.
 
 ### Limits
 

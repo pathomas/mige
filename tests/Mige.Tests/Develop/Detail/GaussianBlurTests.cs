@@ -47,6 +47,39 @@ public class GaussianBlurTests
         Assert.Equal(blurred[..3], blurred[3..]);
     }
 
+    // The blur works on vectors of pixels with a remainder, so widths around the vector length matter.
+    [Theory, InlineData(1), InlineData(7), InlineData(8), InlineData(9), InlineData(16), InlineData(37)]
+    public void Matches_a_pixel_by_pixel_blur_bit_for_bit(int width)
+    {
+        const int height = 11, half = 6;
+        const double sigma = 1.73;
+        var random = new Random(3);
+        float[] input = Enumerable.Range(0, width * height).Select(_ => random.NextSingle()).ToArray();
+        double[] weights = Enumerable.Range(-half, 2 * half + 1).Select(k => Math.Exp(-k * k / (2 * sigma * sigma))).ToArray();
+        float[] kernel = weights.Select(w => (float)(w / weights.Sum())).ToArray();
+
+        float[] Pass(float[] source, Func<int, int, int, int> index)
+        {
+            var result = new float[source.Length];
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    float sum = 0;
+                    for (int k = -half; k <= half; k++) sum += kernel[k + half] * source[index(x, y, k)];
+                    result[y * width + x] = sum;
+                }
+            }
+
+            return result;
+        }
+
+        float[] rows = Pass(input, (x, y, k) => y * width + Math.Clamp(x + k, 0, width - 1));
+        float[] expected = Pass(rows, (x, y, k) => Math.Clamp(y + k, 0, height - 1) * width + x);
+
+        Assert.Equal(expected, GaussianBlur.Apply(input, width, height, sigma));
+    }
+
     [Fact]
     public void Non_positive_sigma_is_a_copy()
     {
