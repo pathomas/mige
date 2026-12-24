@@ -160,7 +160,12 @@ public static class DevelopRenderer
             notes.Add(wb.Note);
         }
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied, wb.Applied);
+        // A preset sets the white by itself. Temperature and Tint stored next to it are part of the preset, but
+        // one given with --set is not applied, so it stays listed.
+        string[] balanceApplied = !wb.Applied ? []
+            : [.. WhiteBalanceNames.Where(name => name == "WhiteBalance" || wb.Mode == "Custom" || options.Overrides?.ContainsKey(name) != true)];
+
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied, balanceApplied);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -200,7 +205,7 @@ public static class DevelopRenderer
         "ColorNoiseReduction", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
     ];
 
-    // Applied together: WhiteBalanceResolver reads all three and gives one target white or none.
+    // WhiteBalanceResolver reads all three and gives one target white or none.
     private static readonly string[] WhiteBalanceNames = ["WhiteBalance", "Temperature", "Tint"];
 
     // Names Plan applies outside KnownSliders and OtherChecks (CameraProfile goes with LookTable).
@@ -236,16 +241,16 @@ public static class DevelopRenderer
 
     // Applied so far: Exposure2012, the tone sliders when their curve was built, Saturation and Vibrance
     // when their look table was, the look, sharpening and colour noise reduction, the white-balance names
-    // when there is a target white, and the crop names when HasCrop is True. CropAngle stays listed because the crop is applied without its rotation. Order:
-    // KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends CameraProfile last).
-    // A --set name the plan does not apply is listed unless its value is the one that does nothing, so an
-    // explicit override is never dropped silently.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied, bool balanceApplied)
+    // that went into the target white, and the crop names when HasCrop is True. CropAngle stays listed
+    // because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks, then any
+    // other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is
+    // listed unless its value is the one that does nothing, so an explicit override is never dropped silently.
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied, string[] balanceApplied)
     {
         bool Applied(string name) =>
             name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
             || (colourApplied && ColorSliders.Names.Contains(name))
-            || (balanceApplied && WhiteBalanceNames.Contains(name))
+            || balanceApplied.Contains(name)
             || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
             && !Applied(name) && !CameraRawDefaults.IsDefaultValue(name, value);

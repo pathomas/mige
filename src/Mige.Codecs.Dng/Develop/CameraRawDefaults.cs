@@ -100,7 +100,7 @@ public static class CameraRawDefaults
     /// True when <paramref name="name"/> (a <see cref="KnownSliders"/> or <see cref="OtherChecks"/> name)
     /// is present and changes the image: a number different from its default (<c>LensProfileEnable</c> = 1;
     /// a colour-grade or split-toning hue only with its saturation non-zero; Temperature and Tint only
-    /// with a white balance other than As Shot; CropAngle only with HasCrop = True), a white balance other than As Shot,
+    /// with a white balance other than As Shot, and also when present but not a number; CropAngle only with HasCrop = True), a white balance other than As Shot,
     /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity, a non-empty list of local
     /// corrections or retouch spots, point colours other than Camera Raw's -1 placeholder, or an active lens blur.
     /// </summary>
@@ -111,6 +111,8 @@ public static class CameraRawDefaults
             case "Temperature" or "Tint":
                 // Only a custom white balance changes the render; the stored value of an as-shot file is not an edit.
                 if (s.GetString("WhiteBalance") is not { } wb || IsAsShot(wb)) return false;
+                // A stored value that is not a number stops a Custom white balance, so it is active too.
+                if (s.GetString(name) is not null && !s.TryGetDouble(name, out _)) return true;
                 break;
             case "CropAngle":
                 // The angle belongs to the crop: without HasCrop=True there is no crop to rotate.

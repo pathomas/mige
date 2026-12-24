@@ -161,7 +161,29 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
         var plan = PlanWithOverrides(DevelopSettings.Empty, N, ("WhiteBalance", "As Shot"), ("Temperature", "4500"));
 
         Assert.Equal(["Temperature"], plan.Unapplied);
+        Assert.Empty(plan.Notes);
         Assert.Same(N, plan.Negative);
+    }
+
+    [GoldenTheory]
+    [InlineData("Temperature", "4500")]
+    [InlineData("Tint", "25")]
+    public void Set_temperature_or_tint_next_to_a_set_preset_is_reported(string name, string value)
+    {
+        var plan = PlanWithOverrides(DevelopSettings.Empty, N, ("WhiteBalance", "Daylight"), (name, value));
+
+        Assert.Equal([name], plan.Unapplied);
+        Assert.Empty(plan.Notes);
+        Assert.Equal(Render(Plan(Settings(("WhiteBalance", "Daylight")))), Render(plan));
+    }
+
+    [GoldenFact]
+    public void Set_temperature_over_a_stored_preset_implies_custom()
+    {
+        var plan = PlanWithOverrides(Settings(("WhiteBalance", "Daylight")), N, ("Temperature", "4500"));
+
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
     }
 
     [GoldenFact]
@@ -192,7 +214,7 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
     {
         var plan = Plan(Custom("warm", "3"));
 
-        Assert.Equal(["Tint", "WhiteBalance"], plan.Unapplied);
+        Assert.Equal(["Temperature", "Tint", "WhiteBalance"], plan.Unapplied);
         Assert.Equal("white balance not applied: Temperature 'warm' is not a number", Assert.Single(plan.Notes));
         Assert.Same(N, plan.Negative);
     }

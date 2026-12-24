@@ -477,9 +477,10 @@ and applies the ones it supports:
   `WhiteBalance`, leaves the file as it is. The presets `Daylight`, `Cloudy`,
   `Shade`, `Tungsten`, `Fluorescent` and `Flash` (names matched in any case)
   are applied, not yet fitted to Camera Raw; `Temperature` and `Tint` stored
-  next to a preset are part of it and ignored. `Custom` uses `Temperature`
-  (2000 to 50000 K) and `Tint` (-150 to +150), and a missing one keeps the
-  as-shot value. `--set Temperature=...` or `--set Tint=...` without
+  next to a preset are part of it and ignored; given with `--set` together with
+  `--set WhiteBalance=<preset>`, they are not applied and are reported.
+  `Custom` uses `Temperature` (2000 to 50000 K) and `Tint` (-150 to +150), and
+  a missing one keeps the as-shot value. `--set Temperature=...` or `--set Tint=...` without
   `--set WhiteBalance=...` means `Custom`. White balance is not applied, and
   is reported with a note, for `Auto` or an unknown name, an output-referred
   file (where Camera Raw's sliders are relative), an HDR camera profile, a
