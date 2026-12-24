@@ -228,13 +228,13 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     {
         var plan = Plan("""
             crs:GrainAmount="30" crs:PostCropVignetteAmount="-50" crs:Sharpness="40" crs:ColorGradeGlobalLum="+10"
-            crs:Texture="+10" crs:Clarity2012="+10"
+            crs:Texture="+10" crs:Clarity2012="+10" crs:Dehaze="+10"
             crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.1" crs:CropBottom="0.9" crs:CropRight="0.9"
             """);
 
         Assert.Equal(
             [
-                typeof(CropStep), typeof(LocalContrastStep), typeof(ColorGradeStep), typeof(SharpenStep),
+                typeof(CropStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(ColorGradeStep), typeof(SharpenStep),
                 typeof(VignetteStep), typeof(GrainStep),
             ],
             plan.PostSteps.Select(s => s.GetType()));
@@ -262,6 +262,30 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         Assert.Empty(plan.Unapplied);
         Assert.IsType<LocalContrastStep>(Assert.Single(plan.PostSteps));
+    }
+
+    [GoldenTheory]
+    [InlineData("+60")]
+    [InlineData("-60")]
+    public void Dehaze_is_applied_and_not_reported(string amount)
+    {
+        string dehaze = $"""crs:Dehaze="{amount}" """;
+        var notes = new List<string>();
+
+        Assert.NotEqual(Decode("").Pixels, Decode(dehaze, notes).Pixels);
+        Assert.Empty(notes);
+        var plan = Plan(dehaze);
+        Assert.Empty(plan.Unapplied);
+        Assert.IsType<DehazeStep>(Assert.Single(plan.PostSteps));
+    }
+
+    [GoldenFact]
+    public void Dehaze_override_is_not_reported()
+    {
+        var plan = Plan("", new Dictionary<string, string> { ["Dehaze"] = "25" });
+
+        Assert.Empty(plan.Unapplied);
+        Assert.IsType<DehazeStep>(Assert.Single(plan.PostSteps));
     }
 
     private const string SplitToning = """

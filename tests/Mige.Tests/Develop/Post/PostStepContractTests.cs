@@ -16,6 +16,8 @@ public sealed class PostStepContractTests
         ["vignette, paint overlay"] = () => Vignette(3),
         ["grain"] = () => GrainStep.TryCreate(TestImages.Settings("""crs:GrainAmount="60" """), DevelopTuning.Defaults,
             "a.dng", []),
+        ["dehaze"] = () => Dehaze(70),
+        ["dehaze, negative"] = () => Dehaze(-70),
         ["clarity and texture"] = () => LocalContrastStep.TryCreate(TestImages.Settings("""
             crs:Clarity2012="+80" crs:Texture="+60"
             """), DevelopTuning.Defaults, []),
@@ -25,6 +27,9 @@ public sealed class PostStepContractTests
     };
 
     public static TheoryData<string> Steps => new(Factories.Keys);
+
+    private static DehazeStep? Dehaze(int amount) =>
+        DehazeStep.TryCreate(TestImages.Settings($"""crs:Dehaze="{amount}" """), DevelopTuning.Defaults, []);
 
     private static VignetteStep? Vignette(int style) => VignetteStep.TryCreate(TestImages.Settings($"""
         crs:PostCropVignetteAmount="-60" crs:PostCropVignetteStyle="{style}" crs:PostCropVignetteMidpoint="0"

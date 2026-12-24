@@ -31,7 +31,7 @@ public static class DevelopRenderer
     /// </list>
     /// Only implemented steps are listed, so a step missing here is a failure and not a silent no-op.
     /// </summary>
-    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(LocalContrastStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)];
+    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)];
 
     public static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options)
     {
@@ -230,6 +230,12 @@ public static class DevelopRenderer
             steps.Add(noise);
         }
 
+        if (DehazeStep.TryCreate(settings, options.EffectiveTuning, notes) is { } dehaze)
+        {
+            steps.Add(dehaze);
+            applied.Add("Dehaze");
+        }
+
         if (LocalContrastStep.TryCreate(settings, options.EffectiveTuning, notes) is { } contrast)
         {
             steps.Add(contrast);
@@ -392,8 +398,8 @@ public static class DevelopRenderer
     // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
     // look table was, the HSL names that went into theirs (all 24 in grayscale mode), ConvertToGrayscale and the
     // GrayMixer names when the grayscale edit was made, sharpening and colour noise reduction, the post-crop
-    // vignette, grain, colour grading, Clarity and Texture names when their step was made, the white-balance names that went into
-    // the target white, the crop names when HasCrop is True, and CropAngle
+    // vignette, grain, colour grading, Dehaze, Clarity and Texture names when their step was made, the white-balance names
+    // that went into the target white, the crop names when HasCrop is True, and CropAngle
     // when the crop was made with it. Order: KnownSliders, then OtherChecks, then any other --set name,
     // ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its
     // value is the one that does nothing, so an explicit override is never dropped silently. The names in

@@ -50,8 +50,8 @@ public class DevelopRendererTests
 
     [GoldenFact]
     public void Lists_active_sliders_it_does_not_apply_in_known_order() =>
-        Assert.Equal(["Dehaze", "LuminanceSmoothing"],
-            DevelopRenderer.Plan(N, Settings(("Dehaze", 10), ("LuminanceSmoothing", 40), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
+        Assert.Equal(["PerspectiveVertical", "ShadowTint"],
+            DevelopRenderer.Plan(N, Settings(("ShadowTint", 40), ("PerspectiveVertical", 10), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
                 new(ApplyXmpDevelop: true)).Unapplied);
 
     private static DevelopSettings AngledCrop(object angle) =>
@@ -199,8 +199,8 @@ public class DevelopRendererTests
         // Premise: N can take a white balance, so Daylight is applied and not listed.
         Assert.True(WhiteBalanceResolver.CanApply(N, new RenderSettings(), out string? reason), reason);
         var p = PlanWithOverrides(DevelopSettings.Empty,
-            ("HasCrop", "False"), ("WhiteBalance", "Daylight"), ("Contrast2012", "0"), ("Exposure2012", "1"), ("CropLeft", "0.2"), ("Dehaze", "5"));
-        Assert.Equal(["Dehaze", "CropLeft"], p.Unapplied);
+            ("HasCrop", "False"), ("WhiteBalance", "Daylight"), ("Contrast2012", "0"), ("Exposure2012", "1"), ("CropLeft", "0.2"), ("PerspectiveVertical", "5"));
+        Assert.Equal(["PerspectiveVertical", "CropLeft"], p.Unapplied);
     }
 
     [GoldenFact]

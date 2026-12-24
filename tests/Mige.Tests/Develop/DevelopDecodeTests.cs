@@ -172,21 +172,21 @@ public sealed class DevelopDecodeTests : IDisposable
         Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), embedded), b);
         Assert.DoesNotContain(embedded, n => n.Contains("WhiteBalance")); // the embedded Custom is applied
 
-        Sidecar(a, """crs:Exposure2012="-1.00" crs:Dehaze="+10" """);
+        Sidecar(a, """crs:Exposure2012="-1.00" crs:ShadowTint="+10" """);
         var notes = new List<string>();
         var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), a);
         Assert.Equal(Run(Dec(new(Exposure: -1.0)), b).Pixels, img.Pixels); // the sidecar's exposure, not the file's +0.50
-        Assert.Equal("Dng decoder: 01_jxl_linear_raw_integer.dng: Camera Raw settings not applied: Dehaze", Assert.Single(notes));
+        Assert.Equal("Dng decoder: 01_jxl_linear_raw_integer.dng: Camera Raw settings not applied: ShadowTint", Assert.Single(notes));
     }
 
     [GoldenFact]
     public void Unapplied_settings_are_reported_once()
     {
         string p = Copy("21_orientation_1");
-        Sidecar(p, """crs:Dehaze="+10" crs:PerspectiveVertical="+20" """);
+        Sidecar(p, """crs:ShadowTint="+10" crs:PerspectiveVertical="+20" """);
         var notes = new List<string>();
         Run(Dec(new(ApplyXmpDevelop: true), notes), p);
-        Assert.Equal("Dng decoder: 21_orientation_1.dng: Camera Raw settings not applied: Dehaze, PerspectiveVertical", Assert.Single(notes));
+        Assert.Equal("Dng decoder: 21_orientation_1.dng: Camera Raw settings not applied: PerspectiveVertical, ShadowTint", Assert.Single(notes));
     }
 
     [GoldenFact]
