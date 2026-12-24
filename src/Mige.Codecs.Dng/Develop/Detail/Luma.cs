@@ -47,20 +47,23 @@ public static class Luma
 
     /// <summary>The inverse of <see cref="Split"/>, rounded and clamped into a new image.</summary>
     public static DecodedImage Join(int width, int height, ReadOnlySpan<float> y, ReadOnlySpan<float> cb,
-        ReadOnlySpan<float> cr)
+        ReadOnlySpan<float> cr) =>
+        // Spans cannot cross into the row lambda.
+        Join(width, height, y.ToArray(), cb.ToArray(), cr.ToArray());
+
+    // Join without the copies, for callers that already hold arrays; they are only read.
+    internal static DecodedImage Join(int width, int height, float[] y, float[] cb, float[] cr)
     {
         Plane.CheckLength(y.Length, width, height, nameof(y));
         Plane.CheckLength(cb.Length, width, height, nameof(cb));
         Plane.CheckLength(cr.Length, width, height, nameof(cr));
 
-        // Spans cannot cross into the row lambda.
-        float[] luma = y.ToArray(), blue = cb.ToArray(), red = cr.ToArray();
-        var pixels = new byte[checked(luma.Length * 3)];
+        var pixels = new byte[checked(y.Length * 3)];
         Parallel.For(0, height, row =>
         {
             for (int n = row * width, end = n + width; n < end; n++)
             {
-                double l = luma[n], u = blue[n], v = red[n];
+                double l = y[n], u = cb[n], v = cr[n];
                 pixels[3 * n] = ToByte(l + 1.402 * v);
                 pixels[3 * n + 1] = ToByte(l - 0.344136 * u - 0.714136 * v);
                 pixels[3 * n + 2] = ToByte(l + 1.772 * u);

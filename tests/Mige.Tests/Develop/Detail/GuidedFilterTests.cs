@@ -30,6 +30,25 @@ public class GuidedFilterTests
         }
     }
 
+    [Theory, InlineData(0), InlineData(3), InlineData(100)]
+    public void ApplyPair_equals_two_Apply_calls(int radius)
+    {
+        const int w = 150, h = 23;
+        const float eps = 0.01f;
+        var random = new Random(7);
+        float[] guide = Noise(random, w * h), first = Noise(random, w * h), second = Noise(random, w * h);
+        float[] before = (float[])guide.Clone();
+        float[] expectedFirst = GuidedFilter.Apply(guide, first, w, h, radius, eps);
+        float[] expectedSecond = GuidedFilter.Apply(guide, second, w, h, radius, eps);
+
+        // ApplyPair uses its inputs as work buffers.
+        var (q1, q2) = GuidedFilter.ApplyPair(guide, (float[])first.Clone(), (float[])second.Clone(), w, h, radius, eps);
+
+        Assert.Equal(expectedFirst, q1);
+        Assert.Equal(expectedSecond, q2);
+        Assert.Equal(before, guide);
+    }
+
     [Fact]
     public void Constant_input_is_returned()
     {

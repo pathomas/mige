@@ -235,6 +235,7 @@ public sealed class DetailDevelopTests(ITestOutputHelper output) : IDisposable
         output.WriteLine($"{files} files; Sharpness reported {sharpenBefore} -> {sharpenAfter}; "
             + $"ColorNoiseReduction reported {noiseBefore} -> {noiseAfter}; {notes.Count} detail notes");
         foreach (string note in notes) output.WriteLine(note);
+        Assert.True(files > 0, "the reference set holds no DNG");
         Assert.Equal((0, 0), (sharpenAfter, noiseAfter));
         Assert.Empty(notes);
     }

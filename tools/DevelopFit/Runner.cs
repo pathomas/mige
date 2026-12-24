@@ -524,7 +524,6 @@ public static class Runner
                 {
                     var (comparisons, complete) = Evaluate(prepared, candidate);
                     double deltaE = Aggregate.Of(comparisons).MeanDeltaE;
-                    if (double.IsNaN(startDeltaE)) startDeltaE = deltaE; // the descent scores the start first
                     double value = detail ? DetailObjective(comparisons, startDeltaE) : deltaE;
                     // A case that will not render must not make a candidate look better.
                     seen[key] = score = (complete ? value : double.PositiveInfinity, deltaE);
@@ -534,9 +533,24 @@ public static class Runner
             }
 
             var parameters = options.Fit.Select(n => DevelopTuning.Known.First(p => p.Name == n)).ToList();
+            var start = options.Fit.Select(n => options.Tuning[n]).ToArray();
             // Every fitted name is set, even at its default, so the reports name it.
             DevelopTuning Tuned(double[] values) =>
                 options.Fit.Select((name, i) => (name, i)).Aggregate(options.Tuning, (t, p) => t.With(p.name, values[p.i]));
+
+            if (detail)
+            {
+                var first = Tuned(start);
+                var (comparisons, complete) = Evaluate(prepared, first);
+                if (!complete)
+                {
+                    throw new UsageException(
+                        "cannot fit: a case failed at the starting values, so there is no starting MeanDeltaE for the detail guard");
+                }
+
+                startDeltaE = Aggregate.Of(comparisons).MeanDeltaE;
+                seen[Describe(first)] = (DetailObjective(comparisons, startDeltaE), startDeltaE);
+            }
 
             var report = new StringBuilder();
             report.AppendLine("# DevelopFit fit").AppendLine();
@@ -546,7 +560,7 @@ public static class Runner
                     $"Objective: detail, the mean |ln DetailRatio| over the cases; refused when the mean MeanDeltaE exceeds the start's by more than {DetailDeltaEAllowance}.")
                 : "Objective: deltae, the mean MeanDeltaE over the cases.").AppendLine();
 
-            var (fitted, _) = Descend(parameters, options.Fit.Select(n => options.Tuning[n]).ToList(), options.Iterations,
+            var (fitted, _) = Descend(parameters, start, options.Iterations,
                 values => Score(Tuned(values)).Objective,
                 (pass, values, best) =>
                 {

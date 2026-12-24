@@ -20,15 +20,17 @@ public static class GuidedFilter
             : Filter(guide.ToArray(), [input.ToArray()], width, height, radius, epsilon)[0];
     }
 
-    // Apply to two inputs with one guide, whose mean and variance are then computed once.
-    internal static (float[] First, float[] Second) ApplyPair(ReadOnlySpan<float> guide, ReadOnlySpan<float> first,
-        ReadOnlySpan<float> second, int width, int height, int radius, float epsilon)
+    // Apply to two inputs with one guide, whose mean and variance are then computed once. Nothing is copied,
+    // to spare memory on large images: the guide is only read, but first and second are used as work buffers,
+    // so the caller must use only the returned arrays (at radius 0 they are first and second themselves).
+    internal static (float[] First, float[] Second) ApplyPair(float[] guide, float[] first, float[] second,
+        int width, int height, int radius, float epsilon)
     {
         Check(guide.Length, first.Length, width, height, radius, epsilon);
         Plane.CheckLength(second.Length, width, height, nameof(second));
-        if (radius == 0 || first.Length == 0) return (first.ToArray(), second.ToArray());
+        if (radius == 0 || first.Length == 0) return (first, second);
 
-        var results = Filter(guide.ToArray(), [first.ToArray(), second.ToArray()], width, height, radius, epsilon);
+        var results = Filter(guide, [first, second], width, height, radius, epsilon);
         return (results[0], results[1]);
     }
 
@@ -43,7 +45,7 @@ public static class GuidedFilter
         }
     }
 
-    // The inputs' buffers are overwritten.
+    // The guide is only read; the inputs' buffers are overwritten.
     private static float[][] Filter(float[] i, float[][] inputs, int width, int height, int radius, float epsilon)
     {
         // A wider window than the image covers nothing more, and this keeps x + radius from overflowing.

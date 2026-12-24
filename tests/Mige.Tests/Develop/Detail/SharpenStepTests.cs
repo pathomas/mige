@@ -84,6 +84,17 @@ public class SharpenStepTests
         Assert.True(masked.Pixels.Max() > 220, $"bright side {masked.Pixels.Max()}");
     }
 
+    // So small that the float threshold is 0: flat pixels would be 0 / 0, then black.
+    [Theory, InlineData("1e-44"), InlineData("1e-60")]
+    public void A_vanishing_edge_masking_is_no_mask(string masking)
+    {
+        DecodedImage input = Edge(50, 200);
+
+        DecodedImage result = Apply(Step(("Sharpness", "100"), ("SharpenEdgeMasking", masking)), input);
+
+        Assert.Equal(Apply(Step(("Sharpness", "100")), input).Pixels, result.Pixels);
+    }
+
     [Fact]
     public void Extremes_clamp_and_do_not_wrap()
     {

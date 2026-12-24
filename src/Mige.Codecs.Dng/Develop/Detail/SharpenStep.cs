@@ -53,12 +53,13 @@ public sealed class SharpenStep : IPostRenderStep
         float[] y = Luma.Y(image);
         int width = image.Width, height = image.Height;
         float[] blurred = GaussianBlur.Apply(y, width, height, Sigma);
-        float[]? guide = _masking <= 0 ? null
+        // The mask rises from 0 to 1 while the gradient goes from half the threshold to one and a half times it.
+        // A tiny masking can round the threshold to 0, which would divide 0 by 0 on flat pixels: no mask then.
+        float threshold = (float)(_edgeMaskScale * _masking);
+        float[]? guide = threshold <= 0 ? null
             : Sigma == MaskSigma ? blurred
             : GaussianBlur.Apply(y, width, height, MaskSigma);
 
-        // The mask rises from 0 to 1 while the gradient goes from half the threshold to one and a half times it.
-        float threshold = (float)(_edgeMaskScale * _masking);
         float gain = (float)(255 * Amount), detail = (float)_detail, inverseKnee = (float)(1 / _haloKnee);
 
         byte[] source = image.Pixels;
