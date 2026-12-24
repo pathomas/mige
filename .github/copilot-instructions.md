@@ -121,9 +121,13 @@ It plugs into one of four places, the first three of which run on both backends:
    UTF-8 of the lower-case name (0 without one), counter-based noise, never
    `string.GetHashCode`. Local Highlights/Shadows: a share `Local.ToneBlend` of
    the two sliders moves from M4's global curve into `LocalToneStep`, a
-   base/detail step with the same Shadows and Highlights terms, so the two add
-   up to M4's curve on a flat region; at 0 there is no step and the output is
-   M8's. The share (0.652), its radius and epsilon and the two strengths were
+   base/detail step with the same Shadows and Highlights terms, so on a flat
+   grey region the two approximately add up to M4's curve (exactly only with
+   Contrast, Whites and Blacks at 0; the fit absorbs the rest). At 0 there is
+   no step and the whole of both sliders is in the global curve, with the
+   refitted strengths, so not M8's output (M8's is `--tune Local.ToneBlend=0
+   --tune Tone.HighlightsStrength=0.158 --tune Tone.ShadowsStrength=0.0567`).
+   The share (0.652), its radius and epsilon and the two strengths were
    fitted together on the reference set (M9 Part A).
 
 **Never silently ignore a setting.** A setting that is present, non-default and

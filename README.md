@@ -529,7 +529,10 @@ and applies the ones it supports:
     Raw, and count as applied. A creative look that turns grayscale on (its
     `Unsupported` list holds `ConvertToGrayscale`) does so with the mixer values
     of its own parameters, unless the file sets `GrayMixer*`; the look's
-    `Amount` does not scale the conversion. Known limitation: the creative
+    `Amount` does not scale the conversion. `--set ConvertToGrayscale=False`
+    beats the look and gives a colour render (the look note then names the
+    look's `ConvertToGrayscale` and `GrayMixer*`); a file value of `False` next
+    to such a look does not. Known limitation: the creative
     look's own table runs after the conversion, and on grey input it can change
     only value, so a look's toning of a black-and-white image is lost and the
     result stays grey. Without a camera profile grayscale is not applied
@@ -569,8 +572,8 @@ and applies the ones it supports:
   two sliders (`Local.ToneBlend` 0.652) moves from the global tone curve into
   an edge-aware base/detail step (a guided filter on the luma), and that share,
   its radius and epsilon and the two sliders' strengths are **fitted on the
-  reference set** (see the baseline). On a flat region the two parts add up to
-  the global curve. Local tone is not applied with an HDR camera profile, like
+  reference set** (see the baseline). On a flat region the two parts
+  approximately add up to the global curve. Local tone is not applied with an HDR camera profile, like
   the tone sliders.
 - **Reported, not applied:** these are named in one line on stderr,
   `note: Camera Raw settings not applied: ...`, when present and not at their

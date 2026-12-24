@@ -105,7 +105,9 @@ public sealed class DngImageDecoder : IImageDecoder
 
         var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, Note) : DevelopSettings.Empty;
 
-        var options = _options with { SourceName = Path.GetFileName(context.SourcePath) };
+        // The file name seeds the grain; a stream with no path keeps the caller's SourceName.
+        var options = string.IsNullOrEmpty(context.SourcePath) ? _options
+            : _options with { SourceName = Path.GetFileName(context.SourcePath) };
         return DngDevelop.Render(prepared, settings, options, _accelerated, Note);
     }
 

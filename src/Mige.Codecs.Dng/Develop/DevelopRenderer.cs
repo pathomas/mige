@@ -31,7 +31,20 @@ public static class DevelopRenderer
     /// </list>
     /// Only implemented steps are listed, so a step missing here is a failure and not a silent no-op.
     /// </summary>
-    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(LuminanceNoiseStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(LocalToneStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)];
+    public static IReadOnlyList<Type> PostStepOrder { get; } =
+    [
+        typeof(CropStep),
+        typeof(ChannelCurveStep),
+        typeof(ColorNoiseStep),
+        typeof(LuminanceNoiseStep),
+        typeof(DehazeStep),
+        typeof(LocalContrastStep),
+        typeof(LocalToneStep),
+        typeof(ColorGradeStep),
+        typeof(SharpenStep),
+        typeof(VignetteStep),
+        typeof(GrainStep),
+    ];
 
     public static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options)
     {
@@ -76,7 +89,8 @@ public static class DevelopRenderer
         }
 
         // Grayscale (from the settings or the look) is a look-table edit, so it needs a profile to carry it.
-        double[]? mixer = GrayscaleMix.Mixer(settings, look, settings.Packet.Span);
+        // A --set ConvertToGrayscale beats the look's.
+        double[]? mixer = GrayscaleMix.Mixer(settings, look, settings.Packet.Span, options.Overrides);
         bool grayscale = mixer is not null && negative.Profile is not null;
 
         if (look is not null)

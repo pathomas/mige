@@ -10,7 +10,7 @@ namespace Mige.Codecs.Dng.Develop;
 /// <param name="Tuning">Develop coefficients; null for <see cref="DevelopTuning.Defaults"/>.</param>
 /// <param name="SourceName">
 /// The file's name, without folders, which seeds the film grain; null when unknown.
-/// <see cref="DngImageDecoder"/> sets it for each file it decodes.
+/// <see cref="DngImageDecoder"/> sets it for each file it decodes; a stream with no path keeps the caller's.
 /// </param>
 public sealed record DngDecodeOptions(
     bool ApplyXmpDevelop = false,

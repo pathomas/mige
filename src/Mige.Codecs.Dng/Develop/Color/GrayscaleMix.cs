@@ -30,11 +30,15 @@ public static class GrayscaleMix
     /// True, or the look's <see cref="CreativeLook.Unsupported"/> holds <c>ConvertToGrayscale</c>), else null.
     /// Per colour the top-level <c>GrayMixer&lt;colour&gt;</c> wins, then the look's parameter (read from
     /// <paramref name="packet"/> by <see cref="LookParameters.Read"/>), then 0. The values are not clamped.
+    /// A <c>ConvertToGrayscale</c> in <paramref name="overrides"/> (<c>--set</c>, already applied to
+    /// <paramref name="s"/>) beats the look, so <c>--set ConvertToGrayscale=False</c> turns a look's grayscale off;
+    /// a file value of False next to a look that turns grayscale on does not.
     /// </summary>
-    public static double[]? Mixer(DevelopSettings s, CreativeLook? look, ReadOnlySpan<byte> packet)
+    public static double[]? Mixer(DevelopSettings s, CreativeLook? look, ReadOnlySpan<byte> packet,
+        IReadOnlyDictionary<string, string>? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(s);
-        bool fromLook = look?.Unsupported?.Contains(Grayscale) == true;
+        bool fromLook = look?.Unsupported?.Contains(Grayscale) == true && overrides?.ContainsKey(Grayscale) != true;
         if (!s.GetBool(Grayscale) && !fromLook) return null;
 
         var parameters = look is null ? null : LookParameters.Read(packet);

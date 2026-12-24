@@ -208,6 +208,25 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.NotEqual(batchFirst.Pixels, batchSecond.Pixels);
     }
 
+    [GoldenFact]
+    public void Stream_without_a_path_keeps_the_callers_SourceName()
+    {
+        var overrides = new Dictionary<string, string> { ["GrainAmount"] = "40" };
+        DngImageDecoder WithName(string? name) =>
+            new(null, null, new(Overrides: overrides, LookDirectories: [], SourceName: name));
+        DecodedImage FromStream(string? name)
+        {
+            using var stream = File.OpenRead(GoldenData.SamplePath(Sample));
+            return WithName(name).Decode(stream, new DecodeContext());
+        }
+
+        var named = FromStream("first.dng");
+
+        // The grain is seeded as for a file of that name, not with the seed of no name.
+        Assert.Equal(Decode(WithName(null), Copy("", "first")).Pixels, named.Pixels);
+        Assert.NotEqual(FromStream(null).Pixels, named.Pixels);
+    }
+
     [GpuTheory]
     [InlineData(Sample)]
     public void Grain_on_the_gpu_render_matches_the_cpu(string sample)
@@ -216,6 +235,10 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.True(gpu.IsAvailable, "GPU backend reports no device");
         string path = Copy(Grain, sample);
         var notes = new List<string>();
+        // The GPU takes the plan, so a silent CanRender fallback to the CPU cannot pass this test.
+        var n = Prepare(sample);
+        Assert.True(gpu.CanRender(n, DevelopRenderer.Plan(n, TestImages.Settings(Grain), Develop).Settings),
+            "GPU backend declines the grain plan");
 
         var stats = ImageDiff.Compare(Decode(Decoder(notes, gpu), path), Decode(Decoder(), path));
 
@@ -369,7 +392,8 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
         string path = Copy(LocalTone);
         var notes = new List<string>();
 
-        var global = Decode(Decoder(notes), path);
+        // Global only (share 0) against half of the two sliders in the local step.
+        var global = Decode(Decoder(notes, tuning: ToneBlend(0)), path);
         var shared = Decode(Decoder(notes, tuning: ToneBlend(0.5)), path);
 
         Assert.Empty(notes);
@@ -633,6 +657,48 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.Empty(plan.Unapplied);
         // The look's other parameter is still named.
         Assert.Equal("look 'Test B&W': not applied: Clarity2012", Assert.Single(plan.Notes));
+        Assert.True(MaxSpread(DngDevelop.Render(n, settings, Develop, null, _ => { })) <= 2);
+    }
+
+    private const string LookGrayscale = """crs:ConvertToGrayscale="True" crs:GrayMixerRed="+20" """;
+
+    [GoldenFact]
+    public void Set_ConvertToGrayscale_False_beats_the_look()
+    {
+        string path = Copy("");
+        File.WriteAllText(Path.ChangeExtension(path, ".xmp"), GrayscaleMixTests.LookPacket("", LookGrayscale));
+        var overrides = new Dictionary<string, string> { ["ConvertToGrayscale"] = "False" };
+        var notes = new List<string>();
+        var decoder = new DngImageDecoder(null, notes.Add, new(ApplyXmpDevelop: true, Overrides: overrides, LookDirectories: []));
+
+        var image = Decode(decoder, path);
+
+        // A colour render: the look's grayscale is not applied, and the look note says so.
+        output.WriteLine($"max channel spread {MaxSpread(image)}");
+        Assert.True(MaxSpread(image) > 20, $"max channel spread {MaxSpread(image)}");
+        string note = Assert.Single(notes);
+        Assert.Contains("look 'Test B&W': not applied: ", note);
+        Assert.Contains("ConvertToGrayscale", note);
+        Assert.Contains("GrayMixerRed", note);
+
+        var settings = DevelopSettings.Parse(Encoding.UTF8.GetBytes(GrayscaleMixTests.LookPacket("", LookGrayscale)));
+        var plan = DevelopRenderer.Plan(Prepare(), settings.With(overrides), Develop with { Overrides = overrides });
+        Assert.Null(plan.Settings.ProfileOverride);
+        Assert.Empty(plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void File_ConvertToGrayscale_False_next_to_a_grayscale_look_stays_grey()
+    {
+        var n = Prepare();
+        var settings = DevelopSettings.Parse(Encoding.UTF8.GetBytes(GrayscaleMixTests.LookPacket(
+            """crs:ConvertToGrayscale="False" """, LookGrayscale)));
+
+        var plan = DevelopRenderer.Plan(n, settings, Develop);
+
+        Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
         Assert.True(MaxSpread(DngDevelop.Render(n, settings, Develop, null, _ => { })) <= 2);
     }
 

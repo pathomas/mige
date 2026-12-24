@@ -9,7 +9,9 @@ namespace Mige.Codecs.Dng.Develop.Local;
 /// The local share of Camera Raw's <c>Highlights2012</c> and <c>Shadows2012</c> (PV2012): M4's Shadows and
 /// Highlights terms, scaled by <c>Local.ToneBlend</c>, applied to a guided-filter base of the luma, so that the
 /// detail above the base is carried unchanged. <see cref="ToneSliders"/> applies the rest of the share in the
-/// global curve; on a flat region the two add up to M4's curve. Not yet fitted to Camera Raw.
+/// global curve; on a flat grey region the two approximately add up to M4's curve (the global terms act on the
+/// curve's input, the local ones on the base of the output luma, so they agree exactly only with Contrast, Whites
+/// and Blacks at 0). The share, radius, epsilon and the two strengths are fitted on the reference set (M9 Part A).
 /// </summary>
 public sealed class LocalToneStep : IPostRenderStep
 {

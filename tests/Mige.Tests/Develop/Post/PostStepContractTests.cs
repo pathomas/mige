@@ -64,12 +64,34 @@ public sealed class PostStepContractTests
     {
         var step = Factories[name]();
         Assert.NotNull(step);
+        // A NaN in a step's float planes becomes 0 in the bytes, so the values are checked, not only the size.
+        // Every step but the vignette and grain is uniform on a solid image, whatever its size, so a tiny image
+        // must give what a larger one gives at its centre.
+        bool uniform = !name.StartsWith("vignette", StringComparison.Ordinal) && name != "grain";
+        var reference = step.Apply(TestImages.Solid(32, 32, 200, 100, 50), _ => { });
+        int centre = (16 * 32 + 16) * 3;
         foreach (var (w, h) in new[] { (1, 1), (2, 3), (8, 1) })
         {
             var output = step.Apply(TestImages.Solid(w, h, 200, 100, 50), _ => { });
 
             Assert.Equal((w, h), (output.Width, output.Height));
             output.Validate();
+            for (int i = 0; i < output.Pixels.Length; i++)
+            {
+                int c = i % 3;
+                int value = output.Pixels[i];
+                if (uniform)
+                {
+                    int expected = reference.Pixels[centre + c];
+                    Assert.True(Math.Abs(value - expected) <= 2, $"{w}x{h} byte {i}: {value}, a solid image gives {expected}");
+                }
+                else
+                {
+                    // Vignette and grain darken or vary, but nowhere near to 0 from 200, 100, 50.
+                    int input = c == 0 ? 200 : c == 1 ? 100 : 50;
+                    Assert.True(value >= input / 4, $"{w}x{h} byte {i}: {value} from {input}");
+                }
+            }
         }
     }
 }
