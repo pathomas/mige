@@ -606,7 +606,9 @@ Names that are not yet applied are still accepted and are reported in the
   `SplitToningHighlightSaturation`, `ColorGradeMidtoneSat`,
   `ColorGradeGlobalHue`, `ColorGradeGlobalSat`, `ColorGradeGlobalLum`,
   `ColorGradeMidtoneHue`, `ColorGradeShadowLum`, `ColorGradeMidtoneLum`,
-  `ColorGradeHighlightLum`, `SplitToningShadowHue`, `SplitToningHighlightHue`
+  `ColorGradeHighlightLum`, `SplitToningShadowHue`, `SplitToningHighlightHue`,
+  `ColorGradeShadowHue`, `ColorGradeShadowSat`, `ColorGradeHighlightHue`,
+  `ColorGradeHighlightSat`
 - Geometry and lens: `CropAngle`, `LensProfileEnable`, `PerspectiveRotate`,
   `PerspectiveVertical`, `PerspectiveHorizontal`, `PerspectiveAspect`,
   `PerspectiveScale`, `PerspectiveX`, `PerspectiveY`, `PerspectiveUpright`,

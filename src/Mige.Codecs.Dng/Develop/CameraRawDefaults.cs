@@ -43,7 +43,7 @@ public static class CameraRawDefaults
         // modifiers of another setting, which is reported or (the parametric splits) applied
         "LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast",
         "ParametricShadowSplit", "ParametricMidtoneSplit", "ParametricHighlightSplit",
-        "ColorGradeBlending", "SplitToningBalance", "GrainSize", "GrainFrequency",
+        "ColorGradeBlending", "SplitToningBalance", "ColorGradeBalance", "GrainSize", "GrainFrequency",
         "PostCropVignetteMidpoint", "PostCropVignetteFeather", "PostCropVignetteRoundness",
         "PostCropVignetteStyle", "PostCropVignetteHighlightContrast", "OverrideLookVignette",
         "DefringePurpleHueLo", "DefringePurpleHueHi", "DefringeGreenHueLo", "DefringeGreenHueHi",
@@ -62,6 +62,8 @@ public static class CameraRawDefaults
         ["ColorGradeMidtoneHue"] = "ColorGradeMidtoneSat",
         ["SplitToningShadowHue"] = "SplitToningShadowSaturation",
         ["SplitToningHighlightHue"] = "SplitToningHighlightSaturation",
+        ["ColorGradeShadowHue"] = "ColorGradeShadowSat",
+        ["ColorGradeHighlightHue"] = "ColorGradeHighlightSat",
     };
 
     /// <summary>
@@ -177,6 +179,8 @@ public static class CameraRawDefaults
             "ColorGradeGlobalHue", "ColorGradeGlobalSat", "ColorGradeGlobalLum", "ColorGradeMidtoneHue",
             "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum",
             "SplitToningShadowHue", "SplitToningHighlightHue",
+            // aliases of the split-toning shadow and highlight wheels
+            "ColorGradeShadowHue", "ColorGradeShadowSat", "ColorGradeHighlightHue", "ColorGradeHighlightSat",
             // lens corrections and perspective
             "PerspectiveVertical", "PerspectiveHorizontal", "PerspectiveAspect", "PerspectiveScale",
             "PerspectiveX", "PerspectiveY", "PerspectiveUpright", "LensManualDistortionAmount",
@@ -209,6 +213,8 @@ public static class CameraRawDefaults
         d["ParametricMidtoneSplit"] = 50;
         d["ParametricHighlightSplit"] = 75;
         d["ColorGradeBlending"] = 50;
+        d["ColorGradeBalance"] = 0;
+        d["SplitToningBalance"] = 0;
         d["GrainSize"] = 25;
         d["GrainFrequency"] = 50;
         d["PostCropVignetteMidpoint"] = 50;

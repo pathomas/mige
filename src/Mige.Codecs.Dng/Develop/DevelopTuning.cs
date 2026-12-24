@@ -77,6 +77,10 @@ public sealed class DevelopTuning
         new("Effects.GrainSizeGain", 2.5, 0, 10, "How far grain size 100 raises the sigma. Not fitted."),
         new("Effects.GrainRoughRatio", 0.35, 0.1, 1, "Sigma of the rough part of the grain relative to the smooth part. Not fitted."),
         new("Effects.GrainMidtonePower", 1, 0, 4, "How fast grain fades towards black and white. Not fitted."),
+        new("Grade.TintStrength", 0.15, 0, 0.5, "How far a colour-grade saturation of 100 tints, in gamma units. Not fitted."),
+        new("Grade.LumStrength", 0.15, 0, 0.5, "Luma change of a colour-grade luminance of 100. Not fitted."),
+        new("Grade.BalanceShift", 0.6, 0, 1, "How far a balance of 100 moves the shadow to highlight split. Not fitted."),
+        new("Grade.BlendingPower", 2, 0, 6, "How strongly the blending slider sharpens or softens the zones. Not fitted."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>

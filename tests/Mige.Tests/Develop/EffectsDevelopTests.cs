@@ -226,12 +226,69 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     public void Post_steps_follow_PostStepOrder()
     {
         var plan = Plan("""
-            crs:GrainAmount="30" crs:PostCropVignetteAmount="-50" crs:Sharpness="40"
+            crs:GrainAmount="30" crs:PostCropVignetteAmount="-50" crs:Sharpness="40" crs:ColorGradeGlobalLum="+10"
             crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.1" crs:CropBottom="0.9" crs:CropRight="0.9"
             """);
 
-        Assert.Equal([typeof(CropStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)],
+        Assert.Equal([typeof(CropStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)],
             plan.PostSteps.Select(s => s.GetType()));
+    }
+
+    private const string SplitToning = """
+        crs:SplitToningShadowHue="240" crs:SplitToningShadowSaturation="60" crs:SplitToningHighlightHue="40"
+        crs:SplitToningHighlightSaturation="50" crs:SplitToningBalance="+20" crs:ColorGradeBlending="70"
+        """;
+
+    [GoldenFact]
+    public void Split_toning_alone_is_applied_and_not_reported()
+    {
+        var notes = new List<string>();
+
+        Assert.NotEqual(Decode("").Pixels, Decode(SplitToning, notes).Pixels);
+        Assert.Empty(notes);
+        var plan = Plan(SplitToning);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Unrecognised);
+        Assert.IsType<ColorGradeStep>(Assert.Single(plan.PostSteps));
+    }
+
+    [GoldenFact]
+    public void Hue_without_saturation_is_not_reported()
+    {
+        var plan = Plan("""crs:SplitToningShadowHue="240" crs:ColorGradeGlobalHue="120" crs:ColorGradeShadowHue="30" crs:ColorGradeHighlightHue="60" """);
+
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Unrecognised);
+        Assert.Empty(plan.PostSteps);
+    }
+
+    [GoldenFact]
+    public void Colour_grade_overrides_are_applied_with_the_step()
+    {
+        var overrides = new Dictionary<string, string>
+        {
+            ["ColorGradeShadowHue"] = "200", ["ColorGradeShadowSat"] = "30",
+            ["ColorGradeHighlightHue"] = "40", ["ColorGradeHighlightSat"] = "20",
+            ["ColorGradeBlending"] = "70", ["ColorGradeBalance"] = "10", ["SplitToningBalance"] = "-10",
+        };
+
+        Assert.Empty(Plan("", overrides).Unapplied);
+    }
+
+    [GoldenFact]
+    public void Colour_grade_modifier_overrides_without_their_step_are_reported_unless_default()
+    {
+        var overrides = new Dictionary<string, string>
+        {
+            ["ColorGradeBlending"] = "70", ["ColorGradeBalance"] = "10", ["SplitToningBalance"] = "-10",
+        };
+        var defaults = new Dictionary<string, string>
+        {
+            ["ColorGradeBlending"] = "50", ["ColorGradeBalance"] = "0", ["SplitToningBalance"] = "0",
+        };
+
+        Assert.Equal(["ColorGradeBalance", "ColorGradeBlending", "SplitToningBalance"], Plan("", overrides).Unapplied);
+        Assert.Empty(Plan("", defaults).Unapplied);
     }
 
     private static PreparedNegative Prepare(string sample = Sample)

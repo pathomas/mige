@@ -300,7 +300,8 @@ public class DevelopRendererTests
     public void A_hue_only_colour_grade_is_not_reported()
     {
         Assert.Empty(Unapplied(Settings(("ColorGradeGlobalHue", 120), ("ColorGradeMidtoneHue", 40), ("SplitToningShadowHue", 200))));
-        Assert.Equal(["ColorGradeGlobalHue", "ColorGradeGlobalSat"], Unapplied(Settings(("ColorGradeGlobalHue", 120), ("ColorGradeGlobalSat", 15))));
+        // With a saturation the grade is applied, so it is not reported either.
+        Assert.Empty(Unapplied(Settings(("ColorGradeGlobalHue", 120), ("ColorGradeGlobalSat", 15))));
     }
 
     [GoldenFact]

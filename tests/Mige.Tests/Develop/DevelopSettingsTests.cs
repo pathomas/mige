@@ -188,8 +188,8 @@ public class DevelopSettingsTests
     // 13 basics + 24 colour mixer + 4 parametric + Sharpness, LuminanceSmoothing, ColorNoiseReduction
     // + PostCropVignetteAmount, GrainAmount + 3 colour grading + CropAngle, LensProfileEnable, PerspectiveRotate
     // + 9 colour grading (hues, global, luminance) + 12 lens and perspective + 7 calibration + HDREditMode
-    // + Glow, ReshapeAmount
-    private const int KnownSlidersCount = 13 + 24 + 4 + 3 + 2 + 3 + 3 + 9 + 12 + 7 + 1 + 2;
+    // + Glow, ReshapeAmount + 4 colour grading aliases (shadow and highlight hue and saturation)
+    private const int KnownSlidersCount = 13 + 24 + 4 + 3 + 2 + 3 + 3 + 9 + 12 + 7 + 1 + 2 + 4;
 
     [ReferenceSetFact]
     public void Parses_a_real_camera_raw_packet()
