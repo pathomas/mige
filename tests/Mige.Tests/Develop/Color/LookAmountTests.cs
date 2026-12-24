@@ -166,6 +166,19 @@ public sealed class LookAmountTests(ITestOutputHelper output)
         Assert.Equal(160 / 255.0, Middle(plan), 9);
     }
 
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void NaN_amount_reaches_the_guard(double amount)
+    {
+        // Whatever the XMP parser makes of "NaN", the plan's guard reads a non-finite amount as the full look.
+        var notes = new List<string>();
+
+        Assert.Equal(1, DevelopRenderer.Amount(new CreativeLook("T", null, null, Amount: amount), notes));
+        Assert.Empty(notes);
+    }
+
     [GpuTheory]
     [InlineData("21_orientation_6")]
     public void Gpu_matches_cpu_for_a_partial_look(string sample)

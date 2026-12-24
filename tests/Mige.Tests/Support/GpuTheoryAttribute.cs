@@ -9,22 +9,23 @@ namespace Mige.Tests.Support;
 /// </summary>
 public sealed class GpuTheoryAttribute : TheoryAttribute
 {
-    private static readonly Lazy<bool> s_hasDevice = new(GpuDevice.HasHardwareDevice);
-
-    public GpuTheoryAttribute()
-    {
-        if (GoldenData.Availability == GoldenAvailability.Skip)
-            Skip = GoldenData.SkipReason;
-        else if (GoldenData.Availability == GoldenAvailability.Run && !s_hasDevice.Value)
-            Skip = "no CUDA/OpenCL GPU device available";
-    }
+    public GpuTheoryAttribute() => Skip = GpuAvailability.SkipReason;
 }
 
 /// <summary>Fact counterpart of <see cref="GpuTheoryAttribute"/>.</summary>
 public sealed class GpuFactAttribute : FactAttribute
 {
-    public GpuFactAttribute()
-    {
-        Skip = new GpuTheoryAttribute().Skip;
-    }
+    public GpuFactAttribute() => Skip = GpuAvailability.SkipReason;
+}
+
+/// <summary>The one skip reason both GPU attributes use; the device is probed once per run.</summary>
+internal static class GpuAvailability
+{
+    private static readonly Lazy<string?> s_skipReason = new(() =>
+        GoldenData.Availability == GoldenAvailability.Skip ? GoldenData.SkipReason
+        : GoldenData.Availability == GoldenAvailability.Run && !GpuDevice.HasHardwareDevice() ? "no CUDA/OpenCL GPU device available"
+        : null);
+
+    /// <summary>Why a GPU test is skipped, or null to run it.</summary>
+    public static string? SkipReason => s_skipReason.Value;
 }

@@ -354,7 +354,7 @@ public static class DevelopRenderer
     }
 
     // The look's Amount, in Camera Raw's range of 0 to 2; a value that is not a number is the full look.
-    private static double Amount(CreativeLook look, List<string> notes)
+    internal static double Amount(CreativeLook look, List<string> notes)
     {
         double amount = double.IsFinite(look.Amount) ? look.Amount : 1;
         double clamped = Math.Clamp(amount, 0, 2);

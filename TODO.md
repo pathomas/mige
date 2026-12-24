@@ -264,7 +264,7 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   the closure test lists the tone names as literals (use
   `ToneSliders.Names`); pin the tuning in the Whites half of
   `Whites_and_blacks_move_the_ends`.
-- [ ] Colour: `LookTableBuilder` node check compares only SatScale (compare
+- [x] Colour: `LookTableBuilder` node check compares only SatScale (compare
   all three) and has no one-saturation-division case; give the NaN Look
   Amount guard a direct test; route `Override_to_zero_wins_over_xmp` through
   `DngDevelop.Render`; `GpuFactAttribute` probes for a device twice.

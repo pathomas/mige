@@ -84,7 +84,8 @@ public class LookTableBuilderTests(ITestOutputHelper output)
         for (int k = 0; k < 3; k++)
             for (int i = 0; i < 36; i++)
                 for (int j = 0; j < 8; j++)
-                    Assert.Equal(before[((k * 36 + i) * 8 + j) * 3 + 1], after[((k * 108 + 3 * i) * 22 + 3 * j) * 3 + 1]);
+                    for (int c = 0; c < 3; c++) // HueShift, SatScale and ValScale at every old node
+                        Assert.Equal(before[((k * 36 + i) * 8 + j) * 3 + c], after[((k * 108 + 3 * i) * 22 + 3 * j) * 3 + c]);
         Assert.Equal(ProfileTableEncoding.Srgb, m.ValueEncoding);
         Assert.Equal([0, 0.5, 1], values.Order());
         Assert.Equal(before, Data(existing));
@@ -101,6 +102,25 @@ public class LookTableBuilderTests(ITestOutputHelper output)
         }
         output.WriteLine($"worst difference {worst:0.00000}");
         Assert.True(worst <= 0.02, $"worst difference {worst}");
+    }
+
+    [Fact]
+    public void One_saturation_division_table_keeps_its_values()
+    {
+        // S0 = 1: the table does not vary with saturation, so every new saturation takes the one old entry.
+        var random = new Random(7);
+        var existing = Table(90, 1, 1, (_, _, _) =>
+            new(random.NextSingle() * 60 - 30, random.NextSingle() * 2, random.NextSingle() * 2));
+        var before = Data(existing);
+
+        var m = LookTableBuilder.Compose(existing, Identity);
+
+        Assert.Equal((90, 16, 1), (m.HueDivisions, m.SatDivisions, m.ValDivisions));
+        var after = Data(m);
+        for (int i = 0; i < 90; i++)
+            for (int j = 0; j < 16; j++)
+                for (int c = 0; c < 3; c++)
+                    Assert.Equal(before[i * 3 + c], after[(i * 16 + j) * 3 + c]);
     }
 
     [Fact]

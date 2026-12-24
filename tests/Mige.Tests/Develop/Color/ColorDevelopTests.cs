@@ -64,14 +64,19 @@ public sealed class ColorDevelopTests(ITestOutputHelper output) : IDisposable
     [GoldenFact]
     public void Override_to_zero_wins_over_xmp()
     {
-        var overrides = new Dictionary<string, string> { ["Vibrance"] = "0" };
-        var settings = Settings(("Vibrance", "+10")).With(overrides);
+        // DngDevelop.Render is where the overrides are put over the file's settings.
+        var n = Prepare("21_orientation_1");
+        var xmp = Settings(("Vibrance", "+10"));
+        var notes = new List<string>();
+        var options = new DngDecodeOptions(Overrides: new Dictionary<string, string> { ["Vibrance"] = "0" }, LookDirectories: []);
 
-        var plan = DevelopRenderer.Plan(Prepare("21_orientation_1"), settings, new(Overrides: overrides));
+        var image = DngDevelop.Render(n, xmp, options, null, notes.Add);
 
-        Assert.Null(plan.Settings.ProfileOverride);
-        Assert.Empty(plan.Unapplied);
-        Assert.Empty(plan.Notes);
+        var plain = DngDevelop.Render(n, DevelopSettings.Empty, new(ApplyXmpDevelop: true, LookDirectories: []), null, note => Assert.Fail(note));
+        Assert.Equal(plain.Pixels, image.Pixels);
+        Assert.Empty(notes);
+        var vivid = DngDevelop.Render(n, xmp, new(ApplyXmpDevelop: true, LookDirectories: []), null, note => Assert.Fail(note));
+        Assert.NotEqual(plain.Pixels, vivid.Pixels); // premise: the file's Vibrance does something
     }
 
     [GoldenFact]

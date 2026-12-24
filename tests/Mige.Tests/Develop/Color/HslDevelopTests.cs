@@ -91,6 +91,50 @@ public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.Empty(plan.Notes);
     }
 
+    // The render pins it end to end: on an HDR profile HSL changes the CPU render, with no note.
+    [GoldenFact]
+    public void Hsl_on_an_hdr_profile_is_applied_on_the_cpu()
+    {
+        var golden = Prepare("21_orientation_1");
+        var hdr = golden.Profile!.CopyForEdit();
+        hdr.DynamicRange = ProfileDynamicRange.HighDynamicRange;
+        var n = PreparedNegatives.WithProfile(golden, hdr);
+        var notes = new List<string>();
+
+        var image = DngDevelop.Render(n, Xmp("""crs:HueAdjustmentRed="+40" crs:SaturationAdjustmentBlue="-50" """), Develop, null, notes.Add);
+
+        var plain = DngDevelop.Render(n, DevelopSettings.Empty, Develop, null, note => Assert.Fail(note));
+        Assert.NotEqual(plain.Pixels, image.Pixels);
+        Assert.Empty(notes);
+    }
+
+    [GoldenFact]
+    public void Hsl_composes_with_saturation_and_vibrance()
+    {
+        var n = Prepare("21_orientation_1");
+        var settings = Xmp("""crs:Saturation="20" crs:HueAdjustmentRed="30" """);
+
+        var plan = DevelopRenderer.Plan(n, settings, Develop);
+
+        // Plan order: the colour sliders' edit, then HSL's, each composed into the table before it.
+        var tuning = DevelopTuning.Defaults;
+        var expected = LookTableBuilder.Compose(
+            LookTableBuilder.Compose(n.Profile!.LookTable, ColorSliders.Build(settings, tuning)!), HslAdjust.Edit(settings, tuning)!);
+        var actual = plan.Settings.ProfileOverride!.LookTable!;
+        Assert.Equal((expected.HueDivisions, expected.SatDivisions, expected.ValDivisions),
+            (actual.HueDivisions, actual.SatDivisions, actual.ValDivisions));
+        Assert.Equal(Data(expected), Data(actual));
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    private static float[] Data(HueSatMap map)
+    {
+        var data = new float[map.EntryCount * 3];
+        map.CopyTo(data);
+        return data;
+    }
+
     [GoldenFact]
     public void Zero_override_wins_over_xmp()
     {
