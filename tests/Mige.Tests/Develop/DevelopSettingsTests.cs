@@ -76,6 +76,18 @@ public class DevelopSettingsTests
         Assert.DoesNotContain("UUID", s.Names);
     }
 
+    [Fact] public void Several_descriptions_are_merged()
+    {
+        var s = DevelopSettings.Parse(Encoding.UTF8.GetBytes("""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.50"/>
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Contrast2012="+20"/>
+            </rdf:RDF></x:xmpmeta>
+            """));
+        Assert.Equal(0.5, s.GetDouble("Exposure2012", 0));
+        Assert.Equal(20, s.GetDouble("Contrast2012", 0));
+    }
+
     [Fact] public void Empty_packet_is_Empty() => Assert.Same(DevelopSettings.Empty, DevelopSettings.Parse(default));
 
     [Fact] public void Malformed_xml_throws_FormatException() =>

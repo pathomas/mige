@@ -257,7 +257,7 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 - [x] Golden support: always-on `ReferenceImage` tests, and reject float
   `SAMPLEFORMAT`/tiled TIFFs; the corruption test's failure message names
   the case.
-- [ ] XMP: decode-level tests for an unreadable sidecar, malformed embedded
+- [x] XMP: decode-level tests for an unreadable sidecar, malformed embedded
   XMP, and overrides without `--xmp-develop`; several top-level
   `rdf:Description` elements; NaN/Infinity `--exposure` rows.
 - [ ] Tone: a plan-level look + tone test (and GPU `CanRender` with both);

@@ -89,6 +89,57 @@ public sealed class DevelopDecodeTests : IDisposable
     }
 
     [GoldenFact]
+    public void Unreadable_sidecar_falls_back_to_embedded_with_a_note()
+    {
+        // 01_jxl_linear_raw_integer embeds Exposure2012=+0.50; the sidecar's -2 must not be read.
+        string a = Copy("01_jxl_linear_raw_integer"), b = Copy("01_jxl_linear_raw_integer");
+        Sidecar(a, """crs:Exposure2012="-2.00" """);
+        var notes = new List<string>();
+        DecodedImage img;
+        using (new FileStream(Path.ChangeExtension(a, ".xmp"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), a);
+        var embedded = new List<string>();
+        Assert.Equal(Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), embedded), b).Pixels, img.Pixels);
+        // The embedded settings' own notes (both copies have the same file name), plus one about the sidecar.
+        Assert.Equal(embedded.Count + 1, notes.Count);
+        string note = Assert.Single(notes.Except(embedded));
+        Assert.StartsWith("Dng decoder: 01_jxl_linear_raw_integer.dng: could not read sidecar '", note);
+        Assert.Contains("01_jxl_linear_raw_integer.xmp", note);
+        Assert.EndsWith("; using the XMP in the file", note);
+    }
+
+    [GoldenFact]
+    public void Malformed_embedded_xmp_is_a_note_not_a_failure()
+    {
+        // Break the end tag of the embedded packet without moving any offset in the file.
+        string p = Copy("01_jxl_linear_raw_integer");
+        byte[] bytes = File.ReadAllBytes(p);
+        byte[] end = System.Text.Encoding.ASCII.GetBytes("</x:xmpmeta>");
+        int at = bytes.AsSpan().IndexOf(end);
+        Assert.True(at >= 0, "the sample has no embedded XMP packet");
+        bytes[at + end.Length - 2] = (byte)'X';
+        File.WriteAllBytes(p, bytes);
+
+        var notes = new List<string>();
+        var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), p);
+        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, img.Pixels);
+        Assert.StartsWith("Dng decoder: 01_jxl_linear_raw_integer.dng: the XMP in the file is not valid, Camera Raw settings ignored: ",
+            Assert.Single(notes));
+    }
+
+    [GoldenFact]
+    public void Overrides_without_xmp_develop_still_apply()
+    {
+        // DngDecodeOptions.DevelopEnabled: supplying overrides enables develop processing, as --set implies --xmp-develop.
+        string a = Copy("21_orientation_1"), b = Copy("21_orientation_1");
+        var overrides = new Dictionary<string, string> { ["Exposure2012"] = "0.5" };
+        var img = Run(Dec(new(Overrides: overrides)), a);
+        Assert.Equal(Run(Dec(new(Exposure: 0.5)), b).Pixels, img.Pixels);
+        Assert.NotEqual(Run(Dec(DngDecodeOptions.Default), b).Pixels, img.Pixels);
+        Assert.Equal(Run(Dec(DngDecodeOptions.Default), b).Pixels, Run(Dec(new(Overrides: new Dictionary<string, string>())), a).Pixels);
+    }
+
+    [GoldenFact]
     public void A_sidecar_without_camera_raw_settings_falls_back_to_the_embedded_xmp()
     {
         // 01_jxl_linear_raw_integer embeds Exposure2012=+0.50 (and a custom white balance).
