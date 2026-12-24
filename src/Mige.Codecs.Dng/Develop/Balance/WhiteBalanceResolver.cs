@@ -95,12 +95,22 @@ public static class WhiteBalanceResolver
         if (kelvin is < MinKelvin or > MaxKelvin || tint is < -MaxTint or > MaxTint)
         {
             return new(mode, null, string.Create(CultureInfo.InvariantCulture,
-                $"white balance not applied: Temperature {kelvin:0.##} K, Tint {tint:0.##} outside Camera Raw's range (2000-50000 K, -150 to +150)"));
+                $"white balance not applied: Temperature {Shown(kelvin, MinKelvin, MaxKelvin)} K, Tint {Shown(tint, -MaxTint, MaxTint)} outside Camera Raw's range ({MinKelvin}-{MaxKelvin} K, {-MaxTint} to +{MaxTint})"));
         }
 
         return new(mode, new DngTemperature(kelvin, tint), null);
 
         static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Two decimals, or all of them when two would show a value outside the range as one inside it.
+    private static string Shown(double value, double min, double max)
+    {
+        string shown = value.ToString("0.##", CultureInfo.InvariantCulture);
+        double rounded = double.Parse(shown, CultureInfo.InvariantCulture);
+        return (value < min || value > max) && rounded >= min && rounded <= max
+            ? value.ToString("R", CultureInfo.InvariantCulture)
+            : shown;
     }
 
     /// <summary>

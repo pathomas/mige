@@ -219,6 +219,33 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
         Assert.Same(N, plan.Negative);
     }
 
+    [GoldenTheory]
+    [InlineData(null)]
+    [InlineData("As Shot")]
+    public void An_unparseable_stored_value_under_an_implied_custom_is_reported(string? stored)
+    {
+        var file = Settings(("Temperature", "warm"));
+        if (stored is not null) file = file.With(Map(("WhiteBalance", stored)));
+
+        var plan = PlanWithOverrides(file, N, ("Tint", "10"));
+
+        Assert.Equal(["Temperature", "Tint"], plan.Unapplied);
+        Assert.Equal("white balance not applied: Temperature 'warm' is not a number", Assert.Single(plan.Notes));
+        Assert.Same(N, plan.Negative);
+    }
+
+    [GoldenFact]
+    public void A_zero_tint_under_a_custom_that_cannot_be_applied_is_reported()
+    {
+        var negative = PreparedNegatives.WithProfile(N, N.Profile, outputReferred: true);
+
+        var plan = Plan(Custom("6000", "0"), negative);
+
+        Assert.Equal(["Temperature", "Tint", "WhiteBalance"], plan.Unapplied);
+        Assert.Single(plan.Notes);
+        Assert.Same(negative, plan.Negative);
+    }
+
     [Theory]
     [InlineData("Temperature", "0")]
     [InlineData("Temperature", "5500")]

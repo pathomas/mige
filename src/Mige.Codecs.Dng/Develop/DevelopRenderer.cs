@@ -165,7 +165,13 @@ public static class DevelopRenderer
         string[] balanceApplied = !wb.Applied ? []
             : [.. WhiteBalanceNames.Where(name => name == "WhiteBalance" || wb.Mode == "Custom" || options.Overrides?.ContainsKey(name) != true)];
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied, balanceApplied);
+        // Under a Custom white balance that is not applied, a Temperature or Tint that is present is not applied
+        // either, whatever its value and whether or not the file itself says Custom (--set can imply it).
+        string[] balanceMissed = wb is { Mode: "Custom", Applied: false }
+            ? [.. WhiteBalanceNames.Where(name => name != "WhiteBalance" && settings.GetString(name) is not null)]
+            : [];
+
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied, balanceApplied, balanceMissed);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -245,7 +251,8 @@ public static class DevelopRenderer
     // because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks, then any
     // other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is
     // listed unless its value is the one that does nothing, so an explicit override is never dropped silently.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied, string[] balanceApplied)
+    // The names in balanceMissed are listed as well.
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied, string[] balanceApplied, string[] balanceMissed)
     {
         bool Applied(string name) =>
             name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
@@ -256,7 +263,8 @@ public static class DevelopRenderer
             && !Applied(name) && !CameraRawDefaults.IsDefaultValue(name, value);
 
         var unapplied = CameraRawDefaults.KnownSliders.Concat(CameraRawDefaults.OtherChecks)
-            .Where(name => !Applied(name) && (CameraRawDefaults.IsActive(settings, name) || Overridden(name)))
+            .Where(name => !Applied(name)
+                && (balanceMissed.Contains(name) || CameraRawDefaults.IsActive(settings, name) || Overridden(name)))
             .ToList();
         if (overrides is not null)
         {

@@ -172,6 +172,11 @@ public sealed class WhiteBalanceResolverTests
     [InlineData("50001", "0", "50001", "0")]
     [InlineData("5500", "151", "5500", "151")]
     [InlineData("5500", "-150.5", "5500", "-150.5")]
+    // Two decimals would show these on the bound they are past.
+    [InlineData("50000.004", "0", "50000.004", "0")]
+    [InlineData("1999.999", "0", "1999.999", "0")]
+    [InlineData("5500", "150.001", "5500", "150.001")]
+    [InlineData("5500", "-150.001", "5500", "-150.001")]
     public void Beyond_the_range_is_noted(string kelvin, string tint, string shownKelvin, string shownTint)
     {
         var decision = Resolve(Settings(("WhiteBalance", "Custom"), ("Temperature", kelvin), ("Tint", tint)));

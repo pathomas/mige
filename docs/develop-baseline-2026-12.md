@@ -577,7 +577,10 @@ are 0.9174 and 0.3359.
 | +60 | 69.991 | 0.8898 | 0.2866 |
 
 R/B rises with every step of Temperature (warmer), and G/(R+B) falls with
-every step of Tint (towards magenta), as in Camera Raw.
+every step of Tint (towards magenta). That is the direction Camera Raw's
+sliders are expected to move; no value has been compared with it yet (see
+Limits). Each ratio is monotone only on its own slider's axis: G/(R+B) is not
+monotone over Temperature.
 
 ### Presets: applied, not yet fitted
 

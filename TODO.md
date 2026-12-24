@@ -192,9 +192,9 @@ items below are scheduled in
 - [ ] **Upstream.** Offer the global sliders back to dngSharp's
   `lightroom-basic-sliders` item once they measure well, so both share one
   implementation. Ask upstream for a public white-balance override in
-  `RenderSettings` (today `DngShared` has no public copy, so its public
-  `SetAsShotNeutral` cannot be used on a per-render copy,
-  so Mige must use `ProfileEdits` gains).
+  `RenderSettings`. Today Mige must use `ProfileEdits` gains: `DngShared`
+  has no public copy, which rules out calling its public `SetAsShotNeutral`
+  on a per-render copy.
 
 ## P2 — New options worth exposing in the CLI
 
