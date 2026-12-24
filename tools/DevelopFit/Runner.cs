@@ -457,6 +457,8 @@ public static class Runner
                 var (x0, y0, x1, y1) = (0, 0, width, height);
                 var uncropped = settings;
                 var crop = DevelopRenderer.Plan(negative, settings, baseline).PostSteps.OfType<CropStep>().SingleOrDefault();
+                // Cutting the proxy straight would drop the angle.
+                if (crop is { AngleDegrees: not 0 }) return (fullSize, "full:angled crop");
                 if (crop is not null)
                 {
                     var rect = crop.PixelRect(width, height);

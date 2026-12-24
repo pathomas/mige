@@ -205,6 +205,7 @@ full size instead:
 | Reason | Meaning |
 |---|---|
 | what `ProxyNegative.Unsupported` says | The negative cannot be downscaled faithfully. |
+| `angled crop` | The proxy is cut straight from the uncropped render, which would drop `CropAngle`. |
 | `the crop is smaller than a proxy pixel` | No proxy pixel lies wholly inside the crop. |
 | `proxy <skip reason>` | The proxy render and the downscaled full render could not be compared (their sizes differ). |
 | `proxy mean dE <value> > 1` | They differ by more than `RunnerSettings.DefaultProxyErrorLimit`, 1.0 mean ΔE. |

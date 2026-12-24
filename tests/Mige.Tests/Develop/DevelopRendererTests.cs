@@ -77,6 +77,19 @@ public class DevelopRendererTests
         Assert.Equal(["CropAngle"], p.Unapplied);
     }
 
+    [GoldenTheory]
+    [InlineData("abc")]
+    [InlineData("60")]
+    public void An_invalid_angle_with_an_invalid_rectangle_is_noted_and_reported(string angle)
+    {
+        var p = PlanOf(Settings(("HasCrop", "True"), ("CropTop", 0.9), ("CropBottom", 0.1), ("CropAngle", angle)));
+        Assert.Empty(p.PostSteps);
+        Assert.Equal(2, p.Notes.Count);
+        Assert.StartsWith("crop ignored: invalid rectangle", p.Notes[0]);
+        Assert.Equal($"crop angle ignored: {angle} is outside -45..45", p.Notes[1]);
+        Assert.Equal(["CropAngle"], p.Unapplied);
+    }
+
     [GoldenFact]
     public void Crop_angle_counts_only_with_has_crop()
     {

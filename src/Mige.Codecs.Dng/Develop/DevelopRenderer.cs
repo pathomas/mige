@@ -164,9 +164,12 @@ public static class DevelopRenderer
             var crop = CropStep.TryCreate(settings, out string? problem);
             if (crop is not null) steps.Add(crop);
             if (problem is not null) notes.Add(problem);
-            angleApplied = crop is not null && problem is null;
+            CropStep.ReadAngle(settings, out string? angleProblem);
+            // With an unusable rectangle the problem above does not mention the angle.
+            if (crop is null && angleProblem is not null) notes.Add(angleProblem);
+            angleApplied = crop is not null && angleProblem is null;
             // An unusable angle is listed even when it is not a number.
-            angleMissed = crop is not null && problem is not null;
+            angleMissed = angleProblem is not null;
         }
 
         // The per-channel point curves work on the 8-bit output, so no profile (HDR included) is in the way.

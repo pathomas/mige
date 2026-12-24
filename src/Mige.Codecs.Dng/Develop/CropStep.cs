@@ -55,15 +55,18 @@ public sealed class CropStep : IPostRenderStep
             return null;
         }
 
-        problem = null;
-        double angle = 0;
-        if (s.GetString("CropAngle") is { } text && !(s.TryGetDouble("CropAngle", out angle) && IsValidAngle(angle)))
-        {
-            problem = $"crop angle ignored: {text} is outside -45..45";
-            angle = 0;
-        }
-
+        double angle = ReadAngle(s, out problem);
         return new CropStep(top, left, bottom, right, angle);
+    }
+
+    /// <summary>The <c>CropAngle</c> in <paramref name="s"/>; 0 when absent, or with a <paramref name="problem"/> when unusable.</summary>
+    internal static double ReadAngle(DevelopSettings s, out string? problem)
+    {
+        problem = null;
+        if (s.GetString("CropAngle") is not { } text) return 0;
+        if (s.TryGetDouble("CropAngle", out double angle) && IsValidAngle(angle)) return angle;
+        problem = $"crop angle ignored: {text} is outside -45..45";
+        return 0;
     }
 
     // A missing value is the full-frame default; a present one must be a finite number.

@@ -495,6 +495,32 @@ public sealed class RunnerTests : IDisposable
     }
 
     // The proxy is rendered uncropped and cut afterwards: an override must not crop it a second time.
+    // A proxy is cut straight, which would drop the angle.
+    [GoldenFact]
+    public void An_angled_crop_renders_full_size_and_is_reported()
+    {
+        Case("a", Plain);
+        string[] crop = ["--set", "HasCrop=True", "--set", "CropTop=0.11", "--set", "CropLeft=0.13",
+            "--set", "CropBottom=0.87", "--set", "CropRight=0.9", "--set", "CropAngle=5"];
+        CroppedReference("a", crop);
+
+        Assert.Equal(0, Run([.. crop, "--sweep", "Tone.ContrastStrength=0.5:0.5:1"]));
+
+        Assert.Equal("full:angled crop", Assert.Single(Csv("results.csv"))["Proxy"]);
+        Assert.Contains("- a: angled crop", Text("summary.md"));
+    }
+
+    // Makes the case's reference its cropped render, and returns that render's width.
+    private int CroppedReference(string name, string[] crop)
+    {
+        Assert.Equal(0, Run([.. crop, "--save-renders"]));
+        int width = int.Parse(Assert.Single(Csv("results.csv"))["Width"]);
+        using var render = SkiaSharp.SKBitmap.Decode(Path.Combine(Out, "renders", name + ".png"));
+        using var jpeg = render.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 100);
+        File.WriteAllBytes(Path.Combine(Set, name + ".jpg"), jpeg.ToArray());
+        return width;
+    }
+
     [GoldenFact]
     public void A_crop_given_with_set_is_aligned_on_a_proxy()
     {
@@ -502,14 +528,7 @@ public sealed class RunnerTests : IDisposable
         string[] crop = ["--set", "HasCrop=True", "--set", "CropTop=0.11", "--set", "CropLeft=0.13",
             "--set", "CropBottom=0.87", "--set", "CropRight=0.9"];
 
-        // The reference becomes the cropped render.
-        Assert.Equal(0, Run([.. crop, "--save-renders"]));
-        int width = int.Parse(Assert.Single(Csv("results.csv"))["Width"]);
-        using (var render = SkiaSharp.SKBitmap.Decode(Path.Combine(Out, "renders", "a.png")))
-        using (var jpeg = render.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 100))
-        {
-            File.WriteAllBytes(Path.Combine(Set, "a.jpg"), jpeg.ToArray());
-        }
+        int width = CroppedReference("a", crop);
 
         Assert.Equal(0, Run([.. crop, "--sweep", "Tone.ContrastStrength=0.5:0.5:1"]));
 
