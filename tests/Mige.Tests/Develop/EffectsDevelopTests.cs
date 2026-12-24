@@ -228,18 +228,24 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     [GoldenFact]
     public void Post_steps_follow_PostStepOrder()
     {
-        var plan = Plan("""
-            crs:GrainAmount="30" crs:PostCropVignetteAmount="-50" crs:Sharpness="40" crs:ColorGradeGlobalLum="+10"
-            crs:Texture="+10" crs:Clarity2012="+10" crs:Dehaze="+10" crs:Shadows2012="+20"
-            crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.1" crs:CropBottom="0.9" crs:CropRight="0.9"
-            """, tuning: DevelopTuning.Defaults.With("Local.ToneBlend", 0.5));
+        // A channel curve is an element, so this packet is not made of attributes alone.
+        var settings = DevelopSettings.Parse(Encoding.UTF8.GetBytes("""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+              crs:GrainAmount="30" crs:PostCropVignetteAmount="-50" crs:Sharpness="40" crs:ColorGradeGlobalLum="+10"
+              crs:Texture="+10" crs:Clarity2012="+10" crs:Dehaze="+10" crs:Shadows2012="+20"
+              crs:LuminanceSmoothing="30" crs:ColorNoiseReduction="100"
+              crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.1" crs:CropBottom="0.9" crs:CropRight="0.9">
+            <crs:ToneCurvePV2012Red><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>128, 140</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Red>
+            </rdf:Description></rdf:RDF></x:xmpmeta>
+            """));
+        // The sample is so small that the colour noise radius rounds to 0 at its default.
+        var tuning = DevelopTuning.Defaults.With("Local.ToneBlend", 0.5).With("Detail.ChromaRadius", 20);
 
-        Assert.Equal(
-            [
-                typeof(CropStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(LocalToneStep), typeof(ColorGradeStep),
-                typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep),
-            ],
-            plan.PostSteps.Select(s => s.GetType()));
+        var plan = DevelopRenderer.Plan(Prepare(), settings, Develop with { Tuning = tuning });
+
+        // Every step there is.
+        Assert.Equal(DevelopRenderer.PostStepOrder, plan.PostSteps.Select(s => s.GetType()));
     }
 
     [GoldenFact]
@@ -360,6 +366,36 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         Assert.Empty(notes);
         Assert.NotEqual(global.Pixels, shared.Pixels);
+    }
+
+    [GoldenFact]
+    public void Luminance_noise_reduction_is_applied_and_not_reported()
+    {
+        const string smoothing = """crs:LuminanceSmoothing="60" """;
+        var notes = new List<string>();
+
+        Assert.NotEqual(Decode("").Pixels, Decode(smoothing, notes).Pixels);
+        Assert.Empty(notes);
+        var plan = Plan(smoothing);
+        Assert.Empty(plan.Unapplied);
+        Assert.IsType<LuminanceNoiseStep>(Assert.Single(plan.PostSteps));
+    }
+
+    [GoldenFact]
+    public void Luminance_noise_modifier_overrides_follow_their_step()
+    {
+        var overrides = new Dictionary<string, string>
+        {
+            ["LuminanceNoiseReductionDetail"] = "70", ["LuminanceNoiseReductionContrast"] = "20",
+        };
+        var defaults = new Dictionary<string, string>
+        {
+            ["LuminanceNoiseReductionDetail"] = "50", ["LuminanceNoiseReductionContrast"] = "0",
+        };
+
+        Assert.Empty(Plan("""crs:LuminanceSmoothing="40" """, overrides).Unapplied);
+        Assert.Equal(["LuminanceNoiseReductionContrast", "LuminanceNoiseReductionDetail"], Plan("", overrides).Unapplied);
+        Assert.Empty(Plan("", defaults).Unapplied);
     }
 
     private const string SplitToning = """

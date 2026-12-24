@@ -31,7 +31,7 @@ public static class DevelopRenderer
     /// </list>
     /// Only implemented steps are listed, so a step missing here is a failure and not a silent no-op.
     /// </summary>
-    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(LocalToneStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)];
+    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(LuminanceNoiseStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(LocalToneStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)];
 
     public static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options)
     {
@@ -244,6 +244,12 @@ public static class DevelopRenderer
             steps.Add(noise);
         }
 
+        if (LuminanceNoiseStep.TryCreate(settings, options.EffectiveTuning, notes) is { } luminance)
+        {
+            steps.Add(luminance);
+            applied.UnionWith(["LuminanceSmoothing", "LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast"]);
+        }
+
         if (DehazeStep.TryCreate(settings, options.EffectiveTuning, notes) is { } dehaze)
         {
             steps.Add(dehaze);
@@ -412,7 +418,7 @@ public static class DevelopRenderer
     // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
     // look table was, the HSL names that went into theirs (all 24 in grayscale mode), ConvertToGrayscale and the
     // GrayMixer names when the grayscale edit was made, sharpening and colour noise reduction, the post-crop
-    // vignette, grain, colour grading, Dehaze, Clarity and Texture names, and Highlights2012 and Shadows2012 (local
+    // vignette, grain, colour grading, luminance noise reduction, Dehaze, Clarity and Texture names, and Highlights2012 and Shadows2012 (local
     // tone), when their step was made, the white-balance names that went into the target white, the crop names
     // when HasCrop is True, and CropAngle when the crop was made with it. Order: KnownSliders, then OtherChecks,
     // then any other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not

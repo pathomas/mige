@@ -1,5 +1,6 @@
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Color;
+using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Effects;
 using Mige.Codecs.Dng.Develop.Local;
 
@@ -16,6 +17,9 @@ public sealed class PostStepContractTests
         ["vignette, paint overlay"] = () => Vignette(3),
         ["grain"] = () => GrainStep.TryCreate(TestImages.Settings("""crs:GrainAmount="60" """), DevelopTuning.Defaults,
             "a.dng", []),
+        ["luminance noise reduction"] = () => LuminanceNoiseStep.TryCreate(TestImages.Settings("""
+            crs:LuminanceSmoothing="60"
+            """), DevelopTuning.Defaults, []),
         ["dehaze"] = () => Dehaze(70),
         ["dehaze, negative"] = () => Dehaze(-70),
         ["clarity and texture"] = () => LocalContrastStep.TryCreate(TestImages.Settings("""
