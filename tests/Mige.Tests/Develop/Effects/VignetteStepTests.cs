@@ -189,6 +189,27 @@ public sealed class VignetteStepTests
     {
         Assert.NotNull(VignetteStep.EncodeThresholds);
         Assert.Equal(255, VignetteStep.EncodeThresholds.Length);
+        Assert.True(VignetteStep.PassesCheck(VignetteStep.EncodeThresholds));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    [InlineData(60)]
+    [InlineData(-60)]
+    public void A_moved_threshold_fails_the_check(int ulps)
+    {
+        float[] thresholds = [.. VignetteStep.EncodeThresholds!];
+        thresholds[100] = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(thresholds[100]) + ulps);
+        Assert.False(VignetteStep.PassesCheck(thresholds));
+    }
+
+    [Fact]
+    public void Swapped_thresholds_fail_the_check()
+    {
+        float[] thresholds = [.. VignetteStep.EncodeThresholds!];
+        (thresholds[100], thresholds[101]) = (thresholds[101], thresholds[100]);
+        Assert.False(VignetteStep.PassesCheck(thresholds));
     }
 
     [Theory]

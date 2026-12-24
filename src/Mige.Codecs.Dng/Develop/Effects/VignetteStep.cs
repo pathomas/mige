@@ -169,8 +169,9 @@ public sealed class VignetteStep : IPostRenderStep
     /// <summary>
     /// Element k - 1 is the least float in 0..1 that <see cref="EncodeDirect"/> takes to byte k, for k = 1..255.
     /// EncodeDirect does not decrease as the float grows (checked over every float in 0..1 on one machine), so
-    /// the byte of f is the number of elements at or below it. Null when an element fails
-    /// <see cref="PassesCheck"/> on this machine; <see cref="Encode"/> then uses EncodeDirect.
+    /// the byte of f is the number of elements at or below it. Null when the table fails
+    /// <see cref="PassesCheck"/> on this machine; <see cref="Encode"/> then uses EncodeDirect. The check covers
+    /// each boundary and the 64 floats on each side of it, not a decrease in EncodeDirect further from a boundary.
     /// </summary>
     internal static float[]? EncodeThresholds { get; } = BuildThresholds();
 
@@ -212,13 +213,20 @@ public sealed class VignetteStep : IPostRenderStep
         return PassesCheck(thresholds) ? thresholds : null;
     }
 
-    // Each element is the first float of its byte, and the float before it encodes to the byte below.
-    private static bool PassesCheck(float[] thresholds)
+    // The floats this many ulps to each side of a threshold are checked: where rounding noise could flip a byte.
+    private const int CheckWindow = 64;
+
+    // Around element k - 1, EncodeDirect gives k - 1 below it and k from it upwards, within 0..1.
+    internal static bool PassesCheck(float[] thresholds)
     {
+        int one = BitConverter.SingleToInt32Bits(1f);
         for (int k = 1; k <= 255; k++)
         {
-            float t = thresholds[k - 1];
-            if (EncodeDirect(t) != k || EncodeDirect(MathF.BitDecrement(t)) != k - 1) return false;
+            int t = BitConverter.SingleToInt32Bits(thresholds[k - 1]);
+            for (int bits = Math.Max(t - CheckWindow, 0), last = Math.Min(t + CheckWindow, one); bits <= last; bits++)
+            {
+                if (EncodeDirect(BitConverter.Int32BitsToSingle(bits)) != (bits < t ? k - 1 : k)) return false;
+            }
         }
 
         return true;

@@ -285,8 +285,8 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 - [ ] `Unapplied` takes 10 positional parameters; fold them into one input.
 - [ ] `Hsl.LumSatPower` allows 0, where `pow(0, 0) = 1` scales greys; raise
   the minimum.
-- [x] `VignetteStep` checks its encode thresholds when it builds them and
-  falls back to the direct encoding if one fails.
+- [x] `VignetteStep` checks 64 floats on each side of every encode threshold
+  when it builds them and falls back to the direct encoding if one fails.
 - [ ] Epsilon wording: `Detail.ChromaEpsilon` and the `GuidedFilter`
   comment still call a regulariser a variance threshold.
 - [ ] `OneValueDivision` placement and the `Compose` doc (value 1 vs 0.5).
