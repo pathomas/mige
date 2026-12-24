@@ -31,7 +31,7 @@ public static class DevelopRenderer
     /// </list>
     /// Only implemented steps are listed, so a step missing here is a failure and not a silent no-op.
     /// </summary>
-    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)];
+    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(LocalToneStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)];
 
     public static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options)
     {
@@ -104,11 +104,15 @@ public static class DevelopRenderer
         // The tone sliders, the parametric curve and the master point curve, in the order Camera Raw draws
         // them: one curve after the profile's own, in a copy of the profile. After the look, whose settings
         // the copy is made for.
-        var sliders = ToneSliders.Build(settings, options.EffectiveTuning);
+        // A share Local.ToneBlend of Highlights2012 and Shadows2012 goes to a base/detail step instead, which
+        // works on the same sRGB gamma values and so has the same limits.
+        var sliders = ToneSliders.Build(settings, options.EffectiveTuning, options.EffectiveTuning["Local.ToneBlend"]);
+        var localTone = LocalToneStep.TryCreate(settings, options.EffectiveTuning);
         var parametric = ToneCurvePanel.Parametric(settings, options.EffectiveTuning, out string? splitProblem, out bool parametricFlattened);
         var point = ToneCurvePanel.Point(settings, MasterCurve, out string? pointProblem);
         if (pointProblem is not null) notes.Add(pointProblem);
-        if (ToneCurvePanel.Compose(sliders, parametric, point) is { } toneCurve)
+        var toneCurve = ToneCurvePanel.Compose(sliders, parametric, point);
+        if (toneCurve is not null || localTone is not null)
         {
             // The curve works on [0, 1], so it would clip an HDR render.
             string? declined = DngRenderer.IsHdrOutput(negative, renderSettings) ? "HDR profile"
@@ -116,13 +120,23 @@ public static class DevelopRenderer
                 : null;
             if (declined is not null)
             {
-                if (sliders is not null) notes.Add($"tone sliders not applied: {declined}");
+                if (ToneSliders.IsActive(settings)) notes.Add($"tone sliders not applied: {declined}");
                 if (parametric is not null || point is not null) notes.Add($"tone curve not applied: {declined}");
             }
             else
             {
-                renderSettings = renderSettings with { ProfileOverride = ProfileToneCurve.WithGammaCurve(negative, renderSettings, toneCurve) };
+                if (toneCurve is not null)
+                {
+                    renderSettings = renderSettings with { ProfileOverride = ProfileToneCurve.WithGammaCurve(negative, renderSettings, toneCurve) };
+                }
+
                 if (sliders is not null) applied.UnionWith(ToneSliders.Names);
+                if (localTone is not null)
+                {
+                    steps.Add(localTone);
+                    applied.UnionWith(LocalToneStep.Names);
+                }
+
                 if (parametric is not null)
                 {
                     applied.UnionWith(ToneCurvePanel.ParametricNames.Where(name => CameraRawDefaults.IsActive(settings, name)));
@@ -398,12 +412,12 @@ public static class DevelopRenderer
     // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
     // look table was, the HSL names that went into theirs (all 24 in grayscale mode), ConvertToGrayscale and the
     // GrayMixer names when the grayscale edit was made, sharpening and colour noise reduction, the post-crop
-    // vignette, grain, colour grading, Dehaze, Clarity and Texture names when their step was made, the white-balance names
-    // that went into the target white, the crop names when HasCrop is True, and CropAngle
-    // when the crop was made with it. Order: KnownSliders, then OtherChecks, then any other --set name,
-    // ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its
-    // value is the one that does nothing, so an explicit override is never dropped silently. The names in
-    // missed are listed as well.
+    // vignette, grain, colour grading, Dehaze, Clarity and Texture names, and Highlights2012 and Shadows2012 (local
+    // tone), when their step was made, the white-balance names that went into the target white, the crop names
+    // when HasCrop is True, and CropAngle when the crop was made with it. Order: KnownSliders, then OtherChecks,
+    // then any other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not
+    // apply is listed unless its value is the one that does nothing, so an explicit override is never dropped
+    // silently. The names in missed are listed as well.
     private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, ISet<string> applied, string[] missed)
     {
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)

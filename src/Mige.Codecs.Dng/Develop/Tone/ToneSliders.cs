@@ -17,11 +17,22 @@ public static class ToneSliders
     /// The curve for the sliders in <paramref name="settings"/>: non-decreasing, from and to [0, 1]
     /// (inputs outside it are clamped). Null when all five are 0 or absent.
     /// </summary>
-    public static Func<double, double>? Build(DevelopSettings settings, DevelopTuning tuning)
+    public static Func<double, double>? Build(DevelopSettings settings, DevelopTuning tuning) => Build(settings, tuning, 0);
+
+    /// <summary>
+    /// The curve of <see cref="Build(DevelopSettings, DevelopTuning)"/> with the Shadows and Highlights terms
+    /// scaled by 1 − <paramref name="localShare"/>, the share that a local step applies instead. Null when every
+    /// term is 0 after scaling.
+    /// </summary>
+    /// <param name="localShare">In [0, 1]; 0 is the whole global curve.</param>
+    public static Func<double, double>? Build(DevelopSettings settings, DevelopTuning tuning, double localShare)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(localShare, 0);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(localShare, 1);
+        double globalShare = 1 - localShare;
         double contrast = Slider(settings, "Contrast2012");
-        double highlights = Slider(settings, "Highlights2012");
-        double shadows = Slider(settings, "Shadows2012");
+        double highlights = Slider(settings, "Highlights2012") * globalShare;
+        double shadows = Slider(settings, "Shadows2012") * globalShare;
         double whites = Slider(settings, "Whites2012");
         double blacks = Slider(settings, "Blacks2012");
         if (contrast == 0 && highlights == 0 && shadows == 0 && whites == 0 && blacks == 0) return null;
@@ -70,7 +81,10 @@ public static class ToneSliders
         return sine * sine;
     }
 
+    /// <summary>True when any of the five sliders is non-zero, so that the curve at share 0 is not null.</summary>
+    internal static bool IsActive(DevelopSettings settings) => Names.Any(name => Slider(settings, name) != 0);
+
     // A slider's value in [-1, 1].
-    private static double Slider(DevelopSettings settings, string name) =>
+    internal static double Slider(DevelopSettings settings, string name) =>
         Math.Clamp(settings.GetDouble(name, 0) / 100, -1, 1);
 }

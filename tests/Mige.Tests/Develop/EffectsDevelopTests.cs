@@ -9,6 +9,7 @@ using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Effects;
 using Mige.Codecs.Dng.Develop.Local;
+using Mige.Codecs.Dng.Develop.Tone;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
 using Mige.Tests.Develop.Color;
@@ -31,8 +32,8 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     private DecodedImage Decode(string crsAttributes, List<string>? notes = null) =>
         Decode(Decoder(notes), Copy(crsAttributes));
 
-    private static DngImageDecoder Decoder(List<string>? notes = null, IRenderBackend? backend = null) =>
-        new(backend, notes is null ? null : notes.Add, new(ApplyXmpDevelop: true, LookDirectories: []));
+    private static DngImageDecoder Decoder(List<string>? notes = null, IRenderBackend? backend = null, DevelopTuning? tuning = null) =>
+        new(backend, notes is null ? null : notes.Add, new(ApplyXmpDevelop: true, LookDirectories: [], Tuning: tuning));
 
     private static DecodedImage Decode(DngImageDecoder decoder, string path)
     {
@@ -57,14 +58,15 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
         return path;
     }
 
-    private static DevelopPlan Plan(string crsAttributes, IReadOnlyDictionary<string, string>? overrides = null)
+    private static DevelopPlan Plan(string crsAttributes, IReadOnlyDictionary<string, string>? overrides = null,
+        DevelopTuning? tuning = null)
     {
         using var file = File.OpenRead(GoldenData.SamplePath(Sample));
         using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
         var negative = DngRenderer.Prepare(stream, DngContainer.Parse(stream), DngImageDecoder.CreateCodecRegistry());
         var settings = TestImages.Settings(crsAttributes);
         if (overrides is not null) settings = settings.With(overrides);
-        return DevelopRenderer.Plan(negative, settings, new(ApplyXmpDevelop: true, Overrides: overrides, LookDirectories: []));
+        return DevelopRenderer.Plan(negative, settings, new(ApplyXmpDevelop: true, Overrides: overrides, LookDirectories: [], Tuning: tuning));
     }
 
     [GoldenFact]
@@ -228,14 +230,14 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     {
         var plan = Plan("""
             crs:GrainAmount="30" crs:PostCropVignetteAmount="-50" crs:Sharpness="40" crs:ColorGradeGlobalLum="+10"
-            crs:Texture="+10" crs:Clarity2012="+10" crs:Dehaze="+10"
+            crs:Texture="+10" crs:Clarity2012="+10" crs:Dehaze="+10" crs:Shadows2012="+20"
             crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.1" crs:CropBottom="0.9" crs:CropRight="0.9"
-            """);
+            """, tuning: DevelopTuning.Defaults.With("Local.ToneBlend", 0.5));
 
         Assert.Equal(
             [
-                typeof(CropStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(ColorGradeStep), typeof(SharpenStep),
-                typeof(VignetteStep), typeof(GrainStep),
+                typeof(CropStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(LocalToneStep), typeof(ColorGradeStep),
+                typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep),
             ],
             plan.PostSteps.Select(s => s.GetType()));
     }
@@ -286,6 +288,78 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         Assert.Empty(plan.Unapplied);
         Assert.IsType<DehazeStep>(Assert.Single(plan.PostSteps));
+    }
+
+    private const string LocalTone = """crs:Highlights2012="-60" crs:Shadows2012="+50" """;
+
+    private static DevelopTuning ToneBlend(double share) => DevelopTuning.Defaults.With("Local.ToneBlend", share);
+
+    [GoldenFact]
+    public void Blend_0_is_M4_exactly()
+    {
+        var n = Prepare();
+        var settings = TestImages.Settings(LocalTone);
+        var options = Develop with { Tuning = ToneBlend(0) };
+
+        var plan = DevelopRenderer.Plan(n, settings, options);
+
+        // M4's curve, built and rendered without the plan.
+        var m4 = ProfileToneCurve.WithGammaCurve(n, new RenderSettings(), ToneSliders.Build(settings, DevelopTuning.Defaults)!);
+        Assert.Equal(m4.ToneCurve!, plan.Settings.ProfileOverride!.ToneCurve!);
+        Assert.Empty(plan.PostSteps);
+        Assert.Empty(plan.Unapplied);
+        var expected = DngRenderer.RenderRgb8(n, new RenderSettings { ProfileOverride = m4 });
+        Assert.Equal(expected, DngDevelop.Render(n, settings, options, null, note => Assert.Fail(note)).Pixels);
+        Assert.Equal(expected, DngDevelop.Render(n, settings, Develop, null, note => Assert.Fail(note)).Pixels);
+    }
+
+    [GoldenFact]
+    public void Full_local_share_still_applies_and_does_not_report()
+    {
+        var plan = Plan("""crs:Highlights2012="-60" """, tuning: ToneBlend(1));
+
+        Assert.Null(plan.Settings.ProfileOverride);
+        Assert.IsType<LocalToneStep>(Assert.Single(plan.PostSteps));
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+    }
+
+    [GoldenFact]
+    public void Full_local_share_keeps_the_other_curves()
+    {
+        var plan = Plan("""crs:Shadows2012="+40" crs:ParametricShadows="+30" """, tuning: ToneBlend(1));
+
+        Assert.NotNull(plan.Settings.ProfileOverride?.ToneCurve);
+        Assert.IsType<LocalToneStep>(Assert.Single(plan.PostSteps));
+        Assert.Empty(plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void Hdr_output_creates_no_local_step()
+    {
+        var golden = Prepare();
+        var hdr = golden.Profile!.CopyForEdit();
+        hdr.DynamicRange = ProfileDynamicRange.HighDynamicRange;
+        var n = PreparedNegatives.WithProfile(golden, hdr, outputReferred: false);
+
+        var plan = DevelopRenderer.Plan(n, TestImages.Settings("""crs:Shadows2012="+50" """), Develop with { Tuning = ToneBlend(1) });
+
+        Assert.Empty(plan.PostSteps);
+        Assert.Equal(["Shadows2012"], plan.Unapplied);
+        Assert.Equal("tone sliders not applied: HDR profile", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
+    public void Tuning_ToneBlend_changes_the_decode()
+    {
+        string path = Copy(LocalTone);
+        var notes = new List<string>();
+
+        var global = Decode(Decoder(notes), path);
+        var shared = Decode(Decoder(notes, tuning: ToneBlend(0.5)), path);
+
+        Assert.Empty(notes);
+        Assert.NotEqual(global.Pixels, shared.Pixels);
     }
 
     private const string SplitToning = """

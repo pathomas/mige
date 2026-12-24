@@ -21,6 +21,9 @@ public sealed class PostStepContractTests
         ["clarity and texture"] = () => LocalContrastStep.TryCreate(TestImages.Settings("""
             crs:Clarity2012="+80" crs:Texture="+60"
             """), DevelopTuning.Defaults, []),
+        ["local highlights and shadows"] = () => LocalToneStep.TryCreate(TestImages.Settings("""
+            crs:Shadows2012="+80" crs:Highlights2012="-60"
+            """), DevelopTuning.Defaults.With("Local.ToneBlend", 1)),
         ["colour grading"] = () => ColorGradeStep.TryCreate(TestImages.Settings("""
             crs:SplitToningShadowHue="240" crs:SplitToningShadowSaturation="80" crs:ColorGradeGlobalLum="+20"
             """), DevelopTuning.Defaults, []),
