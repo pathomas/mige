@@ -30,7 +30,7 @@ public static class CameraRawDefaults
     /// (versions, file names, digests, profile and lens-profile identification, crop constraints) and
     /// modifiers that only shape another setting which is itself reported when active, or applied (luminance
     /// noise-reduction detail, parametric splits (applied with the parametric curve), grain size, vignette
-    /// shape, defringe hue ranges, colour-grade blending and balance, the SDR sliders of HDR editing,
+    /// shape, defringe hue ranges, colour-grade blending and balance, the B&amp;W mix, the SDR sliders of HDR editing,
     /// point-colour variance).
     /// The reference-set closure test fails on any non-default name in none of: applied, reported, this list.
     /// </summary>
@@ -50,6 +50,9 @@ public static class CameraRawDefaults
         "LensProfileDistortionScale", "LensProfileVignettingScale", "LensProfileChromaticAberrationScale",
         "HDRMaxValue", "SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend",
         "ColorVariance", // inferred from the reference set: shapes PointColors only (default -50)
+        // the B&W mix, which shapes ConvertToGrayscale only
+        "GrayMixerRed", "GrayMixerOrange", "GrayMixerYellow", "GrayMixerGreen", "GrayMixerAqua", "GrayMixerBlue",
+        "GrayMixerPurple", "GrayMixerMagenta",
     };
 
     // A hue does nothing while its saturation is zero, so a hue-only setting is not active.

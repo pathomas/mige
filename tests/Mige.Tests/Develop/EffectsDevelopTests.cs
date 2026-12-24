@@ -1,19 +1,24 @@
+using System.Text;
 using DngSharp.Dng.Sdk.Container;
+using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Effects;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
+using Mige.Tests.Develop.Color;
 using Mige.Tests.Develop.Post;
 using Mige.Tests.Support;
+using Xunit.Abstractions;
 
 namespace Mige.Tests.Develop;
 
 /// <summary>The M9 effects through the decoder, with a sidecar next to a copy of a golden sample.</summary>
-public sealed class EffectsDevelopTests : IDisposable
+public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 {
     private const string Sample = "21_orientation_1";
 
@@ -227,5 +232,181 @@ public sealed class EffectsDevelopTests : IDisposable
 
         Assert.Equal([typeof(CropStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)],
             plan.PostSteps.Select(s => s.GetType()));
+    }
+
+    private static PreparedNegative Prepare(string sample = Sample)
+    {
+        using var stream = File.OpenRead(GoldenData.SamplePath(sample));
+        return DngDevelop.Prepare(stream);
+    }
+
+    private static readonly DngDecodeOptions Develop = new(ApplyXmpDevelop: true, LookDirectories: []);
+
+    // The largest difference between the channels of one pixel.
+    private static int MaxSpread(DecodedImage image)
+    {
+        int max = 0;
+        for (int i = 0; i < image.Pixels.Length; i += 3)
+        {
+            byte r = image.Pixels[i], g = image.Pixels[i + 1], b = image.Pixels[i + 2];
+            max = Math.Max(max, Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)));
+        }
+
+        return max;
+    }
+
+    private const string Grayscale = """crs:ConvertToGrayscale="True" """;
+
+    [GoldenFact]
+    public void Grayscale_render_is_grey()
+    {
+        var notes = new List<string>();
+
+        var grey = Decode(Grayscale, notes);
+        output.WriteLine($"max channel spread {MaxSpread(grey)}");
+
+        Assert.Empty(notes);
+        Assert.True(MaxSpread(grey) <= 2, $"max channel spread {MaxSpread(grey)}");
+        Assert.Empty(Plan(Grayscale).Unapplied);
+    }
+
+    [GoldenFact]
+    public void GrayMixer_red_brightens_red_areas()
+    {
+        var colour = Decode("");
+        var plain = Decode(Grayscale);
+        var red = Decode(Grayscale + """ crs:GrayMixerRed="+100" """);
+
+        double sumPlain = 0, sumRed = 0;
+        int count = 0;
+        for (int i = 0; i < colour.Pixels.Length; i += 3)
+        {
+            byte r = colour.Pixels[i], g = colour.Pixels[i + 1], b = colour.Pixels[i + 2];
+            if (r < g + 40 || r < b + 40) continue;
+            count++;
+            sumPlain += plain.Pixels[i];
+            sumRed += red.Pixels[i];
+        }
+
+        Assert.True(count > 100, $"{count} red pixels");
+        output.WriteLine($"mean {sumPlain / count:0.00} -> {sumRed / count:0.00} over {count} red pixels");
+        Assert.True(sumRed > sumPlain, $"mean {sumPlain / count:0.00} -> {sumRed / count:0.00} over {count} red pixels");
+    }
+
+    [GoldenFact]
+    public void GrayMixer_without_grayscale_is_not_reported()
+    {
+        var plan = Plan("""crs:GrayMixerRed="+40" crs:GrayMixerBlue="-20" """);
+
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Unrecognised);
+        Assert.Null(plan.Settings.ProfileOverride);
+    }
+
+    [GoldenFact]
+    public void GrayMixer_is_clamped_with_a_note()
+    {
+        var plan = Plan(Grayscale + """ crs:GrayMixerRed="500" """);
+
+        Assert.Contains("GrayMixerRed 500 clamped to 200", plan.Notes);
+        Assert.Empty(plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void Look_grayscale_is_applied_and_left_out_of_the_look_note()
+    {
+        var n = Prepare();
+        var settings = DevelopSettings.Parse(Encoding.UTF8.GetBytes(GrayscaleMixTests.LookPacket("",
+            """crs:ConvertToGrayscale="True" crs:GrayMixerRed="+20" crs:Clarity2012="+10" """)));
+
+        var plan = DevelopRenderer.Plan(n, settings, Develop);
+
+        Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
+        Assert.Empty(plan.Unapplied);
+        // The look's other parameter is still named.
+        Assert.Equal("look 'Test B&W': not applied: Clarity2012", Assert.Single(plan.Notes));
+        Assert.True(MaxSpread(DngDevelop.Render(n, settings, Develop, null, _ => { })) <= 2);
+    }
+
+    [GoldenFact]
+    public void Look_grayscale_alone_gives_no_look_note()
+    {
+        var settings = DevelopSettings.Parse(Encoding.UTF8.GetBytes(GrayscaleMixTests.LookPacket("",
+            """crs:ConvertToGrayscale="True" crs:GrayMixerRed="+20" """)));
+
+        var plan = DevelopRenderer.Plan(Prepare(), settings, Develop);
+
+        Assert.Empty(plan.Notes);
+        Assert.Empty(plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void Grayscale_with_srgb_look_and_hsl_is_grey_and_quiet()
+    {
+        var golden = Prepare();
+        var profile = golden.Profile!.CopyForEdit();
+        var data = new float[36 * 8 * 3 * 3];
+        for (int i = 0; i < data.Length; i += 3) (data[i + 1], data[i + 2]) = (1.2f, 1.1f);
+        profile.LookTable = new HueSatMap(36, 8, 3, data) { ValueEncoding = ProfileTableEncoding.Srgb };
+        profile.LookTableEncoding = ProfileTableEncoding.Srgb;
+        var n = PreparedNegatives.WithProfile(golden, profile);
+        var settings = TestImages.Settings(Grayscale + """ crs:HueAdjustmentRed="+40" crs:SaturationAdjustmentBlue="-30" """);
+        var notes = new List<string>();
+
+        var plan = DevelopRenderer.Plan(n, settings, Develop);
+        var image = DngDevelop.Render(n, settings, Develop, null, notes.Add);
+
+        Assert.Equal(ProfileTableEncoding.Srgb, plan.Settings.ProfileOverride!.LookTable!.ValueEncoding);
+        Assert.Equal(ProfileTableEncoding.Srgb, plan.Settings.ProfileOverride.LookTableEncoding);
+        Assert.Empty(plan.Unapplied);
+        Assert.Empty(plan.Notes);
+        Assert.Empty(notes);
+        output.WriteLine($"sRGB look: max channel spread {MaxSpread(image)}");
+        Assert.True(MaxSpread(image) <= 2, $"max channel spread {MaxSpread(image)}");
+    }
+
+    [GoldenFact]
+    public void Grayscale_skips_the_hsl_edit()
+    {
+        const string hsl = """ crs:LuminanceAdjustmentRed="+80" """;
+
+        Assert.Equal(Decode(Grayscale).Pixels, Decode(Grayscale + hsl).Pixels);
+    }
+
+    [GoldenFact]
+    public void Grayscale_without_profile_is_reported()
+    {
+        var n = PreparedNegatives.WithProfile(Prepare(), null);
+
+        var plan = DevelopRenderer.Plan(n, TestImages.Settings(Grayscale + """ crs:GrayMixerRed="+20" """), Develop);
+
+        Assert.Null(plan.Settings.ProfileOverride);
+        Assert.Equal(["ConvertToGrayscale"], plan.Unapplied);
+        Assert.Equal("grayscale not applied: no camera profile", Assert.Single(plan.Notes));
+    }
+
+    [GpuTheory]
+    [InlineData("21_orientation_6")]
+    public void Grayscale_gpu_matches_cpu_within_2_codes(string sample)
+    {
+        var n = Prepare(sample);
+        var settings = TestImages.Settings(Grayscale + """ crs:GrayMixerBlue="-40" """);
+        using var gpu = new GpuDngRenderBackend();
+        Assert.True(gpu.IsAvailable, "GPU backend reports no device");
+
+        var plan = DevelopRenderer.Plan(n, settings, Develop);
+        Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
+        Assert.True(gpu.CanRender(n, plan.Settings), "GPU backend declines the grayscale plan");
+
+        static void Note(string note)
+        {
+            if (note.Contains(DngDevelop.GpuFallbackMarker)) Assert.Fail(note);
+        }
+
+        var onGpu = DngDevelop.Render(n, settings, Develop, gpu, Note);
+        var stats = ImageDiff.Compare(onGpu, DngDevelop.Render(n, settings, Develop, null, Note));
+        output.WriteLine($"{sample}: max {stats.Max}, mean {stats.Mean:0.00000}, p99 {stats.P99}; GPU spread {MaxSpread(onGpu)}");
+        Assert.True(stats.Max <= 2, $"{sample}: GPU vs CPU max {stats.Max}, mean {stats.Mean:0.000}");
+        Assert.True(MaxSpread(onGpu) <= 2, $"{sample}: GPU max channel spread {MaxSpread(onGpu)}");
     }
 }

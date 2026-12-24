@@ -61,6 +61,8 @@ public sealed class DevelopTuning
         new("Hsl.SatStrength", 1, 0, 1.5, "How far an HSL saturation at 100 scales saturation. Not fitted."),
         new("Hsl.LumStrength", 0.5, 0, 1.5, "How far an HSL luminance at 100 scales the value of a saturated colour. Not fitted."),
         new("Hsl.LumSatPower", 1, 0, 4, "How fast HSL luminance fades as saturation falls. Not fitted."),
+        new("Bw.MixStrength", 1, 0, 3, "How far a B&W mixer value of 100 scales a saturated colour's grey. Not fitted."),
+        new("Bw.MixSatPower", 1, 0, 3, "How fast the B&W mixer fades as saturation falls. Not fitted."),
         new("Effects.VignetteStops", 2, 0, 4, "Stops of the post-crop vignette at amount 100. Not fitted."),
         new("Effects.VignetteMidpointBase", 0.25, 0, 1, "Radius where the vignette starts at midpoint 0. Not fitted."),
         new("Effects.VignetteMidpointGain", 0.9, 0, 2, "How far midpoint 100 moves the start of the vignette out. Not fitted."),

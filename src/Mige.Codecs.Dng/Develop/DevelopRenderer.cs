@@ -61,9 +61,9 @@ public static class DevelopRenderer
             notes.Add($"process version {pv.Trim()} settings (pre-2012) are not supported");
         }
 
+        CreativeLook? look = null;
         if (!settings.Packet.IsEmpty)
         {
-            CreativeLook? look = null;
             try
             {
                 look = CreativeLook.FromXmp(settings.Packet.Span, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
@@ -72,19 +72,27 @@ public static class DevelopRenderer
             {
                 notes.Add($"look could not be read: {ex.Message}");
             }
+        }
 
-            if (look is not null)
+        // Grayscale (from the settings or the look) is a look-table edit, so it needs a profile to carry it.
+        double[]? mixer = GrayscaleMix.Mixer(settings, look, settings.Packet.Span);
+        bool grayscale = mixer is not null && negative.Profile is not null;
+
+        if (look is not null)
+        {
+            renderSettings = renderSettings with { Look = LookAmount.Apply(look, Amount(look, notes)) };
+            if (look.MissingTableDigest is { } digest)
             {
-                renderSettings = renderSettings with { Look = LookAmount.Apply(look, Amount(look, notes)) };
-                if (look.MissingTableDigest is { } digest)
-                {
-                    notes.Add($"look '{look.Name}': table not found (digest {digest}); install Camera Raw profiles or pass --look-dir");
-                }
+                notes.Add($"look '{look.Name}': table not found (digest {digest}); install Camera Raw profiles or pass --look-dir");
+            }
 
-                if (look.Unsupported is { Count: > 0 } unsupported)
-                {
-                    notes.Add($"look '{look.Name}': not applied: {string.Join(", ", unsupported)}");
-                }
+            // The look's grayscale and mix are applied below, with the settings'.
+            var unsupported = (look.Unsupported ?? [])
+                .Where(name => !grayscale || !(name == "ConvertToGrayscale" || GrayscaleMix.Names.Contains(name)))
+                .ToList();
+            if (unsupported.Count > 0)
+            {
+                notes.Add($"look '{look.Name}': not applied: {string.Join(", ", unsupported)}");
             }
         }
 
@@ -145,8 +153,9 @@ public static class DevelopRenderer
         }
 
         // HSL: one more edit of the look table, after the colour sliders', so that the copy carries all
-        // of them.
-        if (HslAdjust.Edit(settings, options.EffectiveTuning) is { } hslEdit)
+        // of them. As in Camera Raw, it has no effect in grayscale mode, so it is skipped there and its
+        // names count as applied (below).
+        if (!grayscale && HslAdjust.Edit(settings, options.EffectiveTuning) is { } hslEdit)
         {
             if ((renderSettings.ProfileOverride ?? negative.Profile) is null)
             {
@@ -157,6 +166,34 @@ public static class DevelopRenderer
                 renderSettings = renderSettings with { ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings, hslEdit) };
                 // Not a --set value that is not a number: it did not go into the edit.
                 applied.UnionWith(HslAdjust.Names.Where(name => settings.GetDouble(name, 0) != 0));
+            }
+        }
+
+        // Grayscale and the B&W mix: the last edit of the look table, so that its zero saturation follows
+        // the colour sliders'. The creative look's own table runs after it, but on grey it changes only value.
+        if (mixer is not null)
+        {
+            if (!grayscale)
+            {
+                notes.Add("grayscale not applied: no camera profile");
+            }
+            else
+            {
+                ClampMixer(settings, mixer, notes);
+                var profile = (renderSettings.ProfileOverride ?? negative.Profile)!;
+                var table = profile.LookTable;
+                var encoding = table?.ValueEncoding ?? ProfileTableEncoding.Linear;
+                // With one value division the cell has no value of its own; mid-grey stands for it.
+                bool oneValue = (table?.ValDivisions ?? 1) == 1;
+                var tuning = options.EffectiveTuning;
+                renderSettings = renderSettings with
+                {
+                    ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings,
+                        (h, s, v) => GrayscaleMix.Edit(h, s, oneValue ? OneValueDivision : v, mixer, tuning, encoding)),
+                };
+                applied.Add("ConvertToGrayscale");
+                applied.UnionWith(GrayscaleMix.Names);
+                applied.UnionWith(HslAdjust.Names);
             }
         }
 
@@ -273,6 +310,30 @@ public static class DevelopRenderer
         return clamped;
     }
 
+    // Clamps each mixer value to Camera Raw's range, with a note when it was outside; a top-level value that is
+    // not a number is named too (the look's value, or 0, is used instead).
+    private static void ClampMixer(DevelopSettings settings, double[] mixer, List<string> notes)
+    {
+        for (int i = 0; i < mixer.Length; i++)
+        {
+            string name = GrayscaleMix.Names[i];
+            if (settings.GetString(name) is { } text && !settings.TryGetDouble(name, out _))
+            {
+                notes.Add($"grayscale: {name} '{text}' is not a number; ignored");
+            }
+
+            double clamped = Math.Clamp(mixer[i], GrayscaleMix.MixerMin, GrayscaleMix.MixerMax);
+            if (clamped != mixer[i])
+            {
+                notes.Add(string.Create(CultureInfo.InvariantCulture, $"{name} {mixer[i]} clamped to {clamped}"));
+                mixer[i] = clamped;
+            }
+        }
+    }
+
+    // The value coordinate a grayscale edit is evaluated at in a table with one value division.
+    private const double OneValueDivision = 0.5;
+
     private const string MasterCurve = "ToneCurvePV2012";
 
     // Read by the detail steps, which apply them or say in a note why not.
@@ -318,7 +379,8 @@ public static class DevelopRenderer
 
     // Applied (the set Plan builds): Exposure2012, the tone sliders when their curve was built, the parametric
     // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
-    // look table was, the HSL names that went into theirs, sharpening and colour noise reduction, the post-crop
+    // look table was, the HSL names that went into theirs (all 24 in grayscale mode), ConvertToGrayscale and the
+    // GrayMixer names when the grayscale edit was made, sharpening and colour noise reduction, the post-crop
     // vignette and grain names when their step was made, the white-balance names that went into the target white, the crop names when HasCrop is True, and CropAngle
     // when the crop was made with it. Order: KnownSliders, then OtherChecks, then any other --set name,
     // ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its

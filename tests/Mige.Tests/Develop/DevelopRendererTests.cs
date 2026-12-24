@@ -290,9 +290,9 @@ public class DevelopRendererTests
     }
 
     [GoldenFact]
-    public void Grayscale_conversion_is_reported()
+    public void Grayscale_conversion_is_applied()
     {
-        Assert.Equal(["ConvertToGrayscale"], Unapplied(Xmp("""crs:ConvertToGrayscale="True" """)));
+        Assert.Empty(Unapplied(Xmp("""crs:ConvertToGrayscale="True" """)));
         Assert.Empty(Unapplied(Xmp("""crs:ConvertToGrayscale="False" """)));
     }
 
