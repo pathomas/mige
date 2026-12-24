@@ -50,17 +50,15 @@ public sealed class LocalContrastStep : IPostRenderStep
 
     public DecodedImage Apply(DecodedImage image, Action<string> note)
     {
-        float[] rgb = PostPixels.ToGamma(image);
         int width = image.Width, height = image.Height;
-        float[] luma = PostPixels.Luma(rgb, width, height);
+        float[] luma = PostPixels.Luma(image);
         ClarityRadiusPx = PostPixels.ScaledRadius(_clarityRadius, width, height);
 
         var delta = new float[luma.Length];
         if (_texture != 0) AddTexture(luma, delta, width, height);
         if (_clarity != 0) AddClarity(luma, delta, width, height);
 
-        PostPixels.AddLuma(rgb, delta);
-        return PostPixels.FromGamma(rgb, width, height);
+        return PostPixels.WithLuma(image, delta);
     }
 
     // Adds Texture's luma change to delta.
@@ -78,7 +76,7 @@ public sealed class LocalContrastStep : IPostRenderStep
         float floor = _textureFloor;
         if (_texture > 0 && floor > 0)
         {
-            var square = new float[detail.Length];
+            var square = GC.AllocateUninitializedArray<float>(detail.Length);
             Parallel.For(0, height, row =>
             {
                 for (int n = row * width, end = n + width; n < end; n++) square[n] = detail[n] * detail[n];
@@ -107,7 +105,7 @@ public sealed class LocalContrastStep : IPostRenderStep
     // Adds Clarity's luma change, worked out on the luma that already holds delta.
     private void AddClarity(float[] luma, float[] delta, int width, int height)
     {
-        var textured = new float[luma.Length];
+        var textured = GC.AllocateUninitializedArray<float>(luma.Length);
         Parallel.For(0, height, row =>
         {
             for (int n = row * width, end = n + width; n < end; n++) textured[n] = luma[n] + delta[n];

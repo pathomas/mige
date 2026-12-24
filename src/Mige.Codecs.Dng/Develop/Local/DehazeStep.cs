@@ -1,3 +1,5 @@
+using System.Numerics;
+using Plane = Mige.Codecs.Dng.Develop.Detail.Plane;
 using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
@@ -58,7 +60,7 @@ public sealed class DehazeStep : IPostRenderStep
         var airlight = EstimateAirlight(rgb, DarkChannel(rgb, width, height, radius, (1, 1, 1)), width, height);
 
         if (_amount > 0) Remove(rgb, airlight, width, height, radius);
-        else Add(rgb, airlight);
+        else Add(rgb, airlight, width, height);
 
         return PostPixels.FromGamma(rgb, width, height);
     }
@@ -78,8 +80,21 @@ public sealed class DehazeStep : IPostRenderStep
         int count = Math.Max(1, (int)(dark.Length * AirlightFraction));
         static int Bin(float value) => (int)(Math.Clamp(value, 0f, 1f) * (Bins - 1));
 
+        // Each pixel's bin, and the histogram from per-worker counts (whole numbers, so the order of adding
+        // them does not matter).
+        var bins = new int[dark.Length];
         var histogram = new int[Bins];
-        foreach (float value in dark) histogram[Bin(value)]++;
+        Parallel.For(0, height, () => new int[Bins], (row, _, local) =>
+        {
+            for (int n = row * width, end = n + width; n < end; n++) local[bins[n] = Bin(dark[n])]++;
+            return local;
+        }, local =>
+        {
+            lock (histogram)
+            {
+                for (int k = 0; k < Bins; k++) histogram[k] += local[k];
+            }
+        });
 
         // The bin that holds the last pixel taken, and how many of its pixels are taken.
         int last = Bins - 1, wanted = count;
@@ -97,7 +112,8 @@ public sealed class DehazeStep : IPostRenderStep
         float low = float.MaxValue, high = float.MinValue;
         for (int n = 0, i = 0; n < dark.Length; n++)
         {
-            int bin = Bin(dark[n]);
+            int bin = bins[n];
+            if (bin < last) continue;
             if (bin > last) Take(n);
             if (bin != last) continue;
             candidates[i++] = n;
@@ -117,66 +133,76 @@ public sealed class DehazeStep : IPostRenderStep
         return (Channel(r), Channel(g), Channel(b));
     }
 
-    // Each value replaced by the least in the square of side 2·radius+1 around it, clipped to the image.
+    // Each value replaced by the least in the square of side 2·radius+1 around it, clipped to the image. A minimum
+    // involves no rounding, so any order of comparing gives the same value.
     internal static float[] PatchMinimum(float[] plane, int width, int height, int radius)
     {
         Plane.CheckLength(plane.Length, width, height, nameof(plane));
-        var rows = new float[plane.Length];
-        var result = new float[plane.Length];
-        Parallel.For(0, height, y => SlidingMinimum(plane, rows, y * width, width, 1, 1, radius));
-        Parallel.For(0, (width + Strip - 1) / Strip, strip =>
+        var rows = GC.AllocateUninitializedArray<float>(plane.Length);
+        var result = GC.AllocateUninitializedArray<float>(plane.Length);
+        // Each worker keeps its work buffer for all the lines it is given.
+        int rowBuffer = width + 2 * radius;
+        Parallel.For(0, height, () => new float[rowBuffer], (y, _, buffer) =>
         {
-            int x = strip * Strip;
-            SlidingMinimum(rows, result, x, height, width, Math.Min(Strip, width - x), radius);
-        });
+            int start = y * width;
+            Array.Fill(buffer, float.PositiveInfinity, 0, radius);
+            Array.Copy(plane, start, buffer, radius, width);
+            Array.Fill(buffer, float.PositiveInfinity, radius + width, radius);
+            SlidingMinimum(buffer, width, 1, radius);
+            Array.Copy(buffer, 0, rows, start, width);
+            return buffer;
+        }, _ => { });
+
+        int lanes = Math.Min(Strip, width), stripBuffer = (height + 2 * radius) * lanes;
+        Parallel.For(0, (width + Strip - 1) / Strip, () => new float[stripBuffer], (strip, _, buffer) =>
+        {
+            int x0 = strip * Strip, columns = Math.Min(Strip, width - x0);
+            // The strip's columns, interleaved: row i of the padded strip is at i·columns.
+            Array.Fill(buffer, float.PositiveInfinity, 0, radius * columns);
+            for (int y = 0; y < height; y++) Array.Copy(rows, y * width + x0, buffer, (y + radius) * columns, columns);
+            Array.Fill(buffer, float.PositiveInfinity, (height + radius) * columns, radius * columns);
+            SlidingMinimum(buffer, height, columns, radius);
+            for (int y = 0; y < height; y++) Array.Copy(buffer, y * columns, result, y * width + x0, columns);
+            return buffer;
+        }, _ => { });
         return result;
     }
 
-    // Van Herk / Gil-Werman over `lanes` neighbouring lines at once: element i of lane l is at
-    // start + i·step + l. The line is padded with infinity, so every window is whole; it then spans at most two
-    // blocks of its own size, and its minimum is that of the first block's tail and the second's head.
-    private static void SlidingMinimum(float[] source, float[] destination, int start, int length, int step,
-        int lanes, int radius)
+    // The minimum over windows of 2·radius+1 along `lanes` interleaved lines (element i of lane l at i·lanes + l),
+    // in place: the buffer holds each line padded with radius infinities at both ends, and on return element i
+    // holds the minimum of the window that starts there, which is the window centred on the line's element i.
+    // Windows of 2, 4, 8, ... elements by doubling, then the window as two overlapping powers of two. Each pass
+    // runs forwards over neighbouring values, a vector at a time.
+    private static void SlidingMinimum(float[] buffer, int length, int lanes, int radius)
     {
-        int window = 2 * radius + 1, padded = length + 2 * radius;
-        var head = new float[padded * lanes];
-        var tail = new float[padded * lanes];
-
-        float Value(int i, int lane) =>
-            (uint)(i - radius) < (uint)length ? source[start + (i - radius) * step + lane] : float.PositiveInfinity;
-
-        for (int i = 0; i < padded; i++)
+        int window = 2 * radius + 1, padded = length + 2 * radius, size = Vector<float>.Count;
+        int span = 1;
+        for (; 2 * span <= window; span *= 2)
         {
-            for (int lane = 0, k = i * lanes; lane < lanes; lane++, k++)
+            // Element i becomes the minimum of [i, i + 2·span); the read at i + span is not written yet.
+            int count = (padded - 2 * span + 1) * lanes, offset = span * lanes, k = 0;
+            for (; k <= count - size; k += size)
             {
-                float v = Value(i, lane);
-                head[k] = i % window == 0 || head[k - lanes] > v ? v : head[k - lanes];
+                Vector.Min(new Vector<float>(buffer, k), new Vector<float>(buffer, k + offset)).CopyTo(buffer, k);
             }
+
+            for (; k < count; k++) buffer[k] = Math.Min(buffer[k], buffer[k + offset]);
         }
 
-        for (int i = padded - 1; i >= 0; i--)
+        // [i, i + window) is [i, i + span) together with [i + window - span, i + window).
+        int last = length * lanes, shift = (window - span) * lanes, j = 0;
+        for (; j <= last - size; j += size)
         {
-            bool blockEnd = i % window == window - 1 || i == padded - 1;
-            for (int lane = 0, k = i * lanes; lane < lanes; lane++, k++)
-            {
-                float v = Value(i, lane);
-                tail[k] = blockEnd || tail[k + lanes] > v ? v : tail[k + lanes];
-            }
+            Vector.Min(new Vector<float>(buffer, j), new Vector<float>(buffer, j + shift)).CopyTo(buffer, j);
         }
 
-        for (int i = 0; i < length; i++)
-        {
-            for (int lane = 0, k = i * lanes; lane < lanes; lane++, k++)
-            {
-                destination[start + i * step + lane] = Math.Min(tail[k], head[k + (window - 1) * lanes]);
-            }
-        }
+        for (; j < last; j++) buffer[j] = Math.Min(buffer[j], buffer[j + shift]);
     }
 
     // The patch minimum of each pixel's least channel, each channel first divided by its share of scale.
     private static float[] DarkChannel(float[] rgb, int width, int height, int radius, (float R, float G, float B) scale)
     {
-        var least = new float[width * height];
+        var least = GC.AllocateUninitializedArray<float>(width * height);
         float r = 1 / scale.R, g = 1 / scale.G, b = 1 / scale.B;
         Parallel.For(0, height, row =>
         {
@@ -215,15 +241,18 @@ public sealed class DehazeStep : IPostRenderStep
     }
 
     // Puts haze in: J = I + k (A - I).
-    private void Add(float[] rgb, (float R, float G, float B) airlight)
+    private void Add(float[] rgb, (float R, float G, float B) airlight, int width, int height)
     {
         var (r, g, b) = airlight;
         float share = (float)(_hazeStrength * -_amount);
-        Parallel.For(0, rgb.Length / 3, n =>
+        Parallel.For(0, height, row =>
         {
-            rgb[3 * n] += share * (r - rgb[3 * n]);
-            rgb[3 * n + 1] += share * (g - rgb[3 * n + 1]);
-            rgb[3 * n + 2] += share * (b - rgb[3 * n + 2]);
+            for (int n = row * width, end = n + width; n < end; n++)
+            {
+                rgb[3 * n] += share * (r - rgb[3 * n]);
+                rgb[3 * n + 1] += share * (g - rgb[3 * n + 1]);
+                rgb[3 * n + 2] += share * (b - rgb[3 * n + 2]);
+            }
         });
     }
 }

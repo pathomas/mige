@@ -94,14 +94,17 @@ public sealed class VignetteStep : IPostRenderStep
         double round = Math.Max(_roundness, 0), longEdge = Math.Max(width, height);
         double scaleX = 1 + round * (width / longEdge - 1), scaleY = 1 + round * (height / longEdge - 1);
 
+        // The column term is the same on every row, so it is worked out once.
+        var up = new double[width];
+        for (int x = 0; x < width; x++) up[x] = Math.Pow(Math.Abs((x + 0.5 - width / 2.0) / (width / 2.0) * scaleX), _power);
+
         Parallel.For(0, height, row =>
         {
             double v = Math.Abs((row + 0.5 - height / 2.0) / (height / 2.0) * scaleY);
             double vp = Math.Pow(v, _power);
             for (int x = 0, i = row * width * 3; x < width; x++, i += 3)
             {
-                double u = Math.Abs((x + 0.5 - width / 2.0) / (width / 2.0) * scaleX);
-                double mask = SmoothStep(_start, _start + _width, Math.Pow(Math.Pow(u, _power) + vp, 1 / _power));
+                double mask = SmoothStep(_start, _start + _width, Math.Pow(up[x] + vp, 1 / _power));
                 if (mask > 0) Shade(pixels.AsSpan(i, 3), mask);
             }
         });
@@ -146,7 +149,66 @@ public sealed class VignetteStep : IPostRenderStep
         pixel[2] = Encode(b);
     }
 
-    private static byte Encode(double linear) => ToByte(PostPixels.Gamma((float)Math.Clamp(linear, 0, 1)));
+    // Linear to an sRGB byte from EncodeThresholds, which gives the bits of EncodeDirect without its powers: the
+    // byte at the start of the float's bucket, then up past the thresholds (rarely more than one) before it.
+    internal static byte Encode(double linear)
+    {
+        float f = (float)Math.Clamp(linear, 0, 1);
+        if (!(f > 0)) return 0; // 0, -0 and NaN
+        float[] thresholds = EncodeThresholds;
+        int k = BucketStart[BitConverter.SingleToInt32Bits(f) >> BucketShift];
+        while (k < thresholds.Length && f >= thresholds[k]) k++;
+        return (byte)k;
+    }
+
+    // Floats in 0..1 grouped by their bits above this shift.
+    private const int BucketShift = 16;
+
+    internal static byte EncodeDirect(double linear) => ToByte(PostPixels.Gamma((float)Math.Clamp(linear, 0, 1)));
+
+    /// <summary>
+    /// Element k - 1 is the least float in 0..1 that <see cref="EncodeDirect"/> takes to byte k, for k = 1..255.
+    /// EncodeDirect does not decrease as the float grows (checked over every float in 0..1), so the byte of f is
+    /// the number of elements at or below it.
+    /// </summary>
+    internal static float[] EncodeThresholds { get; } = BuildThresholds();
+
+    // The byte of the first float of each bucket, the number of thresholds at or below it.
+    private static readonly byte[] BucketStart = BuildBuckets();
+
+    private static byte[] BuildBuckets()
+    {
+        var starts = new byte[(BitConverter.SingleToInt32Bits(1f) >> BucketShift) + 1];
+        for (int b = 0, k = 0; b < starts.Length; b++)
+        {
+            float first = BitConverter.Int32BitsToSingle(b << BucketShift);
+            while (k < EncodeThresholds.Length && EncodeThresholds[k] <= first) k++;
+            starts[b] = (byte)k;
+        }
+
+        return starts;
+    }
+
+    private static float[] BuildThresholds()
+    {
+        var thresholds = new float[255];
+        int one = BitConverter.SingleToInt32Bits(1f);
+        for (int k = 1; k <= 255; k++)
+        {
+            // Floats in 0..1 are ordered as their bits.
+            int lo = 0, hi = one;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (EncodeDirect(BitConverter.Int32BitsToSingle(mid)) >= k) hi = mid;
+                else lo = mid + 1;
+            }
+
+            thresholds[k - 1] = BitConverter.Int32BitsToSingle(lo);
+        }
+
+        return thresholds;
+    }
 
     private static byte ToByte(double value) =>
         (byte)Math.Round(Math.Clamp(value, 0, 1) * 255, MidpointRounding.AwayFromZero);

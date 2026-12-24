@@ -24,6 +24,48 @@ public sealed class PostPixelsTests
         Assert.Equal(before, image.Pixels);
     }
 
+    // ToByte replaces Math.Round(Math.Clamp(v, 0, 1) * 255.0, MidpointRounding.AwayFromZero), which it must
+    // match for every float (checked once over all 2^32 of them; here at the half-way points and edges).
+    [Fact]
+    public void ToByte_matches_round_half_away_from_zero()
+    {
+        static byte Expected(float v) => (byte)Math.Round(Math.Clamp(v, 0f, 1f) * 255.0, MidpointRounding.AwayFromZero);
+        var values = new List<float> { float.NaN, float.NegativeInfinity, float.PositiveInfinity, -0f, 0f, 1f,
+            float.Epsilon, -float.Epsilon, float.MaxValue, float.MinValue, 1.0000001f, -1e-30f };
+        for (int k = 0; k <= 255; k++)
+        {
+            float half = (k + 0.5f) / 255f;
+            int bits = BitConverter.SingleToInt32Bits(half);
+            for (int d = -3; d <= 3; d++) values.Add(BitConverter.Int32BitsToSingle(bits + d));
+        }
+
+        var random = new Random(3);
+        for (int i = 0; i < 100_000; i++) values.Add(BitConverter.Int32BitsToSingle(random.Next(int.MinValue, int.MaxValue)));
+
+        foreach (float v in values) Assert.Equal(Expected(v), PostPixels.ToByte(v));
+    }
+
+    // The fused forms that the luma steps use must give the bits of ToGamma, Luma, AddLuma and FromGamma.
+    [Fact]
+    public void Luma_and_WithLuma_of_an_image_match_the_float_rgb_path()
+    {
+        const int w = 37, h = 11;
+        var image = TestImages.Noise(w, h, 128, 70, seed: 5);
+        var random = new Random(9);
+        float[] delta = [.. Enumerable.Range(0, w * h).Select(_ => (float)(random.NextDouble() * 0.6 - 0.3))];
+
+        float[] rgb = PostPixels.ToGamma(image);
+        float[] expectedLuma = PostPixels.Luma(rgb, w, h);
+        PostPixels.AddLuma(rgb, delta, w);
+        byte[] expected = PostPixels.FromGamma(rgb, w, h).Pixels;
+
+        Assert.Equal(expectedLuma.Select(BitConverter.SingleToInt32Bits), PostPixels.Luma(image).Select(BitConverter.SingleToInt32Bits));
+        byte[] before = [.. image.Pixels];
+        Assert.Equal(expected, PostPixels.WithLuma(image, delta).Pixels);
+        Assert.Equal(before, image.Pixels);
+        Assert.Throws<ArgumentException>(() => PostPixels.WithLuma(image, new float[w * h - 1]));
+    }
+
     [Fact]
     public void FromGamma_clamps_and_rounds_away_from_zero()
     {
@@ -49,10 +91,12 @@ public sealed class PostPixelsTests
     public void AddLuma_adds_the_change_to_each_channel_of_its_pixel()
     {
         float[] rgb = [0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f];
-        PostPixels.AddLuma(rgb, [0.1f, -0.2f]);
+        PostPixels.AddLuma(rgb, [0.1f, -0.2f], 2);
         float[] expected = [0.2f, 0.3f, 0.4f, 0.2f, 0.3f, 0.4f];
         for (int i = 0; i < rgb.Length; i++) Assert.Equal(expected[i], rgb[i], 6);
-        Assert.Throws<ArgumentException>(() => PostPixels.AddLuma(rgb, new float[1]));
+        Assert.Throws<ArgumentException>(() => PostPixels.AddLuma(rgb, new float[1], 1));
+        Assert.Throws<ArgumentException>(() => PostPixels.AddLuma(rgb, new float[2], 3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PostPixels.AddLuma(rgb, new float[2], 0));
     }
 
     [Theory]

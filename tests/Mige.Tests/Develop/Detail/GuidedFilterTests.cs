@@ -49,6 +49,22 @@ public class GuidedFilterTests
         Assert.Equal(before, guide);
     }
 
+    // The self-guided path (guide and input the same memory) drops two box filters; it must give the bits
+    // the general path gives with a copy of the input as guide.
+    [Theory, InlineData(37, 23, 3), InlineData(150, 23, 5), InlineData(150, 23, 100), InlineData(1, 1, 2)]
+    public void Self_guided_path_matches_the_general_path_to_the_bit(int w, int h, int radius)
+    {
+        const float eps = 0.004f;
+        float[] input = Noise(new Random(8), w * h);
+        float[] before = (float[])input.Clone();
+
+        float[] general = GuidedFilter.Apply((float[])input.Clone(), input, w, h, radius, eps);
+        float[] self = GuidedFilter.Apply(input, input, w, h, radius, eps);
+
+        Assert.Equal(general.Select(BitConverter.SingleToInt32Bits), self.Select(BitConverter.SingleToInt32Bits));
+        Assert.Equal(before, input);
+    }
+
     [Fact]
     public void Constant_input_is_returned()
     {

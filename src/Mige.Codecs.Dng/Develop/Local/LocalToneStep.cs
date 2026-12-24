@@ -47,9 +47,8 @@ public sealed class LocalToneStep : IPostRenderStep
 
     public DecodedImage Apply(DecodedImage image, Action<string> note)
     {
-        float[] rgb = PostPixels.ToGamma(image);
         int width = image.Width, height = image.Height;
-        float[] luma = PostPixels.Luma(rgb, width, height);
+        float[] luma = PostPixels.Luma(image);
         float[] delta = GuidedFilter.Apply(luma, luma, width, height, PostPixels.ScaledRadius(_radius, width, height), _epsilon);
 
         double shadows = _share * _shadowsStrength * _shadows, shadowsEnd = _shadowsEnd;
@@ -65,7 +64,6 @@ public sealed class LocalToneStep : IPostRenderStep
             }
         });
 
-        PostPixels.AddLuma(rgb, delta);
-        return PostPixels.FromGamma(rgb, width, height);
+        return PostPixels.WithLuma(image, delta);
     }
 }

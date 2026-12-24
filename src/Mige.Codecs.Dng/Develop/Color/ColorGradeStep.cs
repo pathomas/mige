@@ -131,6 +131,8 @@ public sealed class ColorGradeStep : IPostRenderStep
     {
         float[] rgb = PostPixels.ToGamma(image);
         int width = image.Width, height = image.Height;
+        double gamma = _gamma;
+        bool unit = gamma == 1;
 
         Parallel.For(0, height, row =>
         {
@@ -139,9 +141,10 @@ public sealed class ColorGradeStep : IPostRenderStep
                 double y = PostPixels.LumaRed * rgb[i] + PostPixels.LumaGreen * rgb[i + 1] + PostPixels.LumaBlue * rgb[i + 2];
                 double shadows = 1 - SmoothStep(0, _split, y), highlights = SmoothStep(_split, 1, y);
                 double midtones = Math.Max(0, 1 - shadows - highlights);
-                float ws = (float)Math.Pow(shadows, _gamma);
-                float wm = (float)Math.Pow(midtones, _gamma);
-                float wh = (float)Math.Pow(highlights, _gamma);
+                // Pow(x, 1) is x exactly, and the default blending gives that.
+                float ws = (float)(unit ? shadows : Math.Pow(shadows, gamma));
+                float wm = (float)(unit ? midtones : Math.Pow(midtones, gamma));
+                float wh = (float)(unit ? highlights : Math.Pow(highlights, gamma));
 
                 rgb[i] += ws * _shadow.R + wm * _midtone.R + wh * _highlight.R + _global.R;
                 rgb[i + 1] += ws * _shadow.G + wm * _midtone.G + wh * _highlight.G + _global.G;

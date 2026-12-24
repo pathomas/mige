@@ -170,4 +170,28 @@ public sealed class VignetteStepTests
                 "post-crop vignette: PostCropVignetteFeather 'abc' is not a number; using 50",
             ], notes);
     }
+
+    // The search of EncodeThresholds must give EncodeDirect's bits: each threshold is the first float of its
+    // byte, the float before it encodes to the byte below, and floats in between agree.
+    [Fact]
+    public void Encode_by_thresholds_matches_the_direct_encoding()
+    {
+        float[] thresholds = VignetteStep.EncodeThresholds;
+        Assert.Equal(255, thresholds.Length);
+        for (int k = 1; k <= 255; k++)
+        {
+            float t = thresholds[k - 1];
+            Assert.Equal(k, VignetteStep.EncodeDirect(t));
+            Assert.Equal(k - 1, VignetteStep.EncodeDirect(BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(t) - 1)));
+        }
+
+        var random = new Random(12);
+        double[] edges = [-1, -0.0, 0, double.Epsilon, 1, 2, double.NaN, double.PositiveInfinity, double.NegativeInfinity];
+        float Before(float t) => BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(t) - 1);
+        foreach (double linear in edges.Concat(thresholds.SelectMany(t => new double[] { t, Before(t) }))
+                     .Concat(Enumerable.Range(0, 200_000).Select(_ => random.NextDouble() * 1.1 - 0.05)))
+        {
+            Assert.Equal(VignetteStep.EncodeDirect(linear), VignetteStep.Encode(linear));
+        }
+    }
 }

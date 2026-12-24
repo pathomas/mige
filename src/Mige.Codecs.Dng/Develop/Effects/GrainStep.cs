@@ -74,28 +74,28 @@ public sealed class GrainStep : IPostRenderStep
     public DecodedImage Apply(DecodedImage image, Action<string> note)
     {
         int width = image.Width, height = image.Height;
-        float[] rgb = PostPixels.ToGamma(image);
-        float[] luma = PostPixels.Luma(rgb, width, height);
+        float[] luma = PostPixels.Luma(image);
         float[] grain = Field(width, height);
 
-        var delta = new float[luma.Length];
-        double strength = _strength * _amount;
+        var delta = GC.AllocateUninitializedArray<float>(luma.Length);
+        double strength = _strength * _amount, power = _midtonePower;
+        // Pow(x, 1) is x exactly, and the default power is 1.
+        bool unit = power == 1;
         Parallel.For(0, height, row =>
         {
             for (int n = row * width, end = n + width; n < end; n++)
             {
-                double y = Math.Clamp(luma[n], 0f, 1f);
-                delta[n] = (float)(strength * grain[n] * Math.Pow(4 * y * (1 - y), _midtonePower));
+                double y = Math.Clamp(luma[n], 0f, 1f), midtone = 4 * y * (1 - y);
+                delta[n] = (float)(strength * grain[n] * (unit ? midtone : Math.Pow(midtone, power)));
             }
         });
-        PostPixels.AddLuma(rgb, delta);
-        return PostPixels.FromGamma(rgb, width, height);
+        return PostPixels.WithLuma(image, delta);
     }
 
     // The grain of an image of this size, with a standard deviation of 1.
     private float[] Field(int width, int height)
     {
-        var noise = new float[width * height];
+        var noise = GC.AllocateUninitializedArray<float>(width * height);
         ulong start = (ulong)_seed << 32;
         Parallel.For(0, height, row =>
         {

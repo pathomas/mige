@@ -21,7 +21,7 @@ public static class PostPixels
         image.Validate();
         int stride = image.Width * 3;
         byte[] pixels = image.Pixels;
-        var rgb = new float[pixels.Length];
+        var rgb = GC.AllocateUninitializedArray<float>(pixels.Length);
         Parallel.For(0, image.Height, row =>
         {
             for (int i = row * stride, end = i + stride; i < end; i++) rgb[i] = pixels[i] / 255f;
@@ -29,17 +29,67 @@ public static class PostPixels
         return rgb;
     }
 
-    /// <summary>Clamps to 0..1 and rounds to bytes.</summary>
+    /// <summary>Clamps to 0..1 and rounds to bytes, half away from zero (NaN gives 0).</summary>
     public static DecodedImage FromGamma(float[] rgb, int width, int height)
     {
         Plane.CheckLength(rgb.Length, width * 3, height, nameof(rgb));
-        var pixels = new byte[rgb.Length];
+        var pixels = GC.AllocateUninitializedArray<byte>(rgb.Length);
         int stride = width * 3;
         Parallel.For(0, height, row =>
         {
-            for (int i = row * stride, end = i + stride; i < end; i++)
+            for (int i = row * stride, end = i + stride; i < end; i++) pixels[i] = ToByte(rgb[i]);
+        });
+        return new DecodedImage(width, height, pixels);
+    }
+
+    // Math.Round(Math.Clamp(v, 0, 1) * 255.0, MidpointRounding.AwayFromZero) as a byte, without the calls, which
+    // a Debug build does not inline: v * 255.0 is exact in double, so adding 0.5 and truncating rounds the same.
+    // Checked against that expression for every one of the 2^32 float values.
+    internal static byte ToByte(float v)
+    {
+        float clamped = v < 0f ? 0f : v > 1f ? 1f : v; // NaN stays NaN, and the conversion makes it 0
+        return (byte)(int)(clamped * 255.0 + 0.5);
+    }
+
+    /// <summary>
+    /// The Rec.709 luma plane of an image: <see cref="Luma(float[], int, int)"/> of <see cref="ToGamma"/>, to the
+    /// bit, without the float RGB copy.
+    /// </summary>
+    public static float[] Luma(DecodedImage image)
+    {
+        image.Validate();
+        int width = image.Width;
+        byte[] p = image.Pixels;
+        var luma = GC.AllocateUninitializedArray<float>(width * image.Height);
+        Parallel.For(0, image.Height, row =>
+        {
+            for (int n = row * width, end = n + width; n < end; n++)
             {
-                pixels[i] = (byte)Math.Round(Math.Clamp(rgb[i], 0f, 1f) * 255.0, MidpointRounding.AwayFromZero);
+                luma[n] = LumaRed * (p[3 * n] / 255f) + LumaGreen * (p[3 * n + 1] / 255f) + LumaBlue * (p[3 * n + 2] / 255f);
+            }
+        });
+        return luma;
+    }
+
+    /// <summary>
+    /// The image with each pixel's luma change added to its three channels: <see cref="FromGamma"/> of
+    /// <see cref="AddLuma(float[], float[], int)"/> on <see cref="ToGamma"/>, to the bit, without the float RGB copy.
+    /// </summary>
+    public static DecodedImage WithLuma(DecodedImage image, float[] deltaY)
+    {
+        image.Validate();
+        int width = image.Width, height = image.Height;
+        Plane.CheckLength(deltaY.Length, width, height, nameof(deltaY));
+        byte[] source = image.Pixels;
+        var pixels = GC.AllocateUninitializedArray<byte>(source.Length);
+        Parallel.For(0, height, row =>
+        {
+            for (int n = row * width, end = n + width; n < end; n++)
+            {
+                float d = deltaY[n];
+                pixels[3 * n] = ToByte(source[3 * n] / 255f + d);
+                pixels[3 * n + 1] = ToByte(source[3 * n + 1] / 255f + d);
+                pixels[3 * n + 2] = ToByte(source[3 * n + 2] / 255f + d);
             }
         });
         return new DecodedImage(width, height, pixels);
@@ -49,7 +99,7 @@ public static class PostPixels
     public static float[] Luma(float[] rgb, int width, int height)
     {
         Plane.CheckLength(rgb.Length, width * 3, height, nameof(rgb));
-        var luma = new float[width * height];
+        var luma = GC.AllocateUninitializedArray<float>(width * height);
         Parallel.For(0, height, row =>
         {
             for (int n = row * width, end = n + width; n < end; n++)
@@ -64,19 +114,28 @@ public static class PostPixels
     /// Adds each pixel's luma change to its three channels, in place. Nothing is clamped here;
     /// <see cref="FromGamma"/> does that.
     /// </summary>
-    public static void AddLuma(float[] rgb, float[] deltaY)
+    public static void AddLuma(float[] rgb, float[] deltaY, int width)
     {
         if (rgb.Length != 3L * deltaY.Length)
         {
             throw new ArgumentException($"length {deltaY.Length} does not match {rgb.Length} RGB values", nameof(deltaY));
         }
 
-        Parallel.For(0, deltaY.Length, n =>
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        if (deltaY.Length % width != 0)
         {
-            float d = deltaY[n];
-            rgb[3 * n] += d;
-            rgb[3 * n + 1] += d;
-            rgb[3 * n + 2] += d;
+            throw new ArgumentException($"length {deltaY.Length} is not a whole number of rows of {width}", nameof(deltaY));
+        }
+
+        Parallel.For(0, deltaY.Length / width, row =>
+        {
+            for (int n = row * width, end = n + width; n < end; n++)
+            {
+                float d = deltaY[n];
+                rgb[3 * n] += d;
+                rgb[3 * n + 1] += d;
+                rgb[3 * n + 2] += d;
+            }
         });
     }
 

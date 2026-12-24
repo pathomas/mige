@@ -25,7 +25,7 @@ public static class GaussianBlur
         // Both passes work on a vector of neighbouring pixels at a time, with the same float operations in the
         // same order as one pixel at a time. That keeps a Debug build within the time budget too.
         int lanes = Vector<float>.Count;
-        var rows = new float[source.Length];
+        var rows = GC.AllocateUninitializedArray<float>(source.Length);
         Parallel.For(0, height, y =>
         {
             int row = y * width;

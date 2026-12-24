@@ -50,9 +50,8 @@ public sealed class LuminanceNoiseStep : IPostRenderStep
 
     public DecodedImage Apply(DecodedImage image, Action<string> note)
     {
-        float[] rgb = PostPixels.ToGamma(image);
         int width = image.Width, height = image.Height;
-        float[] luma = PostPixels.Luma(rgb, width, height);
+        float[] luma = PostPixels.Luma(image);
         // The filtered plane becomes the luma change.
         float[] delta = GuidedFilter.Apply(luma, luma, width, height, Radius, Epsilon);
         float share = _share;
@@ -60,7 +59,6 @@ public sealed class LuminanceNoiseStep : IPostRenderStep
         {
             for (int n = row * width, end = n + width; n < end; n++) delta[n] = share * (delta[n] - luma[n]);
         });
-        PostPixels.AddLuma(rgb, delta);
-        return PostPixels.FromGamma(rgb, width, height);
+        return PostPixels.WithLuma(image, delta);
     }
 }
