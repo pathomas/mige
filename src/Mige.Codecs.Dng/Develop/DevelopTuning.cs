@@ -37,6 +37,10 @@ public sealed class DevelopTuning
             "Colour noise reduction radius in pixels at amount 25, smoothness 0, on a 6000 px frame."),
         new("Detail.ChromaEpsilon", 0.0004, 0.000001, 0.05,
             "Luma variance below which colour noise reduction averages, at detail 50."),
+        new("Detail.SharpenGain", 1.0, 0, 4, "Factor of the luma detail added back at Sharpness 100."),
+        new("Detail.RadiusScale", 1.0, 0.3, 3, "Gaussian sigma in pixels per unit of SharpenRadius."),
+        new("Detail.HaloKnee", 0.05, 0.005, 0.5, "Luma difference at which halo suppression is at half."),
+        new("Detail.EdgeMaskScale", 0.1, 0.01, 0.5, "Luma gradient per pixel at the middle of the edge mask, at SharpenEdgeMasking 100."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>
