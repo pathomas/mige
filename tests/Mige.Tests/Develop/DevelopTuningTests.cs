@@ -40,6 +40,17 @@ public sealed class DevelopTuningTests
         Assert.Throws<ArgumentOutOfRangeException>(() => DevelopTuning.Defaults.With("Tone.ContrastStrength", value));
 
     [Fact]
+    public void LumSatPower_has_a_positive_minimum()
+    {
+        // At 0, pow(0, 0) = 1 would scale greys.
+        var parameter = Assert.Single(DevelopTuning.Known, p => p.Name == "Hsl.LumSatPower");
+
+        Assert.Equal(0.1, parameter.Min);
+        Assert.Equal(1, parameter.Default);
+        Assert.Throws<ArgumentOutOfRangeException>(() => DevelopTuning.Defaults.With("Hsl.LumSatPower", 0));
+    }
+
+    [Fact]
     public void Names_are_unique_and_family_dot_name()
     {
         var names = DevelopTuning.Known.Select(p => p.Name).ToList();

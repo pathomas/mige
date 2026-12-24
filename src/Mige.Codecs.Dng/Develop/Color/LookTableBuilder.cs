@@ -23,7 +23,8 @@ public static class LookTableBuilder
     /// <param name="existing">The table to edit, or null for none. It is not changed.</param>
     /// <param name="edit">
     /// The edit for a hue in degrees [0, 360), a saturation in [0, 1] and a value in [0, 1]. The value is in
-    /// the table's own value coordinate (encoded when the table's is), and 1 with one value division.
+    /// the table's own value coordinate (encoded when the table's is). With one value division the 1 passed stands
+    /// for no particular value: an edit that needs one takes its own (the grayscale edit uses 0.5, mid-grey).
     /// </param>
     /// <param name="hueDivisions">The fewest hue divisions of the result.</param>
     /// <param name="satDivisions">The fewest saturation divisions of the result.</param>

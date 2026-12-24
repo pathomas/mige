@@ -11,7 +11,10 @@ namespace Mige.DevelopFit;
 
 /// <summary>One DNG of a reference folder, with its Camera Raw JPEG when there is one.</summary>
 /// <param name="Name">The file name without its extension.</param>
-/// <param name="Group">The active <see cref="ReferenceSet.GroupNames"/>, then the families <c>ToneCurve</c>, <c>Parametric</c>, <c>HSL</c> and <c>CropAngle</c>, then <c>Look</c>, joined with <c>+</c>, or <c>"none"</c>.</param>
+/// <param name="Group">
+/// The active <see cref="ReferenceSet.GroupNames"/>, then the families <c>ToneCurve</c>, <c>Parametric</c>,
+/// <c>HSL</c> and <c>CropAngle</c>, then <c>Look</c>, joined with <c>+</c>, or <c>"none"</c>.
+/// </param>
 /// <param name="ExcludeReason">Why the case is left out of aggregates and fits (a plain run still renders it), or null.</param>
 /// <param name="SidecarNote">What was wrong with the sidecar or the XMP when the settings were read, or null.</param>
 public sealed record ReferenceCase(string Name, string DngPath, string? JpegPath, string Group, string? ExcludeReason, string? SidecarNote = null);

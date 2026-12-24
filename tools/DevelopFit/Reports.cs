@@ -150,7 +150,8 @@ internal static class Reports
         void TableRow(string name, IEnumerable<ResultRow> members)
         {
             var a = Aggregate.Of(members.Select(r => r.Metrics!).ToList());
-            text.AppendLine($"| {name} | {a.Files} | {Number(a.MeanDeltaE)} | {Number(a.P99DeltaE)} | {Number(a.MeanAbs)} | {Number(a.DetailRatio)} |");
+            text.AppendLine($"| {name} | {a.Files} | {Number(a.MeanDeltaE)} | {Number(a.P99DeltaE)} | {Number(a.MeanAbs)} "
+                + $"| {Number(a.DetailRatio)} |");
         }
 
         void List(string title, IEnumerable<string> items)

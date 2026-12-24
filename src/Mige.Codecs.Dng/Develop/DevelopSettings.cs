@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Xml;
 using System.Xml.Linq;
 
 namespace Mige.Codecs.Dng.Develop;
@@ -15,7 +14,6 @@ public sealed class DevelopSettings
     private const string CrsNamespace = "http://ns.adobe.com/camera-raw-settings/1.0/";
     private static readonly XNamespace Crs = CrsNamespace;
     private static readonly XNamespace Rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-    private static readonly byte[] XmpMetaEnd = "</x:xmpmeta>"u8.ToArray();
 
     private readonly Dictionary<string, string> _values;
     private readonly Dictionary<string, StructuredSetting> _structured;
@@ -70,25 +68,7 @@ public sealed class DevelopSettings
         var structured = new Dictionary<string, StructuredSetting>(StringComparer.Ordinal);
         bool hasCrs = false;
 
-        ReadOnlySpan<byte> xml = xmpPacket;
-        if (xml.StartsWith("\uFEFF"u8)) xml = xml[3..];
-        int end = xml.LastIndexOf(XmpMetaEnd);
-        if (end >= 0) xml = xml[..(end + XmpMetaEnd.Length)];
-
-        XDocument doc;
-        try
-        {
-            using var reader = XmlReader.Create(new MemoryStream(xml.ToArray()), new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null,
-            });
-            doc = XDocument.Load(reader);
-        }
-        catch (XmlException ex)
-        {
-            throw new FormatException($"The XMP packet is not well-formed XML: {ex.Message}", ex);
-        }
+        var doc = XmpXml.Load(xmpPacket);
 
         foreach (var description in doc.Descendants(Rdf + "RDF").Elements(Rdf + "Description"))
         {

@@ -44,7 +44,7 @@ public static class CameraRawSet
             foreach (string name in names) r[name] = range;
         }
 
-        Add((-100, 100), [.. ToneSliders.Names, .. ColorSliders.Names]);
+        Add((-DevelopSliders.Limit, DevelopSliders.Limit), [.. ToneSliders.Names, .. ColorSliders.Names]);
         Add((-100, 100), "Texture", "Clarity2012", "Dehaze", "PostCropVignetteAmount", "PostCropVignetteRoundness",
             "SplitToningBalance", "ColorGradeBalance",
             "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum");
@@ -62,11 +62,11 @@ public static class CameraRawSet
 
     /// <summary>
     /// Splits and checks one <c>Name=value</c>: the name is one of <see cref="CameraRawDefaults.KnownSliders"/>,
-    /// the crop, <c>WhiteBalance</c>, a detail modifier, a parametric split, <c>ConvertToGrayscale</c>, a B&amp;W mix
-    /// value or an effect modifier; the value is a finite invariant number (0 to 100 for a split, in Camera Raw's
-    /// range for a tone or colour slider or an M9 slider or modifier, see <see cref="TryGetRange"/>, and 1, 2 or 3 for the vignette style),
-    /// True/False for <c>HasCrop</c> and <c>ConvertToGrayscale</c> (normalised) and non-empty for
-    /// <c>WhiteBalance</c> ("As Shot" normalised).
+    /// the crop, <c>WhiteBalance</c>, a detail modifier, a parametric split, <c>ConvertToGrayscale</c>, a B&amp;W
+    /// mix value or an effect modifier; the value is a finite invariant number (0 to 100 for a split, in Camera
+    /// Raw's range for a tone or colour slider or an M9 slider or modifier, see <see cref="TryGetRange"/>, and
+    /// 1, 2 or 3 for the vignette style), True/False for <c>HasCrop</c> and <c>ConvertToGrayscale</c>
+    /// (normalised) and non-empty for <c>WhiteBalance</c> ("As Shot" normalised).
     /// </summary>
     /// <param name="error">What is wrong, worded for the <c>--set</c> option, when the result is false.</param>
     public static bool TryParse(string text, out string name, out string value, out string? error)

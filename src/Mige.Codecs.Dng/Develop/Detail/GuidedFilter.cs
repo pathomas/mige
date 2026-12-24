@@ -11,7 +11,7 @@ public static class GuidedFilter
     /// <summary>
     /// <paramref name="input"/> smoothed while keeping the edges of <paramref name="guide"/>. Windows are
     /// squares of side 2·<paramref name="radius"/>+1, clipped to the image; the cost does not depend on the
-    /// radius. <paramref name="epsilon"/> is the guide variance below which the window is averaged.
+    /// radius. <paramref name="epsilon"/> is the regulariser (a luma variance); larger smooths more edges.
     /// </summary>
     public static float[] Apply(ReadOnlySpan<float> guide, ReadOnlySpan<float> input, int width, int height,
         int radius, float epsilon)

@@ -112,7 +112,7 @@ public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
     public void Hsl_composes_with_saturation_and_vibrance()
     {
         var n = Prepare("21_orientation_1");
-        var settings = Xmp("""crs:Saturation="20" crs:HueAdjustmentRed="30" """);
+        var settings = Xmp("""crs:Saturation="20" crs:Vibrance="30" crs:HueAdjustmentRed="30" """);
 
         var plan = DevelopRenderer.Plan(n, settings, Develop);
 
@@ -124,6 +124,14 @@ public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.Equal((expected.HueDivisions, expected.SatDivisions, expected.ValDivisions),
             (actual.HueDivisions, actual.SatDivisions, actual.ValDivisions));
         Assert.Equal(Data(expected), Data(actual));
+        // Both edits are in the table. Their order does not show in it: each is evaluated at the cell's own hue
+        // and saturation, so shifts add and scales multiply.
+        var colourOnly = LookTableBuilder.Compose(n.Profile!.LookTable, ColorSliders.Build(settings, tuning)!);
+        var hslOnly = LookTableBuilder.Compose(n.Profile!.LookTable, HslAdjust.Edit(settings, tuning)!);
+        Assert.NotEqual(Data(colourOnly), Data(actual));
+        Assert.NotEqual(Data(hslOnly), Data(actual));
+        var reversed = LookTableBuilder.Compose(hslOnly, ColorSliders.Build(settings, tuning)!);
+        Assert.Equal(Data(reversed), Data(actual));
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Notes);
     }

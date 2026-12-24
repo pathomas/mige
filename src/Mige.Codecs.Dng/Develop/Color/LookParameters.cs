@@ -1,4 +1,3 @@
-using System.Xml;
 using System.Xml.Linq;
 
 namespace Mige.Codecs.Dng.Develop.Color;
@@ -11,7 +10,6 @@ public static class LookParameters
 {
     private static readonly XNamespace Crs = "http://ns.adobe.com/camera-raw-settings/1.0/";
     private static readonly XNamespace Rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-    private static readonly byte[] XmpMetaEnd = "</x:xmpmeta>"u8.ToArray();
 
     private static readonly IReadOnlyDictionary<string, string> None = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -42,24 +40,16 @@ public static class LookParameters
     // A struct's fields are on its rdf:Description child, or on the element itself (rdf:parseType="Resource").
     private static XElement Body(XElement element) => element.Element(Rdf + "Description") ?? element;
 
-    // As DevelopSettings.Parse reads a packet: an optional BOM, and anything after </x:xmpmeta> left out.
+    // A packet that is empty or not well-formed has no look parameters.
     private static XDocument? Load(ReadOnlySpan<byte> packet)
     {
-        if (packet.StartsWith("\uFEFF"u8)) packet = packet[3..];
-        int end = packet.LastIndexOf(XmpMetaEnd);
-        if (end >= 0) packet = packet[..(end + XmpMetaEnd.Length)];
         if (packet.IsEmpty) return null;
 
         try
         {
-            using var reader = XmlReader.Create(new MemoryStream(packet.ToArray()), new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null,
-            });
-            return XDocument.Load(reader);
+            return XmpXml.Load(packet);
         }
-        catch (XmlException)
+        catch (FormatException)
         {
             return null;
         }

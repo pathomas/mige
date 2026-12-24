@@ -38,7 +38,8 @@ public static class CameraRawDefaults
     {
         // metadata
         "Version", "CompatibleVersion", "ProcessVersion", "RawFileName", "HasSettings", "AlreadyApplied",
-        "CameraProfileDigest", "AutoToneDigest", "AutoToneDigestNoSat", "ToneCurveName2012", "UUID", "DepthMapInfo", "CropConstrainToUnitSquare", "CropConstrainToWarp",
+        "CameraProfileDigest", "AutoToneDigest", "AutoToneDigestNoSat", "ToneCurveName2012", "UUID", "DepthMapInfo",
+        "CropConstrainToUnitSquare", "CropConstrainToWarp",
         "LensProfileSetup", "LensProfileName", "LensProfileFilename", "LensProfileDigest", "LensProfileIsEmbedded",
         // modifiers of another setting, which is reported or (the parametric splits) applied
         "LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast",
@@ -68,9 +69,10 @@ public static class CameraRawDefaults
 
     /// <summary>
     /// True when <paramref name="value"/> is what <paramref name="name"/> holds when it does nothing:
-    /// its number in <see cref="Defaults"/> (0 if unknown, and for Sharpness and ColorNoiseReduction; 1 for CropBottom/CropRight),
-    /// False for HasCrop and ConvertToGrayscale, As Shot (trimmed, in any case) for WhiteBalance. Temperature
-    /// and Tint have no such value: setting either one means a Custom white balance. Used for <c>--set</c> values.
+    /// its number in <see cref="Defaults"/> (0 if unknown, and for Sharpness and ColorNoiseReduction; 1 for
+    /// CropBottom/CropRight), False for HasCrop and ConvertToGrayscale, As Shot (trimmed, in any case) for
+    /// WhiteBalance. Temperature and Tint have no such value: setting either one means a Custom white balance.
+    /// Used for <c>--set</c> values.
     /// </summary>
     public static bool IsDefaultValue(string name, string value)
     {
@@ -105,11 +107,12 @@ public static class CameraRawDefaults
 
     /// <summary>
     /// True when <paramref name="name"/> (a <see cref="KnownSliders"/> or <see cref="OtherChecks"/> name)
-    /// is present and changes the image: a number different from its default (<c>LensProfileEnable</c> = 1;
-    /// a colour-grade or split-toning hue only with its saturation non-zero; Temperature and Tint only
-    /// with a white balance other than As Shot, and also when present but not a number; CropAngle only with HasCrop = True), a white balance other than As Shot,
-    /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity or not usable, a non-empty list of local
-    /// corrections or retouch spots, point colours other than Camera Raw's -1 placeholder, or an active lens blur.
+    /// is present and changes the image: a number different from its default (<c>LensProfileEnable</c> = 1; a
+    /// colour-grade or split-toning hue only with its saturation non-zero; Temperature and Tint only with a white
+    /// balance other than As Shot, and also when present but not a number; CropAngle only with HasCrop = True), a
+    /// white balance other than As Shot, <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity or
+    /// not usable, a non-empty list of local corrections or retouch spots, point colours other than Camera Raw's -1
+    /// placeholder, or an active lens blur.
     /// </summary>
     public static bool IsActive(DevelopSettings s, string name)
     {

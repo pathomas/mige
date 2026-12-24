@@ -95,7 +95,9 @@ public static class WhiteBalanceResolver
         if (kelvin is < MinKelvin or > MaxKelvin || tint is < -MaxTint or > MaxTint)
         {
             return new(mode, null, string.Create(CultureInfo.InvariantCulture,
-                $"white balance not applied: Temperature {Shown(kelvin, MinKelvin, MaxKelvin)} K, Tint {Shown(tint, -MaxTint, MaxTint)} outside Camera Raw's range ({MinKelvin}-{MaxKelvin} K, {-MaxTint} to +{MaxTint})"));
+                $"white balance not applied: Temperature {Shown(kelvin, MinKelvin, MaxKelvin)} K, " +
+                $"Tint {Shown(tint, -MaxTint, MaxTint)} outside Camera Raw's range " +
+                $"({MinKelvin}-{MaxKelvin} K, {-MaxTint} to +{MaxTint})"));
         }
 
         return new(mode, new DngTemperature(kelvin, tint), null);

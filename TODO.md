@@ -221,6 +221,11 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   on 39 files (`--limit 16`) because the 48-file run exceeds the 8 GB
   prepared-negative budget; refit at 48 with more memory. 40 of 168 tone
   files got worse, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
+- [ ] HSL, Saturation and Vibrance on an HDR profile are applied on the CPU
+  with no note; not yet checked against Camera Raw.
+- [ ] Local Highlights/Shadows lifts dark pixels near bright edges (Shadows
+  +100, `Local.ToneBlend` 1: up to about 14 codes within about 40 px); a wider
+  `Local.ToneRadius` widens it.
 - [ ] **Detail fits:** exclude the `-Enhanced-NR` files (or refit sharpening
   without them) now that luminance noise reduction exists; make the fit's
   start score explicit (`Runner.cs`, detail guard); drop inert duplicate
@@ -279,24 +284,20 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 
 ### Code and docs tidy-up
 
-- [ ] Share one slider reader (`ColorSliders.Slider` duplicates
-  `ToneSliders.Slider`) and one hardened XML loader (`LookParameters`
-  duplicates `DevelopSettings`).
-- [ ] `Unapplied` takes 10 positional parameters; fold them into one input.
-- [ ] `Hsl.LumSatPower` allows 0, where `pow(0, 0) = 1` scales greys; raise
-  the minimum.
+- [x] Share one slider reader (`DevelopSliders`) and one hardened XML loader
+  (`XmpXml`).
+- [x] `Hsl.LumSatPower` minimum raised to 0.1 (at 0, `pow(0, 0) = 1` scaled
+  greys).
 - [x] `VignetteStep` checks 64 floats on each side of every encode threshold
   when it builds them and falls back to the direct encoding if one fails.
-- [ ] Epsilon wording: `Detail.ChromaEpsilon` and the `GuidedFilter`
-  comment still call a regulariser a variance threshold.
-- [ ] `OneValueDivision` placement and the `Compose` doc (value 1 vs 0.5).
-- [ ] Lines over 150 characters: `CameraRawDefaults.cs:41,110`,
-  `DevelopRenderer.cs:321,441`, `WhiteBalanceResolver.cs:98`,
-  `DevelopFit/ReferenceSet.cs:14`, `Reports.cs:153`, `Runner.cs:420,590`.
-- [ ] `docs/develop-baseline-2026-12.md:582` "each ratio is monotone only on
-  its own slider's axis" is too strong (R/B is also monotone over Tint).
-- [ ] copilot-instructions "Never silently ignore" does not state the rule
-  for listing a Custom white balance that is not applied.
+- [x] Epsilon wording: every `*Epsilon` description and the `GuidedFilter`
+  comment call it a regulariser.
+- [x] `OneValueDivision` placement and the `Compose` doc (value 1 vs 0.5).
+- [x] Lines over 150 characters in `Develop` and `DevelopFit`.
+- [x] `docs/develop-baseline-2026-12.md`: which ratio is monotone over which
+  slider.
+- [x] copilot-instructions "Never silently ignore" states the rule for listing
+  a Custom white balance that is not applied.
 - [ ] The Debug speed tests (M6 sharpening, M9 post steps) have about 10%
   headroom; switch to a Release-only assert if they flake.
 

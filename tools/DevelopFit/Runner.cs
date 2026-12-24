@@ -417,7 +417,8 @@ public static class Runner
                                 if (bytes > limits.MemoryBudgetBytes)
                                 {
                                     throw new UsageException(string.Create(CultureInfo.InvariantCulture,
-                                        $"the prepared negatives need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB (reached at case {rows.Count + 1} of {cases.Count}); use --limit or a larger --proxy"));
+                                        $"the prepared negatives need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB " +
+                                        $"(reached at case {rows.Count + 1} of {cases.Count}); use --limit or a larger --proxy"));
                                 }
 
                                 prepared.Add(held);
@@ -587,7 +588,8 @@ public static class Runner
             report.AppendLine($"Fitted: {string.Join(", ", options.Fit)}. Cases: {prepared.Count}. Proxy factor: {options.Proxy}.");
             report.AppendLine(detail
                 ? string.Create(CultureInfo.InvariantCulture,
-                    $"Objective: detail, the mean |ln DetailRatio| over the cases; refused when the mean MeanDeltaE exceeds the start's by more than {DetailDeltaEAllowance}.")
+                    $"Objective: detail, the mean |ln DetailRatio| over the cases; " +
+                    $"refused when the mean MeanDeltaE exceeds the start's by more than {DetailDeltaEAllowance}.")
                 : "Objective: deltae, the mean MeanDeltaE over the cases.").AppendLine();
 
             var (fitted, _) = Descend(parameters, start, options.Iterations,

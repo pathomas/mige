@@ -2,6 +2,7 @@ using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Local;
 using Mige.Codecs.Dng.Develop.Tone;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
@@ -148,6 +149,8 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
         var plan = Plan(Prepare("21_orientation_1"), Settings(("Highlights2012", "150")));
 
         Assert.Equal("Highlights2012 150 clamped to 100", Assert.Single(plan.Notes));
+        // Without this step (Local.ToneBlend 0) there would be only one reader, and nothing to note twice.
+        Assert.Contains(plan.PostSteps, step => step is LocalToneStep);
     }
 
     [GoldenFact]
@@ -179,6 +182,8 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.NotNull(plan.Settings.Look?.Table);
         var toneOnly = Plan(n, Settings(("Contrast2012", "50")));
         Assert.Equal(toneOnly.Settings.ProfileOverride!.ToneCurve!, plan.Settings.ProfileOverride!.ToneCurve!);
+        // The override keeps the profile's own look table: the look is not composed into it as well.
+        Assert.Same(n.Profile!.LookTable, plan.Settings.ProfileOverride!.LookTable);
         Assert.Empty(plan.Notes);
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Unrecognised);

@@ -216,6 +216,7 @@ public static class DevelopRenderer
                 var table = profile.LookTable;
                 var encoding = table?.ValueEncoding ?? ProfileTableEncoding.Linear;
                 // With one value division the cell has no value of its own; mid-grey stands for it.
+                const double OneValueDivision = 0.5;
                 bool oneValue = (table?.ValDivisions ?? 1) == 1;
                 var tuning = options.EffectiveTuning;
                 renderSettings = renderSettings with
@@ -323,7 +324,8 @@ public static class DevelopRenderer
         // one given with --set is not applied, so it stays listed.
         if (wb.Applied)
         {
-            applied.UnionWith(WhiteBalanceNames.Where(name => name == "WhiteBalance" || wb.Mode == "Custom" || options.Overrides?.ContainsKey(name) != true));
+            applied.UnionWith(WhiteBalanceNames.Where(name =>
+                name == "WhiteBalance" || wb.Mode == "Custom" || options.Overrides?.ContainsKey(name) != true));
         }
 
         // Under a Custom white balance that is not applied, a Temperature or Tint that is present is not applied
@@ -387,9 +389,6 @@ public static class DevelopRenderer
         }
     }
 
-    // The value coordinate a grayscale edit is evaluated at in a table with one value division.
-    private const double OneValueDivision = 0.5;
-
     private const string MasterCurve = "ToneCurvePV2012";
 
     // Read by the detail steps, which apply them or say in a note why not; never unrecognised.
@@ -444,7 +443,8 @@ public static class DevelopRenderer
     // Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends CameraProfile
     // last). A --set name the plan does not apply is listed unless its value is the one that does nothing, so an
     // explicit override is never dropped silently. The names in missed are listed as well.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, ISet<string> applied, string[] missed)
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides,
+        ISet<string> applied, string[] missed)
     {
         // A hue on a grey wheel does nothing, whatever its value.
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)

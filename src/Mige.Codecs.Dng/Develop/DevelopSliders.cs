@@ -5,7 +5,7 @@ namespace Mige.Codecs.Dng.Develop;
 /// <summary>Reads the sliders that run from -100 to 100, for the tone and colour edits.</summary>
 internal static class DevelopSliders
 {
-    private const double Limit = 100;
+    internal const double Limit = 100;
 
     /// <summary>The slider's value / 100, clamped to [-1, 1]; 0 when it is absent or not a number.</summary>
     internal static double Unit(DevelopSettings s, string name) => Math.Clamp(s.GetDouble(name, 0) / Limit, -1, 1);
