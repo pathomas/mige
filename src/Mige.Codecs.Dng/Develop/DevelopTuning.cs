@@ -53,6 +53,8 @@ public sealed class DevelopTuning
         new("WhiteBalance.FluorescentTint", 21, -10, 50, "Tint of the Fluorescent white balance."),
         new("WhiteBalance.FlashKelvin", 5500, 4500, 6500, "Temperature of the Flash white balance."),
         new("WhiteBalance.FlashTint", 0, -30, 30, "Tint of the Flash white balance."),
+        new("Curve.ParametricStrength", 0.25, 0, 1,
+            "Peak change of a parametric curve region at 100. Not fitted: the reference set has no parametric curve."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>
