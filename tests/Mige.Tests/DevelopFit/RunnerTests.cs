@@ -558,7 +558,10 @@ public sealed class RunnerTests : IDisposable
     [InlineData("SharpenRadius=", "expects a number")]
     [InlineData("HasCrop=1", "True or False")]
     [InlineData("WhiteBalance=", "expects a value")]
-    [InlineData("ConvertToGrayscale=True", "unknown setting")]
+    [InlineData("ConvertToGrayscale=1", "True or False")]
+    [InlineData("Dehaze=-101", "from -100 to 100")]
+    [InlineData("PostCropVignetteStyle=4", "from 1 to 3")]
+    [InlineData("LookTable=x", "unknown setting")]
     public void Bad_set_value_is_a_usage_error(string assignment, string expected)
     {
         Assert.Equal(2, Run("--set", assignment));

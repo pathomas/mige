@@ -46,6 +46,46 @@ public class RenderOptionsTests
         Assert.Equal(names.Order(StringComparer.Ordinal), o.Overrides!.Keys.Order(StringComparer.Ordinal));
     }
 
+    // Every M9 slider and modifier the plan applies, at a value inside its range.
+    public static TheoryData<string> M9Names => new(
+    [
+        "ConvertToGrayscale", .. GrayscaleMix.Names,
+        "PostCropVignetteAmount", "PostCropVignetteMidpoint", "PostCropVignetteFeather", "PostCropVignetteRoundness",
+        "PostCropVignetteStyle", "PostCropVignetteHighlightContrast", "GrainAmount", "GrainSize", "GrainFrequency",
+        "SplitToningShadowHue", "SplitToningShadowSaturation", "SplitToningHighlightHue",
+        "SplitToningHighlightSaturation", "SplitToningBalance", "ColorGradeShadowHue", "ColorGradeShadowSat",
+        "ColorGradeHighlightHue", "ColorGradeHighlightSat", "ColorGradeBalance", "ColorGradeMidtoneHue",
+        "ColorGradeMidtoneSat", "ColorGradeGlobalHue", "ColorGradeGlobalSat", "ColorGradeShadowLum",
+        "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum", "ColorGradeBlending",
+        "Clarity2012", "Texture", "Dehaze", "LuminanceSmoothing", "LuminanceNoiseReductionDetail",
+        "LuminanceNoiseReductionContrast",
+    ]);
+
+    [Theory]
+    [MemberData(nameof(M9Names))]
+    public void Set_accepts_every_M9_name_inside_its_range(string name)
+    {
+        string value = name == "ConvertToGrayscale" ? "true" : name == "PostCropVignetteStyle" ? "2" : "1";
+        string[] args = ["--set", $"{name}={value}"];
+        var o = Extract(ref args);
+        Assert.Equal(name == "ConvertToGrayscale" ? "True" : value, o.Overrides![name]);
+
+        if (name == "ConvertToGrayscale") return;
+        Assert.True(CameraRawSet.TryGetRange(name, out double min, out double max), name);
+        foreach (double edge in new[] { min, max })
+        {
+            args = ["--set", FormattableString.Invariant($"{name}={edge}")];
+            Assert.Single(Extract(ref args).Overrides!);
+        }
+
+        foreach (double outside in new[] { min - 1, max + 1 })
+        {
+            args = ["--set", FormattableString.Invariant($"{name}={outside}")];
+            Assert.False(RenderOptions.TryExtract(ref args, out _, out var error));
+            Assert.Contains(FormattableString.Invariant($"expects a number from {min} to {max}"), error);
+        }
+    }
+
     [Theory]
     [InlineData("ParametricShadowSplit=0")]
     [InlineData("ParametricHighlightSplit=100")]
@@ -161,6 +201,10 @@ public class RenderOptionsTests
     [InlineData(new[] { "a.dng", "--set", "exposure2012=5" }, "unknown setting 'exposure2012'")]
     [InlineData(new[] { "a.dng", "--set", "Exposure2012=big" }, "--set Exposure2012 expects a number")]
     [InlineData(new[] { "a.dng", "--set", "HasCrop=maybe" }, "True or False")]
+    [InlineData(new[] { "a.dng", "--set", "ConvertToGrayscale=1" }, "--set ConvertToGrayscale expects True or False")]
+    [InlineData(new[] { "a.dng", "--set", "PostCropVignetteStyle=1.5" }, "expects 1, 2 or 3")]
+    [InlineData(new[] { "a.dng", "--set", "GrainSize=-5" }, "from 0 to 100")]
+    [InlineData(new[] { "a.dng", "--set", "GrayMixerRed=201" }, "from -200 to 200")]
     [InlineData(new[] { "a.dng", "--look-dir" }, "--look-dir requires a value")]
     [InlineData(new[] { "a.dng", "--look-dir", "Z:\\no\\such\\dir\\ever" }, "look directory not found")]
     [InlineData(new[] { "a.dng", "--set", "ParametricShadowSplit=-1" }, "from 0 to 100")]
