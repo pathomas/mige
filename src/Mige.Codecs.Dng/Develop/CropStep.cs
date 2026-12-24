@@ -4,14 +4,17 @@ using Mige.Core;
 namespace Mige.Codecs.Dng.Develop;
 
 /// <summary>
-/// Camera Raw's crop rectangle: fractions of the upright image, measured from its top-left.
-/// The crop angle is not applied.
+/// Camera Raw's crop rectangle: fractions of the upright image, measured from its top-left, and its crop
+/// angle: the image turns about the crop centre (positive is clockwise on screen) and the output keeps the
+/// straight crop's size. The sign and frame of the angle are not yet verified against Camera Raw.
 /// </summary>
 public sealed class CropStep : IPostRenderStep
 {
+    private const double MaxAngle = 45;
+
     private readonly double _top, _left, _bottom, _right;
 
-    public CropStep(double top, double left, double bottom, double right)
+    public CropStep(double top, double left, double bottom, double right, double angleDegrees = 0)
     {
         static bool InRange(double v) => v >= 0 && v <= 1; // false for NaN too
         if (!InRange(top)) throw new ArgumentOutOfRangeException(nameof(top), top, "must be within 0..1");
@@ -20,12 +23,21 @@ public sealed class CropStep : IPostRenderStep
         if (!InRange(right)) throw new ArgumentOutOfRangeException(nameof(right), right, "must be within 0..1");
         if (right <= left) throw new ArgumentOutOfRangeException(nameof(right), right, "must be greater than left");
         if (bottom <= top) throw new ArgumentOutOfRangeException(nameof(bottom), bottom, "must be greater than top");
+        if (!IsValidAngle(angleDegrees)) throw new ArgumentOutOfRangeException(nameof(angleDegrees), angleDegrees, "must be within -45..45");
         (_top, _left, _bottom, _right) = (top, left, bottom, right);
+        AngleDegrees = angleDegrees;
     }
 
     public string Name => "crop";
 
-    /// <summary>The crop in <paramref name="s"/>, or null with a <paramref name="problem"/> when it is unusable.</summary>
+    public double AngleDegrees { get; }
+
+    private static bool IsValidAngle(double degrees) => degrees >= -MaxAngle && degrees <= MaxAngle; // false for NaN
+
+    /// <summary>
+    /// The crop in <paramref name="s"/>, or null with a <paramref name="problem"/> when it is unusable. An unusable
+    /// <c>CropAngle</c> gives the straight crop, with a <paramref name="problem"/> saying so.
+    /// </summary>
     public static CropStep? TryCreate(DevelopSettings s, out string? problem)
     {
         problem = null;
@@ -44,7 +56,14 @@ public sealed class CropStep : IPostRenderStep
         }
 
         problem = null;
-        return new CropStep(top, left, bottom, right);
+        double angle = 0;
+        if (s.GetString("CropAngle") is { } text && !(s.TryGetDouble("CropAngle", out angle) && IsValidAngle(angle)))
+        {
+            problem = $"crop angle ignored: {text} is outside -45..45";
+            angle = 0;
+        }
+
+        return new CropStep(top, left, bottom, right, angle);
     }
 
     // A missing value is the full-frame default; a present one must be a finite number.
@@ -73,6 +92,9 @@ public sealed class CropStep : IPostRenderStep
             note("crop ignored: smaller than one pixel");
             return image;
         }
+
+        double theta = AngleDegrees * Math.PI / 180;
+        if (Math.Abs(theta) >= 1e-9) return Rotated(image, x0, y0, w, h, theta, note);
         if (w == image.Width && h == image.Height) return image;
 
         var pixels = new byte[checked(w * h * 3)];
@@ -80,6 +102,52 @@ public sealed class CropStep : IPostRenderStep
         {
             Buffer.BlockCopy(image.Pixels, ((y0 + y) * image.Width + x0) * 3, pixels, y * w * 3, w * 3);
         }
+
+        return new DecodedImage(w, h, pixels);
+    }
+
+    // Output pixel (u, v) has the point d = (x0 + u + 0.5, y0 + v + 0.5) and samples the source at
+    // c + [[cos, sin], [-sin, cos]] (d - c), bilinear on pixel centres, clamped to the edge.
+    private static DecodedImage Rotated(DecodedImage image, int x0, int y0, int w, int h, double theta, Action<string> note)
+    {
+        double cos = Math.Cos(theta), sin = Math.Sin(theta);
+        double cx = x0 + w / 2.0, cy = y0 + h / 2.0;
+
+        (double X, double Y) Source(int u, int v)
+        {
+            double dx = x0 + u + 0.5 - cx, dy = y0 + v + 0.5 - cy;
+            return (cx + cos * dx + sin * dy, cy - sin * dx + cos * dy);
+        }
+
+        // The source of the output is a rectangle too, so its corners reach furthest.
+        bool Outside((double X, double Y) s) => s.X < -1 || s.Y < -1 || s.X > image.Width + 1 || s.Y > image.Height + 1;
+        if (Outside(Source(0, 0)) || Outside(Source(w - 1, 0)) || Outside(Source(0, h - 1)) || Outside(Source(w - 1, h - 1)))
+        {
+            note("crop extends outside the rotated image; edges repeated");
+        }
+
+        byte[] source = image.Pixels;
+        var pixels = new byte[checked(w * h * 3)];
+        Parallel.For(0, h, v =>
+        {
+            for (int u = 0; u < w; u++)
+            {
+                var (sx, sy) = Source(u, v);
+                double fx = Math.Clamp(sx - 0.5, 0, image.Width - 1), fy = Math.Clamp(sy - 0.5, 0, image.Height - 1);
+                int left = (int)fx, top = (int)fy;
+                int right = Math.Min(left + 1, image.Width - 1), bottom = Math.Min(top + 1, image.Height - 1);
+                double tx = fx - left, ty = fy - top;
+                int i00 = (top * image.Width + left) * 3, i10 = (top * image.Width + right) * 3;
+                int i01 = (bottom * image.Width + left) * 3, i11 = (bottom * image.Width + right) * 3;
+                int o = (v * w + u) * 3;
+                for (int c = 0; c < 3; c++)
+                {
+                    double upper = source[i00 + c] + tx * (source[i10 + c] - source[i00 + c]);
+                    double lower = source[i01 + c] + tx * (source[i11 + c] - source[i01 + c]);
+                    pixels[o + c] = (byte)(upper + ty * (lower - upper) + 0.5);
+                }
+            }
+        });
 
         return new DecodedImage(w, h, pixels);
     }

@@ -54,12 +54,27 @@ public class DevelopRendererTests
             DevelopRenderer.Plan(N, Settings(("Dehaze", 10), ("LuminanceSmoothing", 40), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
                 new(ApplyXmpDevelop: true)).Unapplied);
 
+    private static DevelopSettings AngledCrop(object angle) =>
+        Settings(("HasCrop", "True"), ("CropTop", 0.1), ("CropLeft", 0.1), ("CropBottom", 0.9), ("CropRight", 0.9), ("CropAngle", angle));
+
     [GoldenFact]
-    public void Crop_with_angle_is_applied_straight_and_reported()
+    public void Valid_angle_is_applied_and_not_reported()
     {
-        var p = DevelopRenderer.Plan(N, Settings(("HasCrop", "True"), ("CropTop", 0.1), ("CropLeft", 0.1), ("CropBottom", 0.9), ("CropRight", 0.9), ("CropAngle", 2.5)), new(ApplyXmpDevelop: true));
-        Assert.IsType<CropStep>(Assert.Single(p.PostSteps));
-        Assert.Contains("CropAngle", p.Unapplied);
+        var p = PlanOf(AngledCrop(2.5));
+        Assert.Equal(2.5, Assert.IsType<CropStep>(Assert.Single(p.PostSteps)).AngleDegrees);
+        Assert.Empty(p.Unapplied);
+        Assert.Empty(p.Notes);
+    }
+
+    [GoldenTheory]
+    [InlineData("60")]
+    [InlineData("abc")]
+    public void Invalid_angle_is_noted_and_reported(string angle)
+    {
+        var p = PlanOf(AngledCrop(angle));
+        Assert.Equal(0, Assert.IsType<CropStep>(Assert.Single(p.PostSteps)).AngleDegrees);
+        Assert.Equal($"crop angle ignored: {angle} is outside -45..45", Assert.Single(p.Notes));
+        Assert.Equal(["CropAngle"], p.Unapplied);
     }
 
     [GoldenFact]
@@ -67,7 +82,24 @@ public class DevelopRendererTests
     {
         Assert.Empty(Unapplied(Settings(("CropAngle", 2.5))));
         Assert.Empty(Unapplied(Settings(("HasCrop", "False"), ("CropAngle", 2.5))));
-        Assert.Equal(["CropAngle"], Unapplied(Settings(("HasCrop", "True"), ("CropAngle", 2.5))));
+        Assert.Empty(Unapplied(Settings(("HasCrop", "True"), ("CropAngle", 2.5))));
+        Assert.Equal(["CropAngle"], PlanWithOverrides(DevelopSettings.Empty, ("CropAngle", "2.5")).Unapplied);
+    }
+
+    [GoldenFact]
+    public void Angle_applies_in_the_upright_frame()
+    {
+        using var file = File.OpenRead(GoldenData.SamplePath("21_orientation_6"));
+        using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
+        var n = DngRenderer.Prepare(stream, DngContainer.Parse(stream), DngImageDecoder.CreateCodecRegistry());
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []);
+        var upright = DngDevelop.Render(n, DevelopSettings.Empty, options, null, _ => { });
+
+        var angled = DngDevelop.Render(n, AngledCrop(5), options, null, _ => { });
+
+        var straight = new CropStep(0.1, 0.1, 0.9, 0.9).Apply(upright, _ => { });
+        Assert.Equal((straight.Width, straight.Height), (angled.Width, angled.Height));
+        Assert.Equal(new CropStep(0.1, 0.1, 0.9, 0.9, 5).Apply(upright, _ => { }).Pixels, angled.Pixels);
     }
 
     private static DevelopPlan PlanOf(DevelopSettings s) => DevelopRenderer.Plan(N, s, new(ApplyXmpDevelop: true, LookDirectories: []));

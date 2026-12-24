@@ -158,10 +158,15 @@ public static class DevelopRenderer
 
         // A crop with HasCrop=True is either applied or noted; its values are dealt with either way.
         bool cropHandled = settings.GetBool("HasCrop");
+        bool angleApplied = false, angleMissed = false;
         if (cropHandled)
         {
-            if (CropStep.TryCreate(settings, out string? problem) is { } crop) steps.Add(crop);
-            else if (problem is not null) notes.Add(problem);
+            var crop = CropStep.TryCreate(settings, out string? problem);
+            if (crop is not null) steps.Add(crop);
+            if (problem is not null) notes.Add(problem);
+            angleApplied = crop is not null && problem is null;
+            // An unusable angle is listed even when it is not a number.
+            angleMissed = crop is not null && problem is not null;
         }
 
         // The per-channel point curves work on the 8-bit output, so no profile (HDR included) is in the way.
@@ -210,7 +215,8 @@ public static class DevelopRenderer
             ? [.. WhiteBalanceNames.Where(name => name != "WhiteBalance" && settings.GetString(name) is not null)]
             : [];
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, curvesApplied, colourApplied, hslApplied, balanceApplied, balanceMissed);
+        string[] missed = angleMissed ? [.. balanceMissed, "CropAngle"] : balanceMissed;
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, angleApplied, toneApplied, curvesApplied, colourApplied, hslApplied, balanceApplied, missed);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -289,12 +295,12 @@ public static class DevelopRenderer
     // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric (with its
     // valid splits), master and per-channel point curve names in curvesApplied, Saturation and Vibrance when
     // their look table was, the HSL names that went into theirs, the look, sharpening and colour noise reduction, the white-balance names that
-    // went into the target white, and the crop names when HasCrop is True. CropAngle stays listed because the crop is
-    // applied without its rotation. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal
+    // went into the target white, the crop names when HasCrop is True, and CropAngle when the crop was made with
+    // it. Order: KnownSliders, then OtherChecks, then any other --set name, ordinal
     // (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its value is
-    // the one that does nothing, so an explicit override is never dropped silently. The names in balanceMissed
+    // the one that does nothing, so an explicit override is never dropped silently. The names in missed
     // are listed as well.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] hslApplied, string[] balanceApplied, string[] balanceMissed)
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool angleApplied, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] hslApplied, string[] balanceApplied, string[] missed)
     {
         bool Applied(string name) =>
             name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
@@ -302,13 +308,14 @@ public static class DevelopRenderer
             || (colourApplied && ColorSliders.Names.Contains(name))
             || hslApplied.Contains(name)
             || balanceApplied.Contains(name)
-            || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");
+            || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight")
+            || (angleApplied && name == "CropAngle");
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
             && !Applied(name) && !CameraRawDefaults.IsDefaultValue(name, value);
 
         var unapplied = CameraRawDefaults.KnownSliders.Concat(CameraRawDefaults.OtherChecks)
             .Where(name => !Applied(name)
-                && (balanceMissed.Contains(name) || CameraRawDefaults.IsActive(settings, name) || Overridden(name)))
+                && (missed.Contains(name) || CameraRawDefaults.IsActive(settings, name) || Overridden(name)))
             .ToList();
         if (overrides is not null)
         {
