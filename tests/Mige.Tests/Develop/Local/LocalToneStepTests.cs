@@ -54,40 +54,60 @@ public sealed class LocalToneStepTests
             DevelopTuning.Defaults, 1));
     }
 
-    // A 400 x 400 grey region at 0.15 with a ±0.03 sine of a 6 pixel period along x.
-    private static DecodedImage DarkDetail()
+    // 400 x 400: on the left a grey region at 0.15 with a ±0.03 sine of a 6 pixel period along x, on the right
+    // a flat 0.7, so the dark detail meets a bright edge at x = 200.
+    private const int Size = 400, Edge = 200;
+
+    private static DecodedImage DarkDetailAtAnEdge()
     {
-        const int size = 400;
-        var pixels = new byte[size * size * 3];
-        for (int y = 0; y < size; y++)
+        var pixels = new byte[Size * Size * 3];
+        for (int y = 0; y < Size; y++)
         {
-            for (int x = 0; x < size; x++)
+            for (int x = 0; x < Size; x++)
             {
-                double v = 0.15 + 0.03 * Math.Sin(2 * Math.PI * x / 6);
-                pixels.AsSpan((y * size + x) * 3, 3).Fill((byte)Math.Round(v * 255, MidpointRounding.AwayFromZero));
+                double v = x < Edge ? 0.15 + 0.03 * Math.Sin(2 * Math.PI * x / 6) : 0.7;
+                pixels.AsSpan((y * Size + x) * 3, 3).Fill((byte)Math.Round(v * 255, MidpointRounding.AwayFromZero));
             }
         }
 
-        return new DecodedImage(size, size, pixels);
+        return new DecodedImage(Size, Size, pixels);
     }
 
-    private static (double Mean, double Std) Stats(DecodedImage image)
+    // The mean of the 64 x 64 window of the dark region that ends at the edge, and the standard deviation of
+    // its detail: each value less the mean of the one sine period around it. Near the edge the base takes in
+    // some of the bright side, so the lift grows towards the edge; the detail must not.
+    private static (double Mean, double DetailStd) WindowStats(DecodedImage image)
     {
-        double mean = image.Pixels.Average(v => (double)v);
-        return (mean, Math.Sqrt(image.Pixels.Average(v => (v - mean) * (v - mean))));
+        double V(int x, int y) => image.Pixels[(y * Size + x) * 3];
+        var values = new List<double>();
+        var detail = new List<double>();
+        for (int y = Size / 2 - 32; y < Size / 2 + 32; y++)
+        {
+            for (int x = Edge - 64; x < Edge; x++)
+            {
+                values.Add(V(x, y));
+                if (x + 2 >= Edge) continue;
+                double period = 0;
+                for (int d = -3; d < 3; d++) period += V(x + d, y);
+                detail.Add(V(x, y) - period / 6);
+            }
+        }
+
+        double mean = detail.Average();
+        return (values.Average(), Math.Sqrt(detail.Average(v => (v - mean) * (v - mean))));
     }
 
     [Fact]
     public void Local_shadows_lift_a_dark_region_and_keep_its_detail()
     {
         var step = LocalToneStep.TryCreate(TestImages.Settings("""crs:Shadows2012="+100" """), Blend(1))!;
-        var image = DarkDetail();
+        var image = DarkDetailAtAnEdge();
 
-        var (meanBefore, stdBefore) = Stats(image);
-        var (meanAfter, stdAfter) = Stats(step.Apply(image, _ => { }));
+        var (meanBefore, stdBefore) = WindowStats(image);
+        var (meanAfter, stdAfter) = WindowStats(step.Apply(image, _ => { }));
 
         Assert.True(meanAfter > meanBefore + 2, $"mean {meanBefore:0.00} -> {meanAfter:0.00}");
-        Assert.InRange(stdAfter / stdBefore, 0.9, 1.1);
+        Assert.True(Math.Abs(stdAfter / stdBefore - 1) <= 0.1, $"detail std {stdBefore:0.000} -> {stdAfter:0.000}");
     }
 
     [Fact]

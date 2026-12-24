@@ -1,9 +1,11 @@
 using System.Text;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Color;
 using Mige.Tests.Develop.Post;
+using Mige.Tests.Support;
 
 namespace Mige.Tests.Develop.Color;
 
@@ -82,6 +84,38 @@ public sealed class GrayscaleMixTests
 
         Assert.Equal(k * Mige.Codecs.Dng.Develop.Post.PostPixels.Linear((float)v),
             Mige.Codecs.Dng.Develop.Post.PostPixels.Linear((float)(v * scale)), 1e-5);
+    }
+
+    [GoldenFact]
+    public void One_value_division_srgb_table_uses_half()
+    {
+        // An sRGB-encoded look table with one value division: the cell has no value, so the edit is taken at v_c = 0.5.
+        PreparedNegative golden;
+        using (var stream = File.OpenRead(GoldenData.SamplePath("21_orientation_1"))) golden = DngDevelop.Prepare(stream);
+        var data = new float[90 * 16 * 3];
+        for (int i = 0; i < data.Length; i += 3) (data[i + 1], data[i + 2]) = (1, 1);
+        var profile = golden.Profile!.CopyForEdit();
+        profile.LookTable = new HueSatMap(90, 16, 1, data) { ValueEncoding = ProfileTableEncoding.Srgb };
+        var n = PreparedNegatives.WithProfile(golden, profile);
+        var settings = DevelopSettings.Empty.With(new Dictionary<string, string> { ["ConvertToGrayscale"] = "True", ["GrayMixerRed"] = "+40" });
+        var mixer = GrayscaleMix.Mixer(settings, null, settings.Packet.Span)!;
+
+        var plan = DevelopRenderer.Plan(n, settings, new(ApplyXmpDevelop: true, LookDirectories: []));
+
+        HueSatMap At(double v) => LookTableBuilder.Compose(profile.LookTable,
+            (h, sat, _) => GrayscaleMix.Edit(h, sat, v, mixer, DevelopTuning.Defaults, ProfileTableEncoding.Srgb));
+        var actual = plan.Settings.ProfileOverride!.LookTable!;
+        Assert.Equal(ProfileTableEncoding.Srgb, actual.ValueEncoding);
+        Assert.Equal(Data(At(0.5)), Data(actual));
+        Assert.NotEqual(Data(At(1)), Data(actual)); // premise: the value the edit is taken at matters
+        Assert.Empty(plan.Notes);
+    }
+
+    private static float[] Data(HueSatMap map)
+    {
+        var data = new float[map.EntryCount * 3];
+        map.CopyTo(data);
+        return data;
     }
 
     [Fact]

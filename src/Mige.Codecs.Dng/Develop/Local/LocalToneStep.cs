@@ -47,7 +47,10 @@ public sealed class LocalToneStep : IPostRenderStep
         return share == 0 || (highlights == 0 && shadows == 0) ? null : new LocalToneStep(highlights, shadows, share, tuning);
     }
 
-    public DecodedImage Apply(DecodedImage image, Action<string> note)
+    public DecodedImage Apply(DecodedImage image, Action<string> note) => PostPixels.WithLuma(image, LumaChange(image));
+
+    // The step's float output: the luma change at each pixel, which Apply adds to R, G and B.
+    internal float[] LumaChange(DecodedImage image)
     {
         int width = image.Width, height = image.Height;
         float[] luma = PostPixels.Luma(image);
@@ -66,6 +69,6 @@ public sealed class LocalToneStep : IPostRenderStep
             }
         });
 
-        return PostPixels.WithLuma(image, delta);
+        return delta;
     }
 }

@@ -249,6 +249,20 @@ public sealed class ToneCurvePanelTests
         Assert.Equal(expected, ToneCurvePanel.Decreases(x => x < 0.5 ? 0.5 : 0.5 - codes / 255));
 
     [Fact]
+    public void Decreases_allows_one_code_of_dip()
+    {
+        const double code = 1.0 / 255;
+        Assert.False(ToneCurvePanel.Decreases(x => x < 0.5 ? 0.5 : 0.5 - code));
+        Assert.True(ToneCurvePanel.Decreases(x => x < 0.5 ? 0.5 : 0.5 - 2 * code));
+
+        // A smooth S-shaped fall of two codes between 0.4 and 0.6, rising again on both sides.
+        Assert.True(ToneCurvePanel.Decreases(x =>
+            x < 0.4 ? x + 0.1 + code
+            : x > 0.6 ? x - 0.1 - code
+            : 0.5 + code * Math.Cos(Math.PI * (x - 0.4) / 0.2)));
+    }
+
+    [Fact]
     public void Compose_applies_in_order_and_skips_nulls()
     {
         var f = ToneCurvePanel.Compose(x => x / 2, null, x => x + 0.25)!;

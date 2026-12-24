@@ -70,12 +70,21 @@ public sealed class PostStepContractTests
         bool uniform = !name.StartsWith("vignette", StringComparison.Ordinal) && name != "grain";
         var reference = step.Apply(TestImages.Solid(32, 32, 200, 100, 50), _ => { });
         int centre = (16 * 32 + 16) * 3;
+        // A NaN at every size would make the reference 0 too; no step takes 200, 100, 50 to black.
+        Assert.True(reference.Pixels[centre] > 0 || reference.Pixels[centre + 1] > 0 || reference.Pixels[centre + 2] > 0,
+            $"{name}: a 32x32 solid image gives black");
         foreach (var (w, h) in new[] { (1, 1), (2, 3), (8, 1) })
         {
             var output = step.Apply(TestImages.Solid(w, h, 200, 100, 50), _ => { });
 
             Assert.Equal((w, h), (output.Width, output.Height));
             output.Validate();
+            if (step is LocalToneStep local)
+            {
+                // One step's float output, before the bytes hide a NaN as 0.
+                Assert.DoesNotContain(local.LumaChange(TestImages.Solid(w, h, 200, 100, 50)), v => double.IsNaN(v));
+            }
+
             for (int i = 0; i < output.Pixels.Length; i++)
             {
                 int c = i % 3;

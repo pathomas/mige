@@ -268,12 +268,12 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   all three) and has no one-saturation-division case; give the NaN Look
   Amount guard a direct test; route `Override_to_zero_wins_over_xmp` through
   `DngDevelop.Render`; `GpuFactAttribute` probes for a device twice.
-- [ ] White balance: pin the green normalisation in `WhiteBalanceGains`;
+- [x] White balance: pin the green normalisation in `WhiteBalanceGains`;
   the implied-Custom test does not assert the other slider; `Range_ends_apply`
   checks only `Applied`, not the target values.
-- [ ] HSL on an HDR profile; HSL composed with Saturation/Vibrance; the
+- [x] HSL on an HDR profile; HSL composed with Saturation/Vibrance; the
   1/255 tolerance in the curve `Decreases` check.
-- [ ] M9: the one-value-division sRGB grayscale path (`v_c = 0.5`); the
+- [x] M9: the one-value-division sRGB grayscale path (`v_c = 0.5`); the
   tiny-image NaN test passes if a flat image gives NaN at every size; the
   local-tone detail test uses a loose whole-image tolerance.
 

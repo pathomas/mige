@@ -42,6 +42,30 @@ public sealed class WhiteBalanceGainsTests(ITestOutputHelper output)
     }
 
     [GoldenFact]
+    public void Green_is_normalised_to_one()
+    {
+        // Green is the reference: the red and blue gains are the as-shot-over-target ratios divided by green's.
+        // At 3000 K red is this camera's largest value, so the neutral (largest 1) has green below 1.
+        var target = new DngTemperature(3000, 0);
+        var asShot = Camera(Stage3Renderer.ResolveWhiteXy(P, S)!.Value);
+        var wanted = Camera(target.GetXy());
+
+        var (r, b) = WhiteBalanceGains.For(P, S, target);
+
+        double green = asShot[1] / wanted[1];
+        Assert.Equal(asShot[0] / wanted[0] / green, r, 9);
+        Assert.Equal(asShot[2] / wanted[2] / green, b, 9);
+        Assert.True(wanted.Max() > 1.01 * wanted[1], "premise: green is not the target's largest camera value");
+    }
+
+    // The camera values of a white, unscaled; the ratios above do not depend on the scale.
+    private static double[] Camera(XyCoord white)
+    {
+        var camera = CameraWhitePoint.FindXyzToCamera(P, S, white).ColorMatrix * white.ToXyz();
+        return [camera[0], camera[1], camera[2]];
+    }
+
+    [GoldenFact]
     public void Higher_kelvin_raises_red_and_lowers_blue()
     {
         var lo = WhiteBalanceGains.For(P, S, new(4000, 0));

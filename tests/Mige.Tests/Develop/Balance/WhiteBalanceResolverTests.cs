@@ -1,3 +1,4 @@
+using System.Globalization;
 using DngSharp.Dng.Sdk.Color;
 using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
@@ -116,7 +117,9 @@ public sealed class WhiteBalanceResolverTests
             var decision = Resolve(Settings(("WhiteBalance", balance)), Map((name, value)));
 
             Assert.Equal("Custom", decision.Mode);
-            Assert.Equal(double.Parse(value), name == "Tint" ? decision.Target!.Value.Tint : decision.Target!.Value.Kelvin);
+            var target = decision.Target!.Value;
+            Assert.Equal(double.Parse(value, CultureInfo.InvariantCulture), name == "Tint" ? target.Tint : target.Kelvin);
+            Assert.Equal(name == "Tint" ? AsShot.Kelvin : AsShot.Tint, name == "Tint" ? target.Kelvin : target.Tint); // the other slider
         }
     }
 
@@ -165,6 +168,8 @@ public sealed class WhiteBalanceResolverTests
 
         Assert.True(decision.Applied);
         Assert.Null(decision.Note);
+        Assert.Equal(new DngTemperature(double.Parse(kelvin, CultureInfo.InvariantCulture), double.Parse(tint, CultureInfo.InvariantCulture)),
+            decision.Target);
     }
 
     [GoldenTheory]
