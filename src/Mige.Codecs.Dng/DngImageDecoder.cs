@@ -105,7 +105,8 @@ public sealed class DngImageDecoder : IImageDecoder
 
         var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, Note) : DevelopSettings.Empty;
 
-        return DngDevelop.Render(prepared, settings, _options, _accelerated, Note);
+        var options = _options with { SourceName = Path.GetFileName(context.SourcePath) };
+        return DngDevelop.Render(prepared, settings, options, _accelerated, Note);
     }
 
     // dngSharp reports most damage as DngException, but truncated or corrupt data also

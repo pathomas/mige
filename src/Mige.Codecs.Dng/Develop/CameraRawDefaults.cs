@@ -210,6 +210,9 @@ public static class CameraRawDefaults
         d["GrainFrequency"] = 50;
         d["PostCropVignetteMidpoint"] = 50;
         d["PostCropVignetteFeather"] = 50;
+        d["PostCropVignetteRoundness"] = 0;
+        d["PostCropVignetteStyle"] = 1;
+        d["PostCropVignetteHighlightContrast"] = 0;
         d["PerspectiveScale"] = 100;
         d["DefringePurpleHueLo"] = 30;
         d["DefringePurpleHueHi"] = 70;

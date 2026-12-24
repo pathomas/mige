@@ -70,6 +70,11 @@ public sealed class DevelopTuning
         new("Effects.VignetteHighlightKnee", 0.5, 0, 0.95,
             "Linear luminance above which highlight contrast protects highlights. Not fitted."),
         new("Effects.VignettePaintStrength", 1, 0, 2, "Opacity of the paint overlay vignette at amount 100. Not fitted."),
+        new("Effects.GrainStrength", 0.08, 0, 0.5, "Luma standard deviation of the grain at amount 100 in a mid grey. Not fitted."),
+        new("Effects.GrainSizeBase", 0.5, 0.1, 3, "Gaussian sigma of the grain at size 0, for a 6000 pixel long edge. Not fitted."),
+        new("Effects.GrainSizeGain", 2.5, 0, 10, "How far grain size 100 raises the sigma. Not fitted."),
+        new("Effects.GrainRoughRatio", 0.35, 0.1, 1, "Sigma of the rough part of the grain relative to the smooth part. Not fitted."),
+        new("Effects.GrainMidtonePower", 1, 0, 4, "How fast grain fades towards black and white. Not fitted."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>

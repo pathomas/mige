@@ -1,4 +1,3 @@
-using System.Globalization;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
@@ -12,6 +11,7 @@ namespace Mige.Codecs.Dng.Develop.Effects;
 public sealed class VignetteStep : IPostRenderStep
 {
     private const int HighlightPriority = 1, ColourPriority = 2, PaintOverlay = 3;
+    private const string Label = "post-crop vignette";
 
     // sRGB byte to linear.
     private static readonly float[] LinearOfByte = [.. Enumerable.Range(0, 256).Select(v => PostPixels.Linear(v / 255f))];
@@ -32,7 +32,14 @@ public sealed class VignetteStep : IPostRenderStep
         _paintStrength = tuning["Effects.VignettePaintStrength"];
     }
 
-    public string Name => "post-crop vignette";
+    /// <summary>The settings that only shape the vignette; the step applies them.</summary>
+    public static IReadOnlyList<string> ModifierNames { get; } =
+    [
+        "PostCropVignetteMidpoint", "PostCropVignetteFeather", "PostCropVignetteRoundness",
+        "PostCropVignetteStyle", "PostCropVignetteHighlightContrast",
+    ];
+
+    public string Name => Label;
 
     /// <summary>
     /// The step for <paramref name="s"/>, or null when there is nothing to do: <c>PostCropVignetteAmount</c>
@@ -68,26 +75,13 @@ public sealed class VignetteStep : IPostRenderStep
             style = (int)value;
         }
 
-        double midpoint = Modifier(s, "PostCropVignetteMidpoint", 50, 0, 100, notes);
-        double roundness = Modifier(s, "PostCropVignetteRoundness", 0, -100, 100, notes);
-        double feather = Modifier(s, "PostCropVignetteFeather", 50, 0, 100, notes);
-        double highlightContrast = Modifier(s, "PostCropVignetteHighlightContrast", 0, 0, 100, notes);
+        double midpoint = PostPixels.ReadModifier(s, Label, "PostCropVignetteMidpoint", 50, 0, 100, notes);
+        double roundness = PostPixels.ReadModifier(s, Label, "PostCropVignetteRoundness", 0, -100, 100, notes);
+        double feather = PostPixels.ReadModifier(s, Label, "PostCropVignetteFeather", 50, 0, 100, notes);
+        double highlightContrast = PostPixels.ReadModifier(s, Label, "PostCropVignetteHighlightContrast", 0, 0, 100, notes);
 
         return new VignetteStep(amount / 100, midpoint / 100, roundness / 100, feather / 100, style,
             highlightContrast / 100, tuning);
-    }
-
-    private static double Modifier(DevelopSettings s, string name, double fallback, double min, double max,
-        List<string> notes)
-    {
-        if (PostPixels.TryReadSlider(s, name, min, max, out double value, notes)) return value;
-        if (s.GetString(name) is { } text)
-        {
-            notes.Add(string.Create(CultureInfo.InvariantCulture,
-                $"post-crop vignette: {name} '{text}' is not a number; using {fallback}"));
-        }
-
-        return fallback;
     }
 
     public DecodedImage Apply(DecodedImage image, Action<string> note)

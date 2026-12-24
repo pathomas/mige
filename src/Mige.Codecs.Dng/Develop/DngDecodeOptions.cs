@@ -8,6 +8,10 @@ namespace Mige.Codecs.Dng.Develop;
 /// <param name="Overrides">Settings that win over the file's; supplying any enables develop processing.</param>
 /// <param name="LookDirectories">Where to search for look tables; null for Camera Raw's default folders.</param>
 /// <param name="Tuning">Develop coefficients; null for <see cref="DevelopTuning.Defaults"/>.</param>
+/// <param name="SourceName">
+/// The file's name, without folders, which seeds the film grain; null when unknown.
+/// <see cref="DngImageDecoder"/> sets it for each file it decodes.
+/// </param>
 public sealed record DngDecodeOptions(
     bool ApplyXmpDevelop = false,
     double Exposure = 0.0,
@@ -15,7 +19,8 @@ public sealed record DngDecodeOptions(
     bool LinearNegativeExposure = false,
     IReadOnlyDictionary<string, string>? Overrides = null,
     IReadOnlyList<string>? LookDirectories = null,
-    DevelopTuning? Tuning = null)
+    DevelopTuning? Tuning = null,
+    string? SourceName = null)
 {
     public static DngDecodeOptions Default { get; } = new();
 

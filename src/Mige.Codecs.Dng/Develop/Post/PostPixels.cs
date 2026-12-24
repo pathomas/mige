@@ -14,7 +14,7 @@ public static class PostPixels
     internal const float LumaRed = 0.2126f, LumaGreen = 0.7152f, LumaBlue = 0.0722f;
 
     // The long edge, in pixels, that a nominal radius refers to.
-    private const double NominalLongEdge = 6000;
+    internal const double NominalLongEdge = 6000;
 
     public static float[] ToGamma(DecodedImage image)
     {
@@ -119,5 +119,21 @@ public static class PostPixels
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// A setting that shapes a step's effect: <see cref="TryReadSlider"/>, and <paramref name="fallback"/> when
+    /// it is absent or, with a note that names <paramref name="step"/>, not a number.
+    /// </summary>
+    internal static double ReadModifier(DevelopSettings s, string step, string name, double fallback, double min,
+        double max, List<string> notes)
+    {
+        if (TryReadSlider(s, name, min, max, out double value, notes)) return value;
+        if (s.GetString(name) is { } text)
+        {
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"{step}: {name} '{text}' is not a number; using {fallback}"));
+        }
+
+        return fallback;
     }
 }

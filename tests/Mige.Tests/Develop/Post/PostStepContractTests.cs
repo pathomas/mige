@@ -12,6 +12,8 @@ public sealed class PostStepContractTests
         ["vignette, highlight priority"] = () => Vignette(1),
         ["vignette, colour priority"] = () => Vignette(2),
         ["vignette, paint overlay"] = () => Vignette(3),
+        ["grain"] = () => GrainStep.TryCreate(TestImages.Settings("""crs:GrainAmount="60" """), DevelopTuning.Defaults,
+            "a.dng", []),
     };
 
     public static TheoryData<string> Steps => new(Factories.Keys);

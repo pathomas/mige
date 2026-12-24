@@ -642,7 +642,7 @@ public static class Runner
         private DngDecodeOptions Options(DevelopTuning tuning) => RenderOptions(options, tuning);
 
         private DecodedImage Render(ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render) =>
-            DngDevelop.Render(negative, settings, render, gpu, note =>
+            DngDevelop.Render(negative, settings, render with { SourceName = Path.GetFileName(item.DngPath) }, gpu, note =>
             {
                 // Of the render's notes only a GPU fallback matters here; each once.
                 if (note.Contains(DngDevelop.GpuFallbackMarker, StringComparison.Ordinal) && _renderNotes.Add($"{item.Name}: {note}"))
