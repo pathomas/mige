@@ -5,7 +5,9 @@ namespace Mige.Tests.Support;
 
 public static class ReferenceImage
 {
-    /// <summary>Reads an 8- or 16-bit contiguous RGB(+extra) TIFF as RGB24.</summary>
+    /// <summary>Reads an 8-bit unsigned contiguous, strip-based RGB(+extra) TIFF as RGB24.</summary>
+    /// <remarks>dngSharp's golden references are all of that kind; anything else throws
+    /// <see cref="NotSupportedException"/> rather than being read wrongly.</remarks>
     public static DecodedImage LoadRgb8Tiff(string path)
     {
         using var tiff = Tiff.Open(path, "r")
@@ -16,17 +18,21 @@ public static class ReferenceImage
         var bits = tiff.GetField(TiffTag.BITSPERSAMPLE)?[0].ToInt() ?? 1;
         var spp = tiff.GetField(TiffTag.SAMPLESPERPIXEL)?[0].ToInt() ?? 1;
         var planar = tiff.GetField(TiffTag.PLANARCONFIG)?[0].ToInt() ?? (int)PlanarConfig.CONTIG;
+        var format = tiff.GetField(TiffTag.SAMPLEFORMAT)?[0].ToInt() ?? (int)SampleFormat.UINT;
 
         if (planar != (int)PlanarConfig.CONTIG)
             throw new NotSupportedException($"'{path}': planar TIFF is not supported.");
-        if (bits != 8 && bits != 16)
+        if (tiff.IsTiled())
+            throw new NotSupportedException($"'{path}': tiled TIFF is not supported.");
+        if (format != (int)SampleFormat.UINT)
+            throw new NotSupportedException($"'{path}': sample format {(SampleFormat)format} is not supported.");
+        if (bits != 8)
             throw new NotSupportedException($"'{path}': {bits}-bit samples are not supported.");
         if (spp < 3)
             throw new NotSupportedException($"'{path}': {spp} samples per pixel, expected at least 3.");
 
         var scanline = new byte[tiff.ScanlineSize()];
         var pixels = new byte[checked(width * height * 3)];
-        var bytesPer = bits / 8;
         var o = 0;
         for (var y = 0; y < height; y++)
         {
@@ -35,16 +41,7 @@ public static class ReferenceImage
             for (var x = 0; x < width; x++)
             {
                 for (var c = 0; c < 3; c++)
-                {
-                    var i = (x * spp + c) * bytesPer;
-                    if (bits == 8)
-                        pixels[o++] = scanline[i];
-                    else
-                    {
-                        int v = scanline[i] | (scanline[i + 1] << 8); // little-endian in memory
-                        pixels[o++] = (byte)((v * 255 + 32767) / 65535);
-                    }
-                }
+                    pixels[o++] = scanline[x * spp + c];
             }
         }
         return new DecodedImage(width, height, pixels);

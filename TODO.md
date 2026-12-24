@@ -254,9 +254,9 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 
 ### Tests to add
 
-- [ ] Golden support: always-on `ReferenceImage` tests, and reject float
+- [x] Golden support: always-on `ReferenceImage` tests, and reject float
   `SAMPLEFORMAT`/tiled TIFFs; the corruption test's failure message names
-  the case; `Plain_tiff` test name overstates.
+  the case.
 - [ ] XMP: decode-level tests for an unreadable sidecar, malformed embedded
   XMP, and overrides without `--xmp-develop`; several top-level
   `rdf:Description` elements; NaN/Infinity `--exposure` rows.

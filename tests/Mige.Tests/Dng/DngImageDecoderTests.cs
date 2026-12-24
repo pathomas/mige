@@ -83,10 +83,12 @@ public class DngImageDecoderTests
             inputs.Add(damaged);
         }
 
-        foreach (byte[] input in inputs)
+        for (int index = 0; index < inputs.Count; index++)
         {
+            byte[] input = inputs[index];
             var ex = Record.Exception(() => new DngImageDecoder().Decode(new MemoryStream(input)));
-            Assert.True(ex is null or MigeConversionException, $"{name}, {input.Length} bytes: {ex}");
+            string kind = index < 30 ? "truncated" : "damaged";
+            Assert.True(ex is null or MigeConversionException, $"{name}, case {index} ({kind}), {input.Length} bytes: {ex}");
         }
     }
 
