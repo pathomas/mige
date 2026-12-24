@@ -104,16 +104,16 @@ uses the same profile and settings:
 | Contrast2012 | 2 | yes | global S-curve around mid-grey; fit |
 | Whites2012, Blacks2012 | 2 | yes | curve end points / toe and shoulder; fit |
 | Highlights2012, Shadows2012 | 2, then 4 | yes / no | phase 1: global curve (fast, GPU); phase 2: local, edge-aware (guided or bilateral filter on luminance) as in PV2012 |
-| ToneCurvePV2012 (+ Red/Green/Blue), parametric curve (`ParametricShadows`…, split points) | 2 | yes | exact maths, placement approximated (dngSharp already does this for a Look's curve) |
+| ToneCurvePV2012 (+ Red/Green/Blue), parametric curve (`ParametricShadows`…, split points) | 2 | yes | exact maths, placement approximated (dngSharp already does this for a Look's curve). **Done (M8): applied, not yet fitted**; per-channel curves are a CPU post step (4) |
 | Saturation, Vibrance | 2 | yes | look-table sat scale; Vibrance weighted towards low saturation with skin-hue protection. **Done (M5)** |
-| HSL: `HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*` (8 colours) | 2 | yes | look-table cells by hue band; good fit expected |
+| HSL: `HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*` (8 colours) | 2 | yes | look-table cells by hue band; good fit expected. **Done (M8): applied, not yet fitted** |
 | Colour grading / split toning (`SplitToning*`, `ColorGrade*`) | 2 or 4 | partly | tint by luminance band |
 | ConvertToGrayscale, B&W mix (`GrayMixer*`) | 2 or 4 | partly | |
 | Clarity2012, Texture, Dehaze | 4 | no | local contrast at different radii; Dehaze needs a dark-channel estimate. Approximate. |
 | Sharpness, `SharpenRadius/Detail/EdgeMasking` | 4 | no | unsharp mask with edge mask. **Done (M6)**; edge masking is not fitted |
 | LuminanceSmoothing, ColorNoiseReduction | 4 | no | approximate denoise. ColorNoiseReduction **done (M6)**; LuminanceSmoothing is M9 |
 | PostCropVignette*, Grain* | 4 | no | well defined enough to match closely |
-| Crop (`CropTop/Left/Bottom/Right`, `CropAngle`), `HasCrop` | 4 | n/a | exact: crop and rotate after render (after orientation) |
+| Crop (`CropTop/Left/Bottom/Right`, `CropAngle`), `HasCrop` | 4 | n/a | exact: crop and rotate after render (after orientation). **Done (M2; angle M8: applied, model not yet verified)** |
 | `PerspectiveUpright`, Transform | — | — | out of scope |
 | Masks, healing, AI features | — | — | out of scope |
 
@@ -158,7 +158,8 @@ items below are scheduled in
 - [ ] Implementation order (most used first, cheapest first, GPU-friendly
   first):
   1. Exposure + Look (+ Look amount) + Crop/angle — mostly wiring.
-     Done (M2; Look amount M5) except the crop angle (M8).
+     Done (M2; Look amount M5; crop angle M8: applied, model not yet
+     verified).
   2. Temperature/Tint and WB presets.
      Done (M7): applied (presets not yet fitted; `docs/develop-baseline-2026-12.md`).
   3. Whites, Blacks, Contrast, then Highlights/Shadows as global curves.
@@ -167,9 +168,11 @@ items below are scheduled in
      the base render that they absorb (unverified;
      `docs/develop-baseline-2026-12.md`).
   4. Tone curve panel (point and parametric, per channel).
+     Done (M8): applied, not yet fitted.
   5. Saturation, Vibrance, HSL.
      Saturation and Vibrance done (M5,
-     `docs/develop-baseline-2026-12.md`); HSL is M8.
+     `docs/develop-baseline-2026-12.md`); HSL done (M8): applied, not yet
+     fitted.
   6. Vignette, grain, grayscale/B&W mix, colour grading.
   7. Sharpening, Clarity, Texture, Dehaze, local Highlights/Shadows.
   8. Noise reduction.

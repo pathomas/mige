@@ -21,8 +21,9 @@ set is `H:\git\dngSharp\tests\testdata`, which must never be written to.
 
 - **Group:** the active sliders among `Exposure2012`, `Contrast2012`,
   `Highlights2012`, `Shadows2012`, `Whites2012`, `Blacks2012`, `Vibrance`,
-  `Saturation`, `Temperature`, `Tint`, plus `Look`, joined with `+`; `none`
-  otherwise.
+  `Saturation`, `Temperature`, `Tint`, then the families `ToneCurve` (any of
+  the four point curves), `Parametric`, `HSL` and `CropAngle`, then `Look`,
+  joined with `+`; `none` otherwise.
 - **Excluded:** files with local adjustments Mige cannot reproduce
   (`MaskGroupBasedCorrections`, `GradientBasedCorrections`,
   `CircularGradientBasedCorrections`, `PaintBasedCorrections`,
@@ -109,7 +110,8 @@ Other options:
   argument) or `--set Exposure2012=0.5`. Repeatable; a later one of the same
   name wins. It takes the names and values `mige --set` takes
   (`CameraRawSet`): the sliders, the crop, `WhiteBalance` and the sharpening
-  and colour noise reduction modifiers; anything else is a usage error. The
+  and colour noise reduction modifiers and the parametric split points;
+  anything else is a usage error. The
   overrides do not change a file's group or whether it is excluded.
 - `--gpu auto` (the default) renders on the GPU when there is one; `on` fails
   without one; `off` uses the CPU.

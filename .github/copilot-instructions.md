@@ -90,20 +90,24 @@ It plugs into one of four places, the first three of which run on both backends:
 
 1. `RenderSettings` (`Exposure`, `Look`, `RecoverHighlights`, ...).
 2. A profile override: a copy of the camera profile with a changed tone curve
-   or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone
-   sliders are one (`Develop/Tone`: `ToneSliders` builds the curve,
-   `ProfileToneCurve.WithGammaCurve` puts it after the profile's; SDR only,
-   once per plan). Look-table edits go through `LookTableBuilder.WithEdit`,
+   or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone curve
+   is one (`Develop/Tone`): `ToneSliders` and `ToneCurvePanel` (parametric and
+   master point curve) are composed in the order sliders, parametric, point
+   into a single `ProfileToneCurve.WithGammaCurve` call, which puts the result
+   after the profile's curve; SDR only, once per plan. Look-table edits go
+   through `LookTableBuilder.WithEdit` (built on `LookTableBuilder.Compose`),
    composed after any tone override (`Develop/Color`: `ColorSliders` is
-   Saturation and Vibrance).
+   Saturation and Vibrance, then `HslAdjust` is HSL; `HueBands` is the shared
+   eight-band hue model).
 3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance
    (`Develop/Balance`: `WhiteBalanceResolver` turns the settings into a target
    white or a "not applied" note, `WhiteBalanceGains` into red/blue gains;
    applied after every profile override). `--set Temperature`/`Tint` without
    `WhiteBalance` implies Custom. Preset values are `DevelopTuning` entries.
-4. Post-render pixel steps (`IPostRenderStep`): crop, spatial filters. CPU only.
-   `DevelopRenderer.PostStepOrder` is the one list that orders them; a new step
-   is inserted at its place there. `GuidedFilter.Apply` (`Develop/Detail`) is
+4. Post-render pixel steps (`IPostRenderStep`): crop (with its angle), the
+   per-channel point curves (`ChannelCurveStep`, position 2), spatial filters.
+   CPU only. `DevelopRenderer.PostStepOrder` is the one list that orders them; a
+   new step is inserted at its place there. `GuidedFilter.Apply` (`Develop/Detail`) is
    the shared edge-aware filter.
 
 **Never silently ignore a setting.** A setting that is present, non-default and
@@ -115,13 +119,14 @@ colour noise radius that rounds to 0).
 `CameraRawDefaults.KnownSliders` (numeric sliders, with a default each; a
 colour-grade or split-toning hue counts only with its saturation) and
 `CameraRawDefaults.OtherChecks` (white balance other than As Shot,
-`ConvertToGrayscale`, non-identity point tone curves, and non-empty masks,
-retouching, point colour and lens blur, read from
-`DevelopSettings.Structured`), a `CameraProfile` other than the rendered
+`ConvertToGrayscale`, point tone curves that are not the identity or not
+usable, and non-empty masks, retouching, point colour and lens blur, read from
+`DevelopSettings.Structured`; a curve the plan applies is filtered out again
+through its applied set, so only an unapplied or invalid one is reported), a `CameraProfile` other than the rendered
 profile (`PreparedNegative.Profile.Name`; its `LookTable` goes with it), plus
 every `--set` name the plan did not apply whose value is not the one that does
 nothing.
-Names that change nothing on their own (metadata, and modifiers of a reported
+Names that change nothing on their own (metadata, and modifiers of another
 slider) are listed in `CameraRawDefaults.NoEffect`. Any other `crs:` name
 that is present (not empty, not `False`) and in none of those lists nor applied
 (an inline look table, `crs:Table_<digest>`, counts as applied with the look)
@@ -137,7 +142,7 @@ embedded XMP with a note and never fails the conversion, and so does a sidecar
 with no `crs:` content at all. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
 the README come from `CameraRawDefaults.KnownSliders` plus the crop,
-white-balance and detail-modifier names in
+white-balance, detail-modifier and parametric-split names in
 `src/Mige.Codecs.Dng/Develop/CameraRawSet.cs`; keep them in sync.
 
 **Fitting harness.** `tools/DevelopFit` renders the reference set through

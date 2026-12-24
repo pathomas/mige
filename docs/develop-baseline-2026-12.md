@@ -1,4 +1,4 @@
-# Camera Raw develop baseline (M2 to M7)
+# Camera Raw develop baseline (M2 to M8)
 
 Measured 2026-12-22, code at commit `6c77ea7`, on the GPU (RTX 3060).
 These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
@@ -605,3 +605,71 @@ illuminants' physics, not measured against Camera Raw.
   example tungsten to daylight) keeps the as-shot blend.
 - No Temperature, Tint or preset value has been compared with Camera Raw.
   Part B pending: export item 2 (the roadmap's "Still needed from the user").
+
+## M8 Part A: tone curve panel, HSL, crop angle
+
+Measured 2026-12-24. The parametric and point tone curves (master and per
+channel), the 24 HSL sliders and the crop angle are applied. None of it is
+fitted to Camera Raw yet. Part B pending: export item 3 (the roadmap's "Still
+needed from the user").
+
+### The reference set
+
+The plan expected no file to use these settings. One does: `IMG_0983-HDR` has
+`ParametricLights` -28 and `ParametricHighlights` -28 (split points at their
+defaults), so its render changes. No other file has a point curve other than
+`Linear`, a non-zero HSL slider, a parametric region or a crop angle;
+`ReferenceSetScanTests.No_reference_file_uses_the_M8_settings` checks that.
+
+The whole set, full size, default coefficients, `--gpu auto`, a Release build
+of the M8 code:
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m8-parta
+```
+
+Compared with M7's run (`m7-after`, built from `47315e2`), `results.csv` has
+the same 266 files and columns, and every column of every file except
+`IMG_0983-HDR` is identical. Per group (`MeanDeltaE`):
+
+| Group | Files | M7 | M8 |
+|---|---:|---:|---|
+| Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 5 | 3.2079 | no change |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Look | 38 | 9.1682 | no change |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Look | 123 -> 122 | 8.0226 | 7.9298 (no file changed; `IMG_0983-HDR` left the group) |
+| Exposure2012+Contrast2012+Highlights2012+Shadows2012+Whites2012+Blacks2012+Vibrance+Saturation+Parametric+Look (new) | 1 | - | 17.9672 |
+| Exposure2012+Highlights2012+Shadows2012+Look | 2 | 5.3569 | no change |
+| Look | 59 | 5.3245 | no change |
+| none | 16 | 6.5383 | no change |
+| all | 243 | 7.3279 | 7.3223 (`IMG_0983-HDR` only) |
+
+`IMG_0983-HDR` before and after:
+
+| | MeanDeltaE | P99DeltaE | MeanAbs | DetailRatio | Not applied |
+|---|---:|---:|---:|---:|---|
+| M7 | 19.3455 | 28.0 | 68.2128 | 1.5886 | ParametricLights, ParametricHighlights |
+| M8 | 17.9672 | 27.3 | 63.0117 | 1.8382 | none |
+
+It moves towards Camera Raw in colour and tone, and stays one of the files
+furthest from it. Its `DetailRatio` moves further from 1. One file says little
+about `Curve.ParametricStrength`, and nothing was tuned on it.
+
+### Coefficients: best guesses
+
+| Name | Default |
+|---|---:|
+| Curve.ParametricStrength | 0.25 |
+| Hsl.HueStrength | 1 |
+| Hsl.SatStrength | 1 |
+| Hsl.LumStrength | 0.5 |
+| Hsl.LumSatPower | 1 |
+
+### Hypotheses for Part B
+
+- HSL hues are the look table's HSV hues in the profile's working space, not
+  Camera Raw's perceptual hue.
+- A positive `CropAngle` turns the content clockwise on screen, about the crop
+  centre in the upright frame, and the output keeps the straight crop's size.
+  Neither the sign nor the frame has been checked against Camera Raw.
+- The parametric curve's regions are sin^2/cos^2 bumps centred between the
+  split points, composed after the tone sliders and before the point curve.

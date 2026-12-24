@@ -4,12 +4,14 @@ using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Tiff;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Color;
+using Mige.Codecs.Dng.Develop.Tone;
 
 namespace Mige.DevelopFit;
 
 /// <summary>One DNG of a reference folder, with its Camera Raw JPEG when there is one.</summary>
 /// <param name="Name">The file name without its extension.</param>
-/// <param name="Group">The active <see cref="ReferenceSet.GroupNames"/> (and <c>Look</c>) joined with <c>+</c>, or <c>"none"</c>.</param>
+/// <param name="Group">The active <see cref="ReferenceSet.GroupNames"/>, then the families <c>ToneCurve</c>, <c>Parametric</c>, <c>HSL</c> and <c>CropAngle</c>, then <c>Look</c>, joined with <c>+</c>, or <c>"none"</c>.</param>
 /// <param name="ExcludeReason">Why the case is left out of aggregates and fits (a plain run still renders it), or null.</param>
 /// <param name="SidecarNote">What was wrong with the sidecar or the XMP when the settings were read, or null.</param>
 public sealed record ReferenceCase(string Name, string DngPath, string? JpegPath, string Group, string? ExcludeReason, string? SidecarNote = null);
@@ -21,6 +23,15 @@ public static class ReferenceSet
     [
         "Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012",
         "Vibrance", "Saturation", "Temperature", "Tint",
+    ];
+
+    // Settings too many to name in a group one by one: one token when any of them is active, in this order.
+    private static readonly (string Token, IReadOnlyList<string> Names)[] Families =
+    [
+        ("ToneCurve", ["ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue"]),
+        ("Parametric", ToneCurvePanel.ParametricNames),
+        ("HSL", HslAdjust.Names),
+        ("CropAngle", ["CropAngle"]),
     ];
 
     // Corrections Mige cannot reproduce at all, so their files say nothing about a slider's accuracy.
@@ -83,6 +94,7 @@ public static class ReferenceSet
         var settings = Settings(dngPath, notes.Add);
 
         var active = GroupNames.Where(n => CameraRawDefaults.IsActive(settings, n)).ToList();
+        active.AddRange(Families.Where(f => f.Names.Any(n => CameraRawDefaults.IsActive(settings, n))).Select(f => f.Token));
         if (settings.Structured.ContainsKey("Look") || settings.GetString("Look") is not null) active.Add("Look");
 
         var local = LocalAdjustments.Where(n => CameraRawDefaults.IsActive(settings, n)).ToList();

@@ -1,6 +1,8 @@
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using Mige.Cli;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Color;
+using Mige.Codecs.Dng.Develop.Tone;
 
 namespace Mige.Tests.Cli;
 
@@ -33,6 +35,24 @@ public class RenderOptionsTests
         var o = Extract(ref args);
         Assert.Equal(["ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness", "SharpenDetail", "SharpenEdgeMasking", "SharpenRadius"],
             o.Overrides!.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Set_accepts_every_tone_panel_hsl_and_crop_angle_name()
+    {
+        string[] names = [.. ToneCurvePanel.ParametricNames, .. ToneCurvePanel.SplitNames, .. HslAdjust.Names, "CropAngle"];
+        string[] args = [.. names.SelectMany(name => new[] { "--set", name + "=10" })];
+        var o = Extract(ref args);
+        Assert.Equal(names.Order(StringComparer.Ordinal), o.Overrides!.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("ParametricShadowSplit=0")]
+    [InlineData("ParametricHighlightSplit=100")]
+    public void Set_accepts_a_split_at_the_ends_of_its_range(string assignment)
+    {
+        string[] args = ["--set", assignment];
+        Assert.Single(Extract(ref args).Overrides!);
     }
 
     [Fact]
@@ -143,6 +163,10 @@ public class RenderOptionsTests
     [InlineData(new[] { "a.dng", "--set", "HasCrop=maybe" }, "True or False")]
     [InlineData(new[] { "a.dng", "--look-dir" }, "--look-dir requires a value")]
     [InlineData(new[] { "a.dng", "--look-dir", "Z:\\no\\such\\dir\\ever" }, "look directory not found")]
+    [InlineData(new[] { "a.dng", "--set", "ParametricShadowSplit=-1" }, "from 0 to 100")]
+    [InlineData(new[] { "a.dng", "--set", "ParametricMidtoneSplit=101" }, "from 0 to 100")]
+    [InlineData(new[] { "a.dng", "--set", "ParametricHighlightSplit=high" }, "--set ParametricHighlightSplit expects a number")]
+    [InlineData(new[] { "a.dng", "--set", "ToneCurvePV2012=0, 0" }, "unknown setting 'ToneCurvePV2012'")]
     public void Rejects_bad_usage(string[] args, string messagePart)
     {
         Assert.False(RenderOptions.TryExtract(ref args, out _, out var error));

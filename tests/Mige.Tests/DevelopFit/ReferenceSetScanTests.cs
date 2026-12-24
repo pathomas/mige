@@ -103,6 +103,25 @@ public sealed class ReferenceSetScanTests : IDisposable
     }
 
     [GoldenFact]
+    public void Family_tokens_follow_the_fixed_order()
+    {
+        Dng("a");
+        Sidecar("a", """crs:SaturationAdjustmentRed="+10" crs:ParametricDarks="+20" crs:Shadows2012="+20" """, Look);
+
+        Assert.Equal("Shadows2012+Parametric+HSL+Look", Single().Group);
+    }
+
+    [GoldenFact]
+    public void Curves_and_the_crop_angle_are_family_tokens()
+    {
+        Dng("a");
+        Sidecar("a", """crs:HasCrop="True" crs:CropAngle="2" """,
+            "<crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>128, 140</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue>");
+
+        Assert.Equal("ToneCurve+CropAngle", Single().Group);
+    }
+
+    [GoldenFact]
     public void No_sliders_is_group_none()
     {
         Dng("a");
@@ -177,6 +196,18 @@ public sealed class ReferenceSetScanTests : IDisposable
 
         Assert.Equal("none", found.Group);
         Assert.Null(found.ExcludeReason);
+    }
+
+    // The plan expected no such file. IMG_0983-HDR has ParametricLights and ParametricHighlights -28, so it is
+    // the one reference file whose render M8 changes (docs/develop-baseline-2026-12.md).
+    [ReferenceSetFact]
+    public void No_reference_file_uses_the_M8_settings()
+    {
+        string[] m8 = ["ToneCurve", "Parametric", "HSL", "CropAngle"];
+
+        var users = ReferenceSet.Scan(TestData.Root!).Where(c => c.Group.Split('+').Intersect(m8).Any());
+
+        Assert.Equal(["IMG_0983-HDR"], users.Select(c => c.Name));
     }
 
     [ReferenceSetFact]

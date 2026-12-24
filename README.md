@@ -443,10 +443,16 @@ and applies the ones it supports:
   profiles only, see below), `Vibrance` and `Saturation` (as a profile look
   table; `colour sliders not applied: no camera profile` for a file that has
   none), the look (`crs:Look`, resolved from the Camera Raw profile folders or
-  `--look-dir`, at the look's `Amount`) and the straight crop (`HasCrop`,
-  `CropTop`, `CropLeft`, `CropBottom`, `CropRight`; no angle).
+  `--look-dir`, at the look's `Amount`) and the crop (`HasCrop`,
+  `CropTop`, `CropLeft`, `CropBottom`, `CropRight`, `CropAngle`).
   The crop values apply only with `HasCrop=True`. Crop rectangles that are
   degenerate, outside 0-1 or smaller than a pixel are ignored with a note.
+  `CropAngle` (-45 to 45 degrees) is applied, model not yet verified against
+  Camera Raw: the image turns about the crop centre in the upright frame,
+  a positive angle turns the content clockwise on screen, and the output keeps
+  the straight crop's size. Where that reaches outside the image the edge
+  pixels are repeated, with a note; an angle outside the range is noted,
+  reported, and the crop applied straight.
   With an HDR camera profile the tone sliders are not applied: they are
   reported, with the note `tone sliders not applied: HDR profile` (and
   `... no camera profile` for a file that has none). Camera Raw adjusts
@@ -460,6 +466,26 @@ and applies the ones it supports:
   1.0: at -100 muted colours lose most of their saturation, but outside skin
   hues only true greys reach zero. Large and negative values have not been
   compared with Camera Raw.
+  Also the tone curve panel. The parametric curve (`ParametricShadows`,
+  `ParametricDarks`, `ParametricLights`, `ParametricHighlights`, with
+  `ParametricShadowSplit`, `ParametricMidtoneSplit`,
+  `ParametricHighlightSplit`) is applied, not yet fitted. It and the point
+  curve `ToneCurvePV2012` are composed with the tone sliders into one curve
+  after the profile's own (sliders, then parametric, then point). Split points
+  that are not increasing inside 0-100 are replaced by 25/50/75, with a note,
+  and a point curve that decreases is flattened there, with a note. Like the
+  tone sliders, these two are not applied with an HDR camera profile or without
+  a camera profile (`tone curve not applied: ...`). The per-channel point
+  curves `ToneCurvePV2012Red`, `...Green` and `...Blue` are exact lookup
+  tables on the rendered image, after the crop, and apply to HDR-profile
+  output too; they may decrease. A point curve with invalid points (fewer than
+  two, x not increasing, a value outside 0-255) is not applied: it is
+  reported, with a note naming it.
+  Also the 24 HSL sliders (`HueAdjustment*`, `SaturationAdjustment*`,
+  `LuminanceAdjustment*`), applied, not yet fitted, as hue bands of a profile
+  look table, HDR profiles included (`HSL not applied: no camera profile` for
+  a file that has none). The bands are cut in the HSV hues of the profile's
+  working space, which may not be Camera Raw's idea of hue.
   Also sharpening (`Sharpness`, `SharpenRadius`, `SharpenDetail`,
   `SharpenEdgeMasking`) and colour noise reduction (`ColorNoiseReduction`,
   `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`), as CPU steps
@@ -494,18 +520,17 @@ and applies the ones it supports:
   `note: Camera Raw settings not applied: ...`, when present and not at their
   default:
   - every other numeric setting in the list below (texture, clarity, dehaze,
-    HSL, parametric curve, vignette, grain, colour
-    grading, calibration, crop angle, lens profile and corrections,
+    vignette, grain, colour
+    grading, calibration, lens profile and corrections,
     perspective, HDR edit mode).
     A colour-grade or
-    split-toning hue counts only when its saturation is non-zero; `CropAngle`
-    counts only with `HasCrop=True`;
+    split-toning hue counts only when its saturation is non-zero;
+  - the tone curve, HSL and crop angle settings when they can't be applied
+    (see above; `CropAngle` counts only with `HasCrop=True`);
   - `WhiteBalance`, `Temperature` and `Tint` when the white balance can't be
     applied (see above; `Temperature` and `Tint` count only with a white
     balance other than `As Shot`, or when set with `--set`);
   - `ConvertToGrayscale=True`;
-  - a point tone curve (`ToneCurvePV2012`, `...Red`, `...Green`, `...Blue`)
-    that is not the identity;
   - local corrections and retouching that are not empty
     (`MaskGroupBasedCorrections`, `GradientBasedCorrections`,
     `CircularGradientBasedCorrections`, `PaintBasedCorrections`,
@@ -525,8 +550,8 @@ and applies the ones it supports:
   such as `Exposure` and `FillLight`) adds the note
   `process version <v> settings (pre-2012) are not supported`.
 - **No effect:** metadata (versions, file name, digests such as
-  `CameraProfileDigest`, lens profile names, crop constraints) and modifiers that only shape a reported
-  setting (luminance noise-reduction detail, grain size, ...) are
+  `CameraProfileDigest`, lens profile names, crop constraints) and modifiers that only shape
+  another setting (luminance noise-reduction detail, grain size, ...) are
   never reported. Each one is listed in `CameraRawDefaults.NoEffect`.
 
 Where the settings come from, highest priority first:
@@ -551,7 +576,11 @@ leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 
 `--set` accepts these names (case-sensitive). Numeric names take a number;
 `HasCrop` takes `True` or `False`; `WhiteBalance` takes a name such as
-`As Shot` (matched in any case and written as `As Shot`). Unknown names and non-numeric values are usage errors (exit 2).
+`As Shot` (matched in any case and written as `As Shot`); the three parametric
+split points take a number from 0 to 100. Unknown names and non-numeric or
+out-of-range split values are usage errors (exit 2). The point tone curves
+(`ToneCurvePV2012`, `...Red`, `...Green`, `...Blue`) are lists of points and
+cannot be set with `--set`; put them in a sidecar.
 Names that are not yet applied are still accepted and are reported in the
 "not applied" note unless set to the value that does nothing. The crop values need
 `HasCrop=True` to apply.
@@ -564,7 +593,8 @@ Names that are not yet applied are still accepted and are reported in the
 - HSL saturation: `SaturationAdjustmentRed`, `SaturationAdjustmentOrange`, `SaturationAdjustmentYellow`, `SaturationAdjustmentGreen`, `SaturationAdjustmentAqua`, `SaturationAdjustmentBlue`, `SaturationAdjustmentPurple`, `SaturationAdjustmentMagenta`
 - HSL luminance: `LuminanceAdjustmentRed`, `LuminanceAdjustmentOrange`, `LuminanceAdjustmentYellow`, `LuminanceAdjustmentGreen`, `LuminanceAdjustmentAqua`, `LuminanceAdjustmentBlue`, `LuminanceAdjustmentPurple`, `LuminanceAdjustmentMagenta`
 - Parametric curve: `ParametricShadows`, `ParametricDarks`,
-  `ParametricLights`, `ParametricHighlights`
+  `ParametricLights`, `ParametricHighlights`, `ParametricShadowSplit`,
+  `ParametricMidtoneSplit`, `ParametricHighlightSplit`
 - Detail: `Sharpness`, `SharpenRadius`, `SharpenDetail`,
   `SharpenEdgeMasking`, `LuminanceSmoothing`, `ColorNoiseReduction`,
   `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`
@@ -584,13 +614,14 @@ Names that are not yet applied are still accepted and are reported in the
 - HDR: `HDREditMode`
 - Crop: `HasCrop`, `CropTop`, `CropLeft`, `CropBottom`, `CropRight`
 
-The list is `CameraRawDefaults.KnownSliders` plus the crop, white-balance and
-detail modifier names.
+The list is `CameraRawDefaults.KnownSliders` plus the crop, white-balance,
+detail modifier and parametric split names.
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
 (`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders,
-Vibrance, Saturation, white balance and the look are part of the colour render and work on both;
-the crop, colour noise reduction and
+the parametric and master point curves, Vibrance, Saturation, HSL, white
+balance and the look are part of the colour render and work on both;
+the crop (with its angle), the per-channel curves, colour noise reduction and
 sharpening are applied afterwards on the CPU.
 
 ## Tools
