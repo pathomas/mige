@@ -61,7 +61,7 @@ internal sealed record Aggregate(int Files, double MeanDeltaE, double P99DeltaE,
 internal static class Reports
 {
     public const string ResultsHeader =
-        "Name,Group,Status,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio,Width,Height,Hdr,RefColorSpace,Proxy,Tuning,Reason";
+        "Name,Group,Status,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio,Width,Height,Hdr,RefColorSpace,Proxy,Tuning,Overrides,Reason";
 
     public const string SweepHeader = "Value,Files,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio";
 
@@ -76,7 +76,7 @@ internal static class Reports
         return writer;
     }
 
-    public static void WriteRow(StreamWriter csv, ResultRow row, string tuning)
+    public static void WriteRow(StreamWriter csv, ResultRow row, string tuning, string overrides)
     {
         var m = row.Metrics;
         csv.WriteLine(string.Join(',', new[]
@@ -94,6 +94,7 @@ internal static class Reports
             row.RefColorSpace ?? "",
             row.Proxy,
             tuning,
+            overrides,
             row.Reason,
         }.Select(Escape)));
         csv.Flush();

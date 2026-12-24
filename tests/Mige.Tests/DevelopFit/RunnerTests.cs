@@ -17,7 +17,7 @@ public sealed class RunnerTests : IDisposable
     private const string HardMasked = "23_synthetic_rgbtables_oddmask"; // has no proxy
 
     private const string Header =
-        "Name,Group,Status,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio,Width,Height,Hdr,RefColorSpace,Proxy,Tuning,Reason";
+        "Name,Group,Status,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio,Width,Height,Hdr,RefColorSpace,Proxy,Tuning,Overrides,Reason";
 
     private readonly string _root = Directory.CreateTempSubdirectory("mige-runner-").FullName;
     private readonly StringWriter _output = new();
@@ -463,6 +463,102 @@ public sealed class RunnerTests : IDisposable
         Assert.Equal(0, Run("--exclude-setting", "LensProfileEnable", "--exclude-setting", "Sharpness", "--limit", "2"));
 
         Assert.Equal(["c", "d"], Names());
+    }
+
+    [GoldenFact]
+    public void Set_reaches_the_render()
+    {
+        Case("a", Plain);
+        Assert.Equal(0, Run());
+        var plain = Assert.Single(Csv("results.csv"));
+        Assert.Equal("", plain["Overrides"]);
+
+        Assert.Equal(0, Run("--set", "Exposure2012=1"));
+
+        var row = Assert.Single(Csv("results.csv"));
+        Assert.NotEqual(plain["MeanDeltaE"], row["MeanDeltaE"]);
+        Assert.Equal("Exposure2012=1", row["Overrides"]);
+        Assert.Contains("--set Exposure2012=1", Text("summary.md"));
+    }
+
+    [GoldenFact]
+    public void Set_white_balance_reaches_the_plan_and_the_sweep()
+    {
+        Case("a", Plain);
+
+        Assert.Equal(0, Run("--set", "Temperature=4000", "--set", "Tint=10", "--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
+
+        var row = Assert.Single(Csv("results.csv"));
+        Assert.Equal("Temperature=4000;Tint=10", row["Overrides"]);
+        Assert.Equal("", row["Reason"]); // Temperature and Tint without WhiteBalance mean Custom, and are applied
+        Assert.Equal("exact", row["Proxy"]);
+    }
+
+    // The proxy is rendered uncropped and cut afterwards: an override must not crop it a second time.
+    [GoldenFact]
+    public void A_crop_given_with_set_is_aligned_on_a_proxy()
+    {
+        Case("a", Plain);
+        string[] crop = ["--set", "HasCrop=True", "--set", "CropTop=0.11", "--set", "CropLeft=0.13",
+            "--set", "CropBottom=0.87", "--set", "CropRight=0.9"];
+
+        // The reference becomes the cropped render.
+        Assert.Equal(0, Run([.. crop, "--save-renders"]));
+        int width = int.Parse(Assert.Single(Csv("results.csv"))["Width"]);
+        using (var render = SkiaSharp.SKBitmap.Decode(Path.Combine(Out, "renders", "a.png")))
+        using (var jpeg = render.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 100))
+        {
+            File.WriteAllBytes(Path.Combine(Set, "a.jpg"), jpeg.ToArray());
+        }
+
+        Assert.Equal(0, Run([.. crop, "--sweep", "Tone.ContrastStrength=0.5:0.5:1"]));
+
+        var row = Assert.Single(Csv("results.csv"));
+        Assert.Equal("exact", row["Proxy"]);
+        Assert.InRange(int.Parse(row["Width"]), width / 4 - 2, width / 4);
+        Assert.InRange(Number(row["MeanDeltaE"]), 0, 0.6);
+    }
+
+    [Theory]
+    [InlineData("--set", "Exposure=1", "Exposure")]
+    [InlineData("--set", "exposure2012=1", "exposure2012")]
+    [InlineData("--set", "Exposure2012", "Name=")]
+    [InlineData("--where", "WhiteBalance", "Name=")]
+    public void Unknown_set_name_is_a_usage_error(string option, string value, string expected)
+    {
+        Assert.Equal(2, Run(option, value));
+
+        Assert.Contains(expected, _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
+    public void Where_selects_by_setting_value()
+    {
+        Copies("a", "b", "c");
+        Sidecar("b", "crs:WhiteBalance=\"Daylight\"");
+
+        Assert.Equal(0, Run("--where", "WhiteBalance=daylight"));
+
+        Assert.Equal(["b"], Names());
+    }
+
+    [GoldenFact]
+    public void Where_sees_set_values_and_all_must_hold_before_the_limit()
+    {
+        Copies("a", "b", "c", "d");
+        Sidecar("b", "crs:WhiteBalance=\" Daylight \"");
+        Sidecar("c", "crs:WhiteBalance=\"Daylight\" crs:Sharpness=\"40\"");
+        Sidecar("d", "crs:WhiteBalance=\"Daylight\" crs:Sharpness=\"40\"");
+
+        Assert.Equal(0, Run("--where", "WhiteBalance=Daylight", "--where", "Sharpness=40", "--limit", "1"));
+        Assert.Equal(["c"], Names());
+
+        Assert.Equal(0, Run("--set", "WhiteBalance=Shade", "--where", "WhiteBalance=shade"));
+        Assert.Equal(["a", "b", "c", "d"], Names());
+
+        Assert.Equal(2, Run("--where", "WhiteBalance=Cloudy"));
+        Assert.Contains("--where left no case", _error.ToString());
     }
 
     [Theory]

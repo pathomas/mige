@@ -128,6 +128,14 @@ public static class Runner
             if (cases.Count == 0) throw new UsageException("--exclude-setting left no case");
         }
 
+        if (options.Where.Count > 0)
+        {
+            int before = cases.Count;
+            cases = cases.Where(c => Matches(c, options)).ToList();
+            output.WriteLine($"--where left out {before - cases.Count} of {before} cases");
+            if (cases.Count == 0) throw new UsageException("--where left no case");
+        }
+
         // The last filter: it prepares every file the others kept.
         if (options.SdrOnly)
         {
@@ -141,12 +149,20 @@ public static class Runner
         return options.Limit is { } limit ? Spread(cases, limit) : cases;
     }
 
+    // Matched as white-balance names are: trimmed, in any case.
+    private static bool Matches(ReferenceCase item, RunnerOptions options)
+    {
+        var settings = ReferenceSet.Settings(item.DngPath, _ => { }).With(options.Overrides);
+        return options.Where.All(w =>
+            string.Equals(settings.GetString(w.Name)?.Trim(), w.Value.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
     // A file that cannot be prepared or planned is not known to be HDR: it stays, and fails as a row.
     private static bool IsHdr(ReferenceCase item, DngDecodeOptions render)
     {
         try
         {
-            var (negative, settings) = Load(item);
+            var (negative, settings) = Load(item, render);
             var plan = DevelopRenderer.Plan(negative, settings, render);
             return DngRenderer.IsHdrOutput(plan.Negative, plan.Settings);
         }
@@ -161,16 +177,18 @@ public static class Runner
         IReadOnlyList<string> looks = options.LookDirectories.Count > 0
             ? [.. options.LookDirectories, .. XmpLook.DefaultSearchDirectories]
             : [];
-        return new(ApplyXmpDevelop: true, LookDirectories: looks.Count > 0 ? looks : null, Tuning: tuning);
+        return new(ApplyXmpDevelop: true, Overrides: options.Overrides.Count > 0 ? options.Overrides : null,
+            LookDirectories: looks.Count > 0 ? looks : null, Tuning: tuning);
     }
 
-    // The negative and the settings the decoder would use for the case.
-    private static (PreparedNegative, DevelopSettings) Load(ReferenceCase item)
+    // The negative and the settings the decoder would use for the case, the --set overrides on top.
+    private static (PreparedNegative, DevelopSettings) Load(ReferenceCase item, DngDecodeOptions render)
     {
         using var stream = File.OpenRead(item.DngPath);
         var negative = DngDevelop.Prepare(stream);
         // The sidecar notes are already on the case.
-        return (negative, XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { }));
+        var settings = XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { });
+        return (negative, render.Overrides is { } overrides ? settings.With(overrides) : settings);
     }
 
     // Anything a file can cause. Running out of memory and cancellation are not the file's fault.
@@ -274,7 +292,11 @@ public static class Runner
     /// <param name="Settings">For a proxy of a cropped file, without the crop: see <paramref name="Crop"/>.</param>
     /// <param name="Crop">What to keep of the render, in its pixels, or null for all of it.</param>
     private sealed record Prepared(
-        ReferenceCase Case, PreparedNegative Negative, DevelopSettings Settings, DecodedImage Reference, PixelArea? Crop);
+        ReferenceCase Case, PreparedNegative Negative, DevelopSettings Settings, DecodedImage Reference, PixelArea? Crop)
+    {
+        /// <summary>True when the crop was taken out of <see cref="Settings"/>, to be cut from the render.</summary>
+        public bool Uncropped { get; init; }
+    }
 
     private readonly record struct PixelArea(int Left, int Top, int Right, int Bottom);
 
@@ -327,7 +349,7 @@ public static class Runner
                 ResultRow row;
                 try
                 {
-                    var (negative, settings) = Load(item);
+                    var (negative, settings) = Load(item, render);
                     var image = Render(item, negative, settings, render);
                     if (options.SaveRenders)
                     {
@@ -373,7 +395,7 @@ public static class Runner
                 {
                     try
                     {
-                        var (negative, settings) = Load(item);
+                        var (negative, settings) = Load(item, baseline);
                         var reference = ColorMetrics.LoadJpeg(item.JpegPath, out string colorSpace);
                         var full = Render(item, negative, settings, baseline);
                         row = Planned(new ResultRow(item, "Skipped") { RefColorSpace = colorSpace }, negative, settings, start);
@@ -448,7 +470,7 @@ public static class Runner
 
                 int offsetX = area.Left * factor - x0, offsetY = area.Top * factor - y0;
                 var proxy = new Prepared(item, ProxyNegative.Downscale(negative, factor), uncropped,
-                    ProxyNegative.DownscaleReference(reference, factor, offsetX, offsetY), area);
+                    ProxyNegative.DownscaleReference(reference, factor, offsetX, offsetY), area) { Uncropped = crop is not null };
                 var check = ColorMetrics.Compare(RenderHeld(proxy, baseline), ProxyNegative.DownscaleReference(full, factor, offsetX, offsetY));
                 if (check.Status != "Compared") return (fullSize, $"full:proxy {check.Reason}");
 
@@ -466,6 +488,12 @@ public static class Runner
 
         private DecodedImage RenderHeld(Prepared held, DngDecodeOptions render)
         {
+            // The render applies the overrides again, so a crop given with --set has to be taken out of them too.
+            if (held.Uncropped && render.Overrides is { } overrides)
+            {
+                render = render with { Overrides = new Dictionary<string, string>(overrides, StringComparer.Ordinal) { ["HasCrop"] = "False" } };
+            }
+
             var image = Render(held.Case, held.Negative, held.Settings, render);
             return held.Crop is { } area ? Cut(image, area) : image;
         }
@@ -643,7 +671,7 @@ public static class Runner
         private void Add(List<ResultRow> rows, StreamWriter? csv, ResultRow row, DevelopTuning tuning)
         {
             rows.Add(row);
-            if (csv is not null) Reports.WriteRow(csv, row, Describe(tuning));
+            if (csv is not null) Reports.WriteRow(csv, row, Describe(tuning), Describe(options.Overrides));
             output.WriteLine(
                 $"[{rows.Count}/{cases.Count}] {row.Case.Name}: {row.Status}"
                 + (row.Metrics is { } m ? $" MeanDeltaE {Reports.Number(m.MeanDeltaE)}" : "")
@@ -652,6 +680,9 @@ public static class Runner
 
         private static string Describe(DevelopTuning tuning) =>
             string.Join(';', tuning.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={Text(p.Value)}"));
+
+        private static string Describe(IReadOnlyDictionary<string, string> overrides) =>
+            string.Join(';', overrides.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
 
         private static string Text(double value) => value.ToString(CultureInfo.InvariantCulture);
     }

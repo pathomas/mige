@@ -20,6 +20,7 @@ internal sealed class RunnerOptions
     public const string Usage = """
         usage: DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
                    [--group-contains <name>] [--sdr-only] [--exclude-setting <crs name>]...
+                   [--where Name=value]... [--set Name=value]...
                    [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
                    [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
                    [--proxy F] [--save-renders] [--strict]
@@ -29,6 +30,9 @@ internal sealed class RunnerOptions
     private const int DefaultIterations = 2;
     private const int MaxSweepValues = 1000;
 
+    // --set names outside CameraRawDefaults.KnownSliders and OtherChecks.
+    private static readonly string[] CropNames = ["HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight"];
+
     public string SetFolder { get; private set; } = "";
     public string OutFolder { get; private set; } = "";
     public string? Files { get; private set; }
@@ -37,6 +41,10 @@ internal sealed class RunnerOptions
     public string? GroupContains { get; private set; }
     public bool SdrOnly { get; private set; }
     public List<string> ExcludeSettings { get; } = [];
+    /// <summary><c>--where</c>: the values a case's effective settings must all have.</summary>
+    public List<(string Name, string Value)> Where { get; } = [];
+    /// <summary><c>--set</c>: the settings that win over every file's, by name.</summary>
+    public Dictionary<string, string> Overrides { get; } = new(StringComparer.Ordinal);
     public GpuMode Gpu { get; private set; } = GpuMode.Auto;
     public DevelopTuning Tuning { get; private set; } = DevelopTuning.Defaults;
     public List<string> LookDirectories { get; } = [];
@@ -66,6 +74,13 @@ internal sealed class RunnerOptions
                 case "--group-contains": options.GroupContains = Value(); break;
                 case "--sdr-only": options.SdrOnly = true; break;
                 case "--exclude-setting": options.ExcludeSettings.Add(Value()); break;
+                case "--where": options.Where.Add(Assignment(arg, Value())); break;
+                case "--set":
+                {
+                    var (name, value) = Assignment(arg, Value());
+                    options.Overrides[SetName(name)] = value;
+                    break;
+                }
                 case "--gpu":
                     options.Gpu = Value().ToLowerInvariant() switch
                     {
@@ -128,6 +143,11 @@ internal sealed class RunnerOptions
         if (options.SaveRenders && options.Sweep is not null) throw new UsageException("--save-renders cannot be used with --sweep");
         return options;
     }
+
+    private static string SetName(string name) =>
+        CameraRawDefaults.KnownSliders.Contains(name) || CameraRawDefaults.OtherChecks.Contains(name) || CropNames.Contains(name)
+            ? name
+            : throw new UsageException($"unknown --set name '{name}' (expected a crs: setting name, for example Exposure2012 or WhiteBalance)");
 
     private static TuningParameter Known(string name) =>
         DevelopTuning.Known.FirstOrDefault(p => p.Name == name)

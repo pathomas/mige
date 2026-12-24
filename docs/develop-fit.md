@@ -44,6 +44,7 @@ $set = 'H:\git\dngSharp\tests\testdata'
 ```
 DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <name>]
            [--group-contains <name>] [--sdr-only] [--exclude-setting <crs name>]...
+           [--where Name=value]... [--set Name=value]...
            [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
            [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
            [--proxy F] [--save-renders] [--strict]
@@ -81,6 +82,12 @@ Selecting cases:
 - `--group <name>` keeps one group, spelled as in the report.
 - `--group-contains <name>` keeps the groups that have `<name>` as one of
   their "+" parts, for example `Contrast2012`.
+- `--where Name=value` keeps the files whose effective setting `Name` (sidecar
+  or embedded XMP, then `--set`) is `value`, compared as text, trimmed and
+  ignoring case, for example `--where WhiteBalance=Daylight`. Repeatable; all
+  must hold. A file without the setting is left out. The name is a `crs:`
+  name without the prefix and is not checked, so check the count the run
+  prints.
 - `--sdr-only` leaves out the files that render as HDR output. The HDR status
   is only known from the plan, so this **prepares every candidate file** (all
   those the other options keep, before `--limit`) once more. A file that
@@ -97,6 +104,13 @@ Selecting cases:
 
 Other options:
 
+- `--set Name=value` overrides one Camera Raw setting in every file, as
+  `mige --set` does, for example `--set WhiteBalance=As Shot` (quote the
+  argument) or `--set Exposure2012=0.5`. Repeatable; a later one of the same
+  name wins. The name is a slider (`CameraRawDefaults.KnownSliders`), one of
+  `CameraRawDefaults.OtherChecks` (such as `WhiteBalance`), `HasCrop` or a
+  `Crop...` edge; another name is a usage error. Values are not checked. The
+  overrides do not change a file's group or whether it is excluded.
 - `--gpu auto` (the default) renders on the GPU when there is one; `on` fails
   without one; `off` uses the CPU.
 - `--look-dir` adds a folder of Camera Raw profiles, searched before the
@@ -152,6 +166,9 @@ they show as `Compared` (or `Skipped`, `Failed`, `NoReference`), and only
 - `unrecognised: ...`, Camera Raw settings Mige does not know.
 
 The last two are empty for a case that was not rendered.
+
+`Overrides` lists the `--set` settings as `Name=value`, joined with `;`; the
+command line in `summary.md` shows them too.
 
 `Tuning` lists the overrides: the coefficients set with `--tune`, and in a
 fit's final run also every fitted name, even one left at its default. A swept
