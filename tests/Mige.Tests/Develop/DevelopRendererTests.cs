@@ -50,7 +50,7 @@ public class DevelopRendererTests
 
     [GoldenFact]
     public void Lists_active_sliders_it_does_not_apply_in_known_order() =>
-        Assert.Equal(["Texture", "Clarity2012", "Dehaze", "LuminanceSmoothing"],
+        Assert.Equal(["Dehaze", "LuminanceSmoothing"],
             DevelopRenderer.Plan(N, Settings(("Dehaze", 10), ("LuminanceSmoothing", 40), ("Clarity2012", -50), ("Texture", 5), ("Exposure2012", 1), ("Saturation", 0)),
                 new(ApplyXmpDevelop: true)).Unapplied);
 
@@ -124,8 +124,8 @@ public class DevelopRendererTests
     [GoldenFact]
     public void A_legacy_pv2010_packet_is_reported_as_unrecognised_with_a_process_version_note()
     {
-        var p = PlanOf(Xmp("""crs:ProcessVersion="5.7" crs:Exposure="+0.50" crs:FillLight="20" crs:Texture="+10" """));
-        Assert.Equal(["Texture"], p.Unapplied);
+        var p = PlanOf(Xmp("""crs:ProcessVersion="5.7" crs:Exposure="+0.50" crs:FillLight="20" crs:PerspectiveVertical="+10" """));
+        Assert.Equal(["PerspectiveVertical"], p.Unapplied);
         Assert.Equal(["Exposure", "FillLight"], p.Unrecognised);
         Assert.Equal("process version 5.7 settings (pre-2012) are not supported", Assert.Single(p.Notes));
     }
@@ -232,8 +232,8 @@ public class DevelopRendererTests
     [GoldenFact]
     public void Another_camera_profile_is_reported_with_its_look_table_not_listed()
     {
-        Assert.Equal(["Texture", "CameraProfile"], ProfiledUnapplied(Settings(
-            ("CameraProfile", "Mige Test Profile"), ("LookTable", "0123456789ABCDEF0123456789ABCDEF"), ("Texture", 5))));
+        Assert.Equal(["PerspectiveVertical", "CameraProfile"], ProfiledUnapplied(Settings(
+            ("CameraProfile", "Mige Test Profile"), ("LookTable", "0123456789ABCDEF0123456789ABCDEF"), ("PerspectiveVertical", 5))));
         Assert.Equal(["CameraProfile"], Unapplied(Settings(("CameraProfile", "Adobe Standard")))); // no profile rendered
     }
 

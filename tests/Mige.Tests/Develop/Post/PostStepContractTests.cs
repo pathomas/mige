@@ -1,6 +1,7 @@
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Effects;
+using Mige.Codecs.Dng.Develop.Local;
 
 namespace Mige.Tests.Develop.Post;
 
@@ -15,6 +16,9 @@ public sealed class PostStepContractTests
         ["vignette, paint overlay"] = () => Vignette(3),
         ["grain"] = () => GrainStep.TryCreate(TestImages.Settings("""crs:GrainAmount="60" """), DevelopTuning.Defaults,
             "a.dng", []),
+        ["clarity and texture"] = () => LocalContrastStep.TryCreate(TestImages.Settings("""
+            crs:Clarity2012="+80" crs:Texture="+60"
+            """), DevelopTuning.Defaults, []),
         ["colour grading"] = () => ColorGradeStep.TryCreate(TestImages.Settings("""
             crs:SplitToningShadowHue="240" crs:SplitToningShadowSaturation="80" crs:ColorGradeGlobalLum="+20"
             """), DevelopTuning.Defaults, []),

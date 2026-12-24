@@ -8,6 +8,7 @@ using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Effects;
+using Mige.Codecs.Dng.Develop.Local;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
 using Mige.Tests.Develop.Color;
@@ -227,11 +228,40 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     {
         var plan = Plan("""
             crs:GrainAmount="30" crs:PostCropVignetteAmount="-50" crs:Sharpness="40" crs:ColorGradeGlobalLum="+10"
+            crs:Texture="+10" crs:Clarity2012="+10"
             crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.1" crs:CropBottom="0.9" crs:CropRight="0.9"
             """);
 
-        Assert.Equal([typeof(CropStep), typeof(ColorGradeStep), typeof(SharpenStep), typeof(VignetteStep), typeof(GrainStep)],
+        Assert.Equal(
+            [
+                typeof(CropStep), typeof(LocalContrastStep), typeof(ColorGradeStep), typeof(SharpenStep),
+                typeof(VignetteStep), typeof(GrainStep),
+            ],
             plan.PostSteps.Select(s => s.GetType()));
+    }
+
+    [GoldenFact]
+    public void Clarity_and_texture_are_applied_and_not_reported()
+    {
+        const string contrast = """crs:Clarity2012="+60" crs:Texture="+40" """;
+        var notes = new List<string>();
+
+        Assert.NotEqual(Decode("").Pixels, Decode(contrast, notes).Pixels);
+        Assert.Empty(notes);
+        var plan = Plan(contrast);
+        Assert.Empty(plan.Unapplied);
+        Assert.IsType<LocalContrastStep>(Assert.Single(plan.PostSteps));
+    }
+
+    [GoldenFact]
+    public void Clarity_and_texture_overrides_are_not_reported()
+    {
+        var overrides = new Dictionary<string, string> { ["Clarity2012"] = "-30", ["Texture"] = "0" };
+
+        var plan = Plan("""crs:Texture="+40" """, overrides);
+
+        Assert.Empty(plan.Unapplied);
+        Assert.IsType<LocalContrastStep>(Assert.Single(plan.PostSteps));
     }
 
     private const string SplitToning = """
