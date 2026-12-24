@@ -4,10 +4,11 @@ namespace Mige.Tests.Develop.Detail;
 
 public class GuidedFilterTests
 {
-    [Fact]
-    public void Matches_the_naive_definition()
+    // 150 wide: the vertical pass runs in several 64-column strips, the last one partial.
+    [Theory, InlineData(37, 23), InlineData(150, 23)]
+    public void Matches_the_naive_definition(int w, int h)
     {
-        const int w = 37, h = 23, r = 3;
+        const int r = 3;
         const float eps = 0.01f;
         var random = new Random(6);
         float[] guide = Noise(random, w * h), input = Noise(random, w * h);

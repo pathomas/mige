@@ -33,6 +33,10 @@ public sealed class DevelopTuning
             "How far Vibrance at -100 scales the saturation of a grey. Not fitted: the reference set has no negative Vibrance."),
         new("Color.VibranceFalloff", 0.996, 0.5, 6, "How fast Vibrance fades as saturation rises."),
         new("Color.VibranceSkinProtect", 0.249, 0, 1, "Fraction of Vibrance withheld from skin hues."),
+        new("Detail.ChromaRadius", 6, 1, 30,
+            "Colour noise reduction radius in pixels at amount 25, smoothness 0, on a 6000 px frame."),
+        new("Detail.ChromaEpsilon", 0.0004, 0.000001, 0.05,
+            "Luma variance below which colour noise reduction averages, at detail 50."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>

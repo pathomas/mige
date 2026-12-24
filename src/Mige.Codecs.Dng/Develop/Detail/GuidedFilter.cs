@@ -30,7 +30,6 @@ public static class GuidedFilter
         float[] i = guide.ToArray(), p = input.ToArray();
         var temp = new float[i.Length];
         var meanI = (float[])i.Clone();
-        var meanP = (float[])p.Clone();
         var corrI = new float[i.Length];
         var corrIp = new float[i.Length];
         Parallel.For(0, height, y =>
@@ -42,6 +41,7 @@ public static class GuidedFilter
             }
         });
 
+        var meanP = p; // p is not read again, so its mean takes its buffer
         Box(meanI, temp, width, height, radius);
         Box(meanP, temp, width, height, radius);
         Box(corrI, temp, width, height, radius);
