@@ -217,13 +217,14 @@ public class DevelopRendererTests
     private const string SCurve = "<rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>64, 50</rdf:li><rdf:li>192, 205</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq>";
 
     [GoldenFact]
-    public void Identity_tone_curves_are_not_reported_and_a_real_one_is()
+    public void Identity_tone_curves_are_not_reported_and_an_unapplied_real_one_is()
     {
         Assert.Empty(Unapplied(Xmp("", $"""
             <crs:ToneCurvePV2012>{Identity}</crs:ToneCurvePV2012><crs:ToneCurvePV2012Red>{Identity}</crs:ToneCurvePV2012Red>
             <crs:ToneCurvePV2012Green>{Identity}</crs:ToneCurvePV2012Green><crs:ToneCurvePV2012Blue>{Identity}</crs:ToneCurvePV2012Blue>
             """)));
-        Assert.Equal(["ToneCurvePV2012", "ToneCurvePV2012Blue"], Unapplied(Xmp("", $"""
+        // The master curve is applied; the channel curves are not yet.
+        Assert.Equal(["ToneCurvePV2012Blue"], Unapplied(Xmp("", $"""
             <crs:ToneCurvePV2012>{SCurve}</crs:ToneCurvePV2012><crs:ToneCurvePV2012Red>{Identity}</crs:ToneCurvePV2012Red>
             <crs:ToneCurvePV2012Blue>{SCurve}</crs:ToneCurvePV2012Blue>
             """)));

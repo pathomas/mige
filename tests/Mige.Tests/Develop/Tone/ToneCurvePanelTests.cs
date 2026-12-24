@@ -107,6 +107,21 @@ public sealed class ToneCurvePanelTests
         for (int i = 0; i <= 20; i++) Assert.Equal(expected(i / 20.0), f(i / 20.0), 12);
     }
 
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("0")]
+    public void A_point_curve_stored_as_a_scalar_is_invalid(string value)
+    {
+        Assert.Null(ToneCurvePanel.Point(Xmp($"""crs:ToneCurvePV2012="{value}" """), "ToneCurvePV2012", out string? problem));
+        Assert.Equal("tone curve ToneCurvePV2012 ignored: invalid points", problem);
+    }
+
+    [Theory]
+    [InlineData("""crs:ParametricShadowSplit="abc" """)]
+    [InlineData("""crs:ParametricMidtoneSplit="NaN" crs:ParametricShadowSplit="40" """)]
+    [InlineData("""crs:ParametricHighlightSplit="x" """)]
+    public void Unparseable_splits_fall_back_with_a_problem(string splits) => Invalid_splits_fall_back_with_a_problem(splits);
+
     [Fact]
     public void Point_curve_passes_through_its_points()
     {

@@ -87,24 +87,38 @@ public static class DevelopRenderer
             }
         }
 
-        // The tone sliders: one curve after the profile's own, in a copy of the profile. After the look,
-        // whose settings the copy is made for.
+        // The tone sliders, the parametric curve and the master point curve, in the order Camera Raw draws
+        // them: one curve after the profile's own, in a copy of the profile. After the look, whose settings
+        // the copy is made for.
         bool toneApplied = false;
-        if (ToneSliders.Build(settings, options.EffectiveTuning) is { } toneCurve)
+        string[] curvesApplied = [];
+        var sliders = ToneSliders.Build(settings, options.EffectiveTuning);
+        var parametric = ToneCurvePanel.Parametric(settings, options.EffectiveTuning, out string? splitProblem);
+        var point = ToneCurvePanel.Point(settings, MasterCurve, out string? pointProblem);
+        if (pointProblem is not null) notes.Add(pointProblem);
+        if (ToneCurvePanel.Compose(sliders, parametric, point) is { } toneCurve)
         {
             // The curve works on [0, 1], so it would clip an HDR render.
-            if (DngRenderer.IsHdrOutput(negative, renderSettings))
+            string? declined = DngRenderer.IsHdrOutput(negative, renderSettings) ? "HDR profile"
+                : negative.Profile is null ? "no camera profile"
+                : null;
+            if (declined is not null)
             {
-                notes.Add("tone sliders not applied: HDR profile");
-            }
-            else if (negative.Profile is null)
-            {
-                notes.Add("tone sliders not applied: no camera profile");
+                if (sliders is not null) notes.Add($"tone sliders not applied: {declined}");
+                if (parametric is not null || point is not null) notes.Add($"tone curve not applied: {declined}");
             }
             else
             {
                 renderSettings = renderSettings with { ProfileOverride = ProfileToneCurve.WithGammaCurve(negative, renderSettings, toneCurve) };
-                toneApplied = true;
+                toneApplied = sliders is not null;
+                curvesApplied =
+                [
+                    .. ToneCurvePanel.ParametricNames.Where(name => parametric is not null && CameraRawDefaults.IsActive(settings, name)),
+                    .. point is null ? Array.Empty<string>() : [MasterCurve],
+                ];
+                if (splitProblem is not null) notes.Add(splitProblem);
+                // The override keeps a running maximum, so a dip is not rendered as drawn.
+                if (point is not null && ToneCurvePanel.Decreases(point)) notes.Add($"tone curve {MasterCurve}: decreasing parts flattened");
             }
         }
 
@@ -171,7 +185,7 @@ public static class DevelopRenderer
             ? [.. WhiteBalanceNames.Where(name => name != "WhiteBalance" && settings.GetString(name) is not null)]
             : [];
 
-        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, colourApplied, balanceApplied, balanceMissed);
+        var unapplied = Unapplied(settings, options.Overrides, cropHandled, toneApplied, curvesApplied, colourApplied, balanceApplied, balanceMissed);
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -203,6 +217,8 @@ public static class DevelopRenderer
 
         return clamped;
     }
+
+    private const string MasterCurve = "ToneCurvePV2012";
 
     // Read by the detail steps, which apply them or say in a note why not.
     private static readonly string[] DetailNames =
@@ -245,17 +261,19 @@ public static class DevelopRenderer
     private static bool IsPre2012(string processVersion) =>
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
-    // Applied so far: Exposure2012, the tone sliders when their curve was built, Saturation and Vibrance
-    // when their look table was, the look, sharpening and colour noise reduction, the white-balance names
-    // that went into the target white, and the crop names when HasCrop is True. CropAngle stays listed
+    // Applied so far: Exposure2012, the tone sliders when their curve was built, the parametric and master
+    // point curve names in curvesApplied, Saturation and Vibrance when their look table was, the look,
+    // sharpening and colour noise reduction, the white-balance names that went into the target white, and
+    // the crop names when HasCrop is True. CropAngle stays listed
     // because the crop is applied without its rotation. Order: KnownSliders, then OtherChecks, then any
     // other --set name, ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is
     // listed unless its value is the one that does nothing, so an explicit override is never dropped silently.
     // The names in balanceMissed are listed as well.
-    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, bool colourApplied, string[] balanceApplied, string[] balanceMissed)
+    private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides, bool cropHandled, bool toneApplied, string[] curvesApplied, bool colourApplied, string[] balanceApplied, string[] balanceMissed)
     {
         bool Applied(string name) =>
             name is "Exposure2012" or "CameraProfile" || DetailNames.Contains(name) || (toneApplied && ToneSliders.Names.Contains(name))
+            || curvesApplied.Contains(name)
             || (colourApplied && ColorSliders.Names.Contains(name))
             || balanceApplied.Contains(name)
             || (cropHandled && name is "HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight");

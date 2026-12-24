@@ -25,7 +25,7 @@ public static class ToneCurvePanel
     /// <summary>
     /// The parametric curve of <paramref name="settings"/>: non-decreasing, within [0, 1] (inputs outside
     /// it are clamped). Null when all four regions are 0 or absent. <paramref name="problem"/> is set when
-    /// the split points are not increasing inside (0, 100) and the default ones are used instead.
+    /// the split points are not numbers increasing inside (0, 100) and the default ones are used instead.
     /// </summary>
     public static Func<double, double>? Parametric(DevelopSettings settings, DevelopTuning tuning, out string? problem)
     {
@@ -33,9 +33,9 @@ public static class ToneCurvePanel
         double[] amounts = ParametricNames.Select(n => Math.Clamp(settings.GetDouble(n, 0) / 100, -1, 1)).ToArray();
         if (amounts.All(a => a == 0)) return null;
 
-        double s1 = settings.GetDouble("ParametricShadowSplit", DefaultShadowSplit);
-        double s2 = settings.GetDouble("ParametricMidtoneSplit", DefaultMidtoneSplit);
-        double s3 = settings.GetDouble("ParametricHighlightSplit", DefaultHighlightSplit);
+        double s1 = Split(settings, "ParametricShadowSplit", DefaultShadowSplit);
+        double s2 = Split(settings, "ParametricMidtoneSplit", DefaultMidtoneSplit);
+        double s3 = Split(settings, "ParametricHighlightSplit", DefaultHighlightSplit);
         if (!(0 < s1 && s1 < s2 && s2 < s3 && s3 < 100))
         {
             (s1, s2, s3) = (DefaultShadowSplit, DefaultMidtoneSplit, DefaultHighlightSplit);
@@ -71,14 +71,17 @@ public static class ToneCurvePanel
     /// <summary>
     /// The point curve <paramref name="name"/> (items <c>"x, y"</c> in 0-255) as native's spline, within
     /// [0, 1] and flat beyond its end points; it may decrease. Null when it is absent or the identity, and
-    /// null with <paramref name="problem"/> set when its points are not usable.
+    /// null with <paramref name="problem"/> set when its points are not usable (a scalar value included).
+    /// <see cref="CameraRawDefaults.IsActive"/> counts a curve as active exactly when either is non-null.
     /// </summary>
     public static Func<double, double>? Point(DevelopSettings settings, string name, out string? problem)
     {
         problem = null;
-        if (!settings.Structured.TryGetValue(name, out var curve)) return null;
+        // A scalar value is never a curve, and it wins over a list: a --set value is not dropped silently.
+        bool scalar = !string.IsNullOrWhiteSpace(settings.GetString(name));
+        if (!settings.Structured.TryGetValue(name, out var curve) && !scalar) return null;
 
-        if (ParsePoints(curve.Items) is not { } points)
+        if (scalar || ParsePoints(curve!.Items) is not { } points)
         {
             problem = $"tone curve {name} ignored: invalid points";
             return null;
@@ -118,6 +121,10 @@ public static class ToneCurvePanel
 
         return result;
     }
+
+    // An absent split is the default; a present one that is not a number is NaN, which no order accepts.
+    private static double Split(DevelopSettings settings, string name, double fallback) =>
+        settings.GetString(name) is null ? fallback : settings.GetDouble(name, double.NaN);
 
     // sin^2 rising from `from` to `peak`, cos^2 falling from `peak` to `to`, else 0.
     private static double Weight(double x, double from, double peak, double to)

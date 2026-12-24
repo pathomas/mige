@@ -169,9 +169,14 @@ public class DevelopSettingsTests
     [InlineData("<rdf:li>0, 0</rdf:li><rdf:li>128, 150</rdf:li><rdf:li>255, 255</rdf:li>", true)]
     [InlineData("<rdf:li>0, 20</rdf:li><rdf:li>255, 255</rdf:li>", true)]
     [InlineData("<rdf:li>not a point</rdf:li>", true)]
+    [InlineData("<rdf:li>0, 0</rdf:li><rdf:li>200, 200</rdf:li>", true)] // clips
+    [InlineData("<rdf:li>128, 128</rdf:li>", true)] // invalid
     public void Tone_curve_is_active_unless_identity(string items, bool expected) =>
         Assert.Equal(expected, CameraRawDefaults.IsActive(
             P("", $"<crs:ToneCurvePV2012Red><rdf:Seq>{items}</rdf:Seq></crs:ToneCurvePV2012Red>"), "ToneCurvePV2012Red"));
+
+    [Fact] public void A_tone_curve_stored_as_a_scalar_is_active() =>
+        Assert.True(CameraRawDefaults.IsActive(P("""crs:ToneCurvePV2012="abc" """), "ToneCurvePV2012"));
 
     [Theory]
     [InlineData("-1.000000, -1.000000, -1.000000", false)] // Camera Raw's unused placeholder

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Mige.Codecs.Dng.Develop.Tone;
 
 namespace Mige.Codecs.Dng.Develop;
 
@@ -13,7 +14,7 @@ public static class CameraRawDefaults
 
     /// <summary>
     /// Settings outside <see cref="KnownSliders"/> that <see cref="IsActive"/> also checks: a white
-    /// balance other than As Shot, grayscale conversion, the point tone curves (when not the identity),
+    /// balance other than As Shot, grayscale conversion, the point tone curves (when not the identity, invalid ones included),
     /// local corrections and retouching (when non-empty), point colour and lens blur.
     /// </summary>
     public static IReadOnlyList<string> OtherChecks { get; } =
@@ -101,7 +102,7 @@ public static class CameraRawDefaults
     /// is present and changes the image: a number different from its default (<c>LensProfileEnable</c> = 1;
     /// a colour-grade or split-toning hue only with its saturation non-zero; Temperature and Tint only
     /// with a white balance other than As Shot, and also when present but not a number; CropAngle only with HasCrop = True), a white balance other than As Shot,
-    /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity, a non-empty list of local
+    /// <c>ConvertToGrayscale</c> = True, a tone curve that is not the identity or not usable, a non-empty list of local
     /// corrections or retouch spots, point colours other than Camera Raw's -1 placeholder, or an active lens blur.
     /// </summary>
     public static bool IsActive(DevelopSettings s, string name)
@@ -125,7 +126,7 @@ public static class CameraRawDefaults
             case "ConvertToGrayscale":
                 return s.GetBool(name);
             case "ToneCurvePV2012" or "ToneCurvePV2012Red" or "ToneCurvePV2012Green" or "ToneCurvePV2012Blue":
-                return s.Structured.TryGetValue(name, out var curve) && !IsIdentityCurve(curve.Items);
+                return ToneCurvePanel.Point(s, name, out string? problem) is not null || problem is not null;
             case "MaskGroupBasedCorrections" or "GradientBasedCorrections" or "CircularGradientBasedCorrections"
                 or "PaintBasedCorrections" or "RetouchAreas" or "RemoveAreas":
                 return s.Structured.TryGetValue(name, out var list) && list.Items.Count > 0;
@@ -219,13 +220,6 @@ public static class CameraRawDefaults
         d["ColorVariance"] = -50; // a structured one-item list; inferred from the reference set
         return d;
     }
-
-    // Every point on the diagonal (x = y): the curve maps each value to itself.
-    private static bool IsIdentityCurve(IReadOnlyList<string> points) =>
-        points.All(p => p.Split(',') is [var x, var y]
-            && double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out double px)
-            && double.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out double py)
-            && px == py);
 
     // Camera Raw writes an unused point-colour slot as a list of -1 values (inferred from the reference set).
     private static bool IsPointColorPlaceholder(string item) =>
