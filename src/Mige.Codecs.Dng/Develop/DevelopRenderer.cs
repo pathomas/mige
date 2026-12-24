@@ -436,10 +436,11 @@ public static class DevelopRenderer
     // Applied (the set Plan builds): Exposure2012, the tone sliders when their curve was built, the parametric
     // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
     // look table was, the HSL names that went into theirs (all 24 in grayscale mode), ConvertToGrayscale and the
-    // GrayMixer names when the grayscale edit was made, Sharpness and ColorNoiseReduction (their modifiers with their step), the post-crop
-    // vignette, grain, colour grading, luminance noise reduction, Dehaze, Clarity and Texture names, and
-    // Highlights2012 and Shadows2012 (local tone), when their step was made, the white-balance names that went
-    // into the target white, the crop names when HasCrop is True, and CropAngle when the crop was made with it.
+    // GrayMixer names when the grayscale edit was made, Sharpness and ColorNoiseReduction (their modifiers
+    // with their step), the post-crop vignette, grain, colour grading, luminance noise reduction, Dehaze,
+    // Clarity and Texture names, and Highlights2012 and Shadows2012 (local tone), when their step was made, the
+    // white-balance names that went into the target white, the crop names when HasCrop is True, and CropAngle
+    // when the crop was made with it.
     // Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends CameraProfile
     // last). A --set name the plan does not apply is listed unless its value is the one that does nothing, so an
     // explicit override is never dropped silently. The names in missed are listed as well.
@@ -448,7 +449,7 @@ public static class DevelopRenderer
         // A hue on a grey wheel does nothing, whatever its value.
         bool Overridden(string name) => overrides is not null && overrides.TryGetValue(name, out string? value)
             && !applied.Contains(name) && !CameraRawDefaults.IsDefaultValue(name, value)
-            && !CameraRawDefaults.IsHueWithoutSaturation(settings, name);
+            && !ColorGradeStep.IsHueOnGreyWheel(settings, overrides, name);
 
         var unapplied = CameraRawDefaults.KnownSliders.Concat(CameraRawDefaults.OtherChecks)
             .Where(name => !applied.Contains(name)

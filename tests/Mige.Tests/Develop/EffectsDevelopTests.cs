@@ -580,8 +580,34 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         var plan = Plan("""crs:ColorGradeShadowSat="0" """ + otherWheel, overrides);
 
-        Assert.Equal(otherWheel.Length > 0, plan.PostSteps.Count == 1);
+        if (otherWheel.Length > 0) Assert.Single(plan.PostSteps);
+        else Assert.Empty(plan.PostSteps);
         Assert.DoesNotContain("ColorGradeShadowHue", plan.Unapplied);
+    }
+
+    // The alias hue wins on a wheel that is at 50 under the alias saturation, so the other spelling's hue is not
+    // applied, and the wheel is not grey: it is reported.
+    [GoldenFact]
+    public void Set_hue_under_the_losing_spelling_of_an_active_wheel_is_reported()
+    {
+        var overrides = new Dictionary<string, string> { ["ColorGradeShadowHue"] = "40", ["SplitToningShadowHue"] = "200" };
+
+        var plan = Plan("""crs:ColorGradeShadowSat="50" """, overrides);
+
+        Assert.Single(plan.PostSteps);
+        Assert.Equal(["SplitToningShadowHue"], plan.Unapplied);
+    }
+
+    [GoldenFact]
+    public void Set_hue_on_an_active_wheel_is_applied()
+    {
+        var overrides = new Dictionary<string, string> { ["ColorGradeShadowHue"] = "40" };
+
+        var plan = Plan("""crs:ColorGradeShadowSat="50" """, overrides);
+
+        Assert.Single(plan.PostSteps);
+        Assert.Empty(plan.Unapplied);
+        Assert.NotEqual(Graded(Plan("""crs:ColorGradeShadowSat="50" """)), Graded(plan));
     }
 
     private static PreparedNegative Prepare(string sample = Sample)

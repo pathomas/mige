@@ -103,7 +103,7 @@ public sealed class DetailDevelopTests(ITestOutputHelper output) : IDisposable
             ["ColorNoiseReduction"] = "100", ["ColorNoiseReductionDetail"] = "60", ["ColorNoiseReductionSmoothness"] = "60",
         };
 
-        // With both steps made: a modifier without its step is reported.
+        // Both steps are made, so every modifier is applied.
         var plan = DevelopRenderer.Plan(Negative.Value, DevelopSettings.Empty.With(overrides), new(Overrides: overrides, Tuning: Round));
         Assert.Equal(2, plan.PostSteps.Count);
 

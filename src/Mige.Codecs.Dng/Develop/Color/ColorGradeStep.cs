@@ -118,6 +118,21 @@ public sealed class ColorGradeStep : IPostRenderStep
         }
     }
 
+    /// <summary>
+    /// True when <paramref name="name"/> is a hue of a colour-grade or split-toning wheel whose saturation, under
+    /// the spelling <see cref="TryCreate"/> reads (<paramref name="overrides"/> included), is not active: on a
+    /// grey wheel the hue does nothing, whatever its value or spelling.
+    /// </summary>
+    internal static bool IsHueOnGreyWheel(DevelopSettings s, IReadOnlyDictionary<string, string>? overrides, string name)
+    {
+        string? saturation = name == ShadowHue.Alias || name == ShadowHue.Name ? Pick(s, overrides, ShadowSat)
+            : name == HighlightHue.Alias || name == HighlightHue.Name ? Pick(s, overrides, HighlightSat)
+            : name == "ColorGradeMidtoneHue" ? "ColorGradeMidtoneSat"
+            : name == "ColorGradeGlobalHue" ? "ColorGradeGlobalSat"
+            : null;
+        return saturation is not null && !CameraRawDefaults.IsActive(s, saturation);
+    }
+
     // The spelling whose value counts: an overridden one over one from the file, else the alias when present.
     private static string Pick(DevelopSettings s, IReadOnlyDictionary<string, string>? overrides,
         (string Alias, string Name) pair)
