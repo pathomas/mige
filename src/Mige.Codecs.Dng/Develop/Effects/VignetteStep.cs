@@ -155,7 +155,7 @@ public sealed class VignetteStep : IPostRenderStep
     {
         float f = (float)Math.Clamp(linear, 0, 1);
         if (!(f > 0)) return 0; // 0, -0 and NaN
-        float[] thresholds = EncodeThresholds;
+        if (EncodeThresholds is not { } thresholds) return EncodeDirect(f);
         int k = BucketStart[BitConverter.SingleToInt32Bits(f) >> BucketShift];
         while (k < thresholds.Length && f >= thresholds[k]) k++;
         return (byte)k;
@@ -168,28 +168,30 @@ public sealed class VignetteStep : IPostRenderStep
 
     /// <summary>
     /// Element k - 1 is the least float in 0..1 that <see cref="EncodeDirect"/> takes to byte k, for k = 1..255.
-    /// EncodeDirect does not decrease as the float grows (checked over every float in 0..1), so the byte of f is
-    /// the number of elements at or below it.
+    /// EncodeDirect does not decrease as the float grows (checked over every float in 0..1 on one machine), so
+    /// the byte of f is the number of elements at or below it. Null when an element fails
+    /// <see cref="PassesCheck"/> on this machine; <see cref="Encode"/> then uses EncodeDirect.
     /// </summary>
-    internal static float[] EncodeThresholds { get; } = BuildThresholds();
+    internal static float[]? EncodeThresholds { get; } = BuildThresholds();
 
     // The byte of the first float of each bucket, the number of thresholds at or below it.
     private static readonly byte[] BucketStart = BuildBuckets();
 
     private static byte[] BuildBuckets()
     {
+        if (EncodeThresholds is not { } thresholds) return [];
         var starts = new byte[(BitConverter.SingleToInt32Bits(1f) >> BucketShift) + 1];
         for (int b = 0, k = 0; b < starts.Length; b++)
         {
             float first = BitConverter.Int32BitsToSingle(b << BucketShift);
-            while (k < EncodeThresholds.Length && EncodeThresholds[k] <= first) k++;
+            while (k < thresholds.Length && thresholds[k] <= first) k++;
             starts[b] = (byte)k;
         }
 
         return starts;
     }
 
-    private static float[] BuildThresholds()
+    private static float[]? BuildThresholds()
     {
         var thresholds = new float[255];
         int one = BitConverter.SingleToInt32Bits(1f);
@@ -207,7 +209,19 @@ public sealed class VignetteStep : IPostRenderStep
             thresholds[k - 1] = BitConverter.Int32BitsToSingle(lo);
         }
 
-        return thresholds;
+        return PassesCheck(thresholds) ? thresholds : null;
+    }
+
+    // Each element is the first float of its byte, and the float before it encodes to the byte below.
+    private static bool PassesCheck(float[] thresholds)
+    {
+        for (int k = 1; k <= 255; k++)
+        {
+            float t = thresholds[k - 1];
+            if (EncodeDirect(t) != k || EncodeDirect(MathF.BitDecrement(t)) != k - 1) return false;
+        }
+
+        return true;
     }
 
     private static byte ToByte(double value) =>
