@@ -1,4 +1,4 @@
-# Camera Raw develop baseline (M2 to M6)
+# Camera Raw develop baseline (M2 to M7)
 
 Measured 2026-12-22, code at commit `6c77ea7`, on the GPU (RTX 3060).
 These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
@@ -511,3 +511,94 @@ that, Debug measured up to 1.48 s.
   not whether it is in the right place, and halos and amplified noise count as
   detail.
 - `LuminanceSmoothing` is M9.
+
+## M7: white balance (Part A)
+
+Measured 2026-12-23. White balance (`WhiteBalance`, `Temperature`, `Tint`) is
+applied as red and blue camera gains on Stage 3. None of it is fitted to
+Camera Raw yet.
+
+### No change on the reference set
+
+All 266 reference files have `WhiteBalance` `As Shot` (248) or none (18). A
+Release build of `60f4ca3` (before M7) and one of `47315e2` (M7 Part A) each
+ran the whole set with the default options (`--gpu auto`):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m7-before
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m7-after
+```
+
+The two `results.csv` files have 266 rows each and are identical in every
+column the "before" file has, including every metric; no column had to be left
+out. The only difference is the new `Overrides` column, empty in every row.
+247 files were compared, 18 have no reference and 1 was skipped, and "all"
+(243 files) is `MeanDeltaE` 7.3279, `P99DeltaE` 18.6539, `DetailRatio` 1.1151,
+as at M6.
+Three of the files (`IMG_0767-Enhanced-NR`, `IMG_8119-HDR`, `IMG_8143-HDR`),
+converted with `mige --xmp-develop` by both builds, give byte-identical JPEGs.
+
+### Custom at the as-shot temperature
+
+For every golden sample (all 31 have a colour matrix), the largest |g - 1|
+over the red and blue gains of a Custom white balance at the as-shot
+temperature and tint:
+
+| Samples (by number) | Count | As-shot K | As-shot tint | Largest \|g - 1\| |
+|---|---:|---:|---:|---:|
+| 01, 03 | 2 | 7033.4 | +10.030 | 7.48e-7 |
+| 02 | 1 | 5324.4 | +12.757 | 2.41e-6 |
+| 04, 05, 06, 07, 08, 09, 10, 11, 14, 20 | 10 | 5000.4 | +9.552 | 1.03e-8 |
+| 12, 13 | 2 | 5605.3 | +13.050 | 1.10e-6 |
+| 16, 17, 18, 19, 21, 22, 23 | 15 | 5502.3 | +9.991 | 3.11e-6 |
+| 24 | 1 | 4964.1 | +27.549 | 5.12e-7 |
+
+### Order of the sliders
+
+`21_orientation_6` (as shot 5502.3 K, tint +9.991), converted with
+`mige --xmp-develop --gpu off --set Temperature=<K>` or `--set Tint=<t>` to
+PNG. R/B and G/(R+B) are of the mean 8-bit sRGB values; with no `--set` they
+are 0.9174 and 0.3359.
+
+| Temperature offset | Temperature | R/B | G/(R+B) |
+|---:|---:|---:|---:|
+| -2500 | 3002.337 | 0.7133 | 0.3651 |
+| -1000 | 4502.337 | 0.8409 | 0.3359 |
+| 0 | 5502.337 | 0.9174 | 0.3359 |
+| +1000 | 6502.337 | 0.9706 | 0.3483 |
+| +2500 | 8002.337 | 1.0041 | 0.3706 |
+
+| Tint offset | Tint | R/B | G/(R+B) |
+|---:|---:|---:|---:|
+| -60 | -50.009 | 0.9319 | 0.4096 |
+| -30 | -20.009 | 0.9294 | 0.3673 |
+| 0 | 9.991 | 0.9174 | 0.3359 |
+| +30 | 39.991 | 0.9029 | 0.3104 |
+| +60 | 69.991 | 0.8898 | 0.2866 |
+
+R/B rises with every step of Temperature (warmer), and G/(R+B) falls with
+every step of Tint (towards magenta), as in Camera Raw.
+
+### Presets: applied, not yet fitted
+
+| `WhiteBalance` | Temperature (K) | Tint |
+|---|---:|---:|
+| Daylight | 5500 | +10 |
+| Cloudy | 6500 | +10 |
+| Shade | 7500 | +10 |
+| Tungsten | 2850 | 0 |
+| Fluorescent | 3800 | +21 |
+| Flash | 5500 | 0 |
+
+These are the `WhiteBalance.*` defaults in `DevelopTuning`, chosen from the
+illuminants' physics, not measured against Camera Raw.
+
+### Limits
+
+- Known limitation: the gains re-balance the camera values, but the colour
+  matrix and the profile's hue/saturation map stay interpolated for the
+  as-shot white, because dngSharp 0.2.2 has no public way to render with
+  another white. With dual- or triple-illuminant profiles, a large move (for
+  example tungsten to daylight) keeps the as-shot blend.
+- No Temperature, Tint or preset value has been compared with Camera Raw.
+  Part B pending: export item 2 (the roadmap's "Still needed from the user").

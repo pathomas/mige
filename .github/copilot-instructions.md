@@ -137,7 +137,8 @@ embedded XMP with a note and never fails the conversion, and so does a sidecar
 with no `crs:` content at all. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
 the README come from `CameraRawDefaults.KnownSliders` plus the crop,
-white-balance and detail-modifier names in `RenderOptions`; keep them in sync.
+white-balance and detail-modifier names in
+`src/Mige.Codecs.Dng/Develop/CameraRawSet.cs`; keep them in sync.
 
 **Fitting harness.** `tools/DevelopFit` renders the reference set through
 `DngDevelop` and reports ΔE2000 per file and per slider group, and sweeps or

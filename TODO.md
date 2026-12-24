@@ -100,7 +100,7 @@ uses the same profile and settings:
 |---|---|---|---|
 | Exposure2012 | 1 | yes | exact (native exposure) |
 | Look / profile (`Look`) | 1 | yes | dngSharp's; Look `Amount` scales its table and curve. **Done (M5)** |
-| Temperature, Tint (custom WB), `WhiteBalance` presets | 3 | yes | well defined: Temperature/Tint → xy (dngSharp has the `dng_temperature` port) → camera neutral → red/blue gains |
+| Temperature, Tint (custom WB), `WhiteBalance` presets | 3 | yes | well defined: Temperature/Tint → xy (dngSharp has the `dng_temperature` port) → camera neutral → red/blue gains. **Done (M7): applied (presets not yet fitted)** |
 | Contrast2012 | 2 | yes | global S-curve around mid-grey; fit |
 | Whites2012, Blacks2012 | 2 | yes | curve end points / toe and shoulder; fit |
 | Highlights2012, Shadows2012 | 2, then 4 | yes / no | phase 1: global curve (fast, GPU); phase 2: local, edge-aware (guided or bilateral filter on luminance) as in PV2012 |
@@ -160,6 +160,7 @@ items below are scheduled in
   1. Exposure + Look (+ Look amount) + Crop/angle — mostly wiring.
      Done (M2; Look amount M5) except the crop angle (M8).
   2. Temperature/Tint and WB presets.
+     Done (M7): applied (presets not yet fitted; `docs/develop-baseline-2026-12.md`).
   3. Whites, Blacks, Contrast, then Highlights/Shadows as global curves.
      Done (M4) as one curve, but Contrast and Whites fitted to near zero, so
      they currently have almost no effect; this most likely points to a bias in
@@ -191,7 +192,8 @@ items below are scheduled in
 - [ ] **Upstream.** Offer the global sliders back to dngSharp's
   `lightroom-basic-sliders` item once they measure well, so both share one
   implementation. Ask upstream for a public white-balance override in
-  `RenderSettings` (today `DngShared.AsShotNeutral` has a private setter,
+  `RenderSettings` (today `DngShared` has no public copy, so its public
+  `SetAsShotNeutral` cannot be used on a per-render copy,
   so Mige must use `ProfileEdits` gains).
 
 ## P2 — New options worth exposing in the CLI
