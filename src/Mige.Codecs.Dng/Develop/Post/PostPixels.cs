@@ -11,7 +11,7 @@ namespace Mige.Codecs.Dng.Develop.Post;
 public static class PostPixels
 {
     // Rec.709 luminance weights.
-    private const float LumaRed = 0.2126f, LumaGreen = 0.7152f, LumaBlue = 0.0722f;
+    internal const float LumaRed = 0.2126f, LumaGreen = 0.7152f, LumaBlue = 0.0722f;
 
     // The long edge, in pixels, that a nominal radius refers to.
     private const double NominalLongEdge = 6000;

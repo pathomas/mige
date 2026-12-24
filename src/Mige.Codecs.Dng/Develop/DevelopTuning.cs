@@ -61,6 +61,15 @@ public sealed class DevelopTuning
         new("Hsl.SatStrength", 1, 0, 1.5, "How far an HSL saturation at 100 scales saturation. Not fitted."),
         new("Hsl.LumStrength", 0.5, 0, 1.5, "How far an HSL luminance at 100 scales the value of a saturated colour. Not fitted."),
         new("Hsl.LumSatPower", 1, 0, 4, "How fast HSL luminance fades as saturation falls. Not fitted."),
+        new("Effects.VignetteStops", 2, 0, 4, "Stops of the post-crop vignette at amount 100. Not fitted."),
+        new("Effects.VignetteMidpointBase", 0.25, 0, 1, "Radius where the vignette starts at midpoint 0. Not fitted."),
+        new("Effects.VignetteMidpointGain", 0.9, 0, 2, "How far midpoint 100 moves the start of the vignette out. Not fitted."),
+        new("Effects.VignetteFeatherMin", 0.02, 0.001, 0.5, "Width of the vignette's edge at feather 0. Not fitted."),
+        new("Effects.VignetteFeatherWidth", 1, 0.1, 3, "How much feather 100 widens the vignette's edge. Not fitted."),
+        new("Effects.VignetteRectPower", 6, 0, 20, "How square the vignette is at roundness -100. Not fitted."),
+        new("Effects.VignetteHighlightKnee", 0.5, 0, 0.95,
+            "Linear luminance above which highlight contrast protects highlights. Not fitted."),
+        new("Effects.VignettePaintStrength", 1, 0, 2, "Opacity of the paint overlay vignette at amount 100. Not fitted."),
     ]);
 
     /// <summary>Every coefficient at its default.</summary>

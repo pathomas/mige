@@ -1,0 +1,53 @@
+using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Effects;
+
+namespace Mige.Tests.Develop.Post;
+
+/// <summary>What every post-render step holds to.</summary>
+public sealed class PostStepContractTests
+{
+    // Every step under an active setting; a new step is added here.
+    private static readonly Dictionary<string, Func<IPostRenderStep?>> Factories = new()
+    {
+        ["vignette, highlight priority"] = () => Vignette(1),
+        ["vignette, colour priority"] = () => Vignette(2),
+        ["vignette, paint overlay"] = () => Vignette(3),
+    };
+
+    public static TheoryData<string> Steps => new(Factories.Keys);
+
+    private static VignetteStep? Vignette(int style) => VignetteStep.TryCreate(TestImages.Settings($"""
+        crs:PostCropVignetteAmount="-60" crs:PostCropVignetteStyle="{style}" crs:PostCropVignetteMidpoint="0"
+        crs:PostCropVignetteRoundness="-30" crs:PostCropVignetteHighlightContrast="50"
+        """), DevelopTuning.Defaults, []);
+
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public void Steps_do_not_mutate_input(string name)
+    {
+        var step = Factories[name]();
+        Assert.NotNull(step);
+        var image = TestImages.Noise(64, 48, 128, 60, seed: 1);
+        byte[] before = [.. image.Pixels];
+
+        var output = step.Apply(image, _ => { });
+
+        Assert.Equal(before, image.Pixels);
+        Assert.NotEqual(before, output.Pixels);
+    }
+
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public void Tiny_images_pass_through_every_step(string name)
+    {
+        var step = Factories[name]();
+        Assert.NotNull(step);
+        foreach (var (w, h) in new[] { (1, 1), (2, 3), (8, 1) })
+        {
+            var output = step.Apply(TestImages.Solid(w, h, 200, 100, 50), _ => { });
+
+            Assert.Equal((w, h), (output.Width, output.Height));
+            output.Validate();
+        }
+    }
+}

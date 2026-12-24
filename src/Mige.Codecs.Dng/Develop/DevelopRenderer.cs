@@ -4,6 +4,7 @@ using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng.Develop.Balance;
 using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Detail;
+using Mige.Codecs.Dng.Develop.Effects;
 using Mige.Codecs.Dng.Develop.Tone;
 
 namespace Mige.Codecs.Dng.Develop;
@@ -29,7 +30,7 @@ public static class DevelopRenderer
     /// </list>
     /// Only implemented steps are listed, so a step missing here is a failure and not a silent no-op.
     /// </summary>
-    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(SharpenStep)];
+    public static IReadOnlyList<Type> PostStepOrder { get; } = [typeof(CropStep), typeof(ChannelCurveStep), typeof(ColorNoiseStep), typeof(SharpenStep), typeof(VignetteStep)];
 
     public static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options)
     {
@@ -196,6 +197,12 @@ public static class DevelopRenderer
             steps.Add(sharpen);
         }
 
+        if (VignetteStep.TryCreate(settings, options.EffectiveTuning, notes) is { } vignette)
+        {
+            steps.Add(vignette);
+            applied.Add("PostCropVignetteAmount");
+        }
+
         // White balance: red and blue gains on Stage 3. After every profile override, so that the camera
         // white is the rendered profile's. As Shot, or nothing to apply, keeps the negative itself.
         var balanced = negative;
@@ -303,8 +310,8 @@ public static class DevelopRenderer
 
     // Applied (the set Plan builds): Exposure2012, the tone sliders when their curve was built, the parametric
     // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
-    // look table was, the HSL names that went into theirs, sharpening and colour noise reduction, the
-    // white-balance names that went into the target white, the crop names when HasCrop is True, and CropAngle
+    // look table was, the HSL names that went into theirs, sharpening and colour noise reduction, the post-crop
+    // vignette amount when its step was made, the white-balance names that went into the target white, the crop names when HasCrop is True, and CropAngle
     // when the crop was made with it. Order: KnownSliders, then OtherChecks, then any other --set name,
     // ordinal (Plan appends CameraProfile last). A --set name the plan does not apply is listed unless its
     // value is the one that does nothing, so an explicit override is never dropped silently. The names in
