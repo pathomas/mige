@@ -229,7 +229,8 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 - [x] **Detail fits:** `--exclude-name` leaves out the `-Enhanced-NR` files
   (denoising is baked into their references); the detail guard's failing-start
   path is tested.
-- [ ] **Detail fits:** drop inert duplicate files from detail-fit selection.
+- [x] **Detail fits:** drop inert duplicate files from detail-fit selection
+  (every sweep and fit now scores a duplicate case once; `--keep-duplicates`).
 - [ ] **Unverified by exports:** the Vibrance skin window (15–55°) and
   Vibrance +100 scaling near-greys by 2.8; sharpening edge masking
   (`EdgeMaskScale` unpinned).

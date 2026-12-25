@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using DngSharp.Dng.Sdk.Gpu;
@@ -319,19 +320,32 @@ public static class Runner
         GpuDngRenderBackend? gpu, TextWriter output, TextWriter error)
     {
         private readonly HashSet<string> _renderNotes = new(StringComparer.Ordinal);
+        private Progress _progress = null!;
 
         private string Out(string file) => Path.Combine(options.OutFolder, file);
 
         public int Run()
         {
             Directory.CreateDirectory(options.OutFolder);
-            var orphans = ReferenceSet.Orphans(options.SetFolder);
+            string mode = options.Sweep is { } swept ? $"sweep {swept.Name}"
+                : options.Fit.Count > 0 ? $"fit {string.Join(", ", options.Fit)} ({options.Objective.ToString().ToLowerInvariant()})"
+                : "run";
+            using var progress = _progress = new Progress(options.OutFolder, mode, Reports.CommandLine(args), error);
+            try
+            {
+                var orphans = ReferenceSet.Orphans(options.SetFolder);
 
-            if (options.Sweep is { } sweep) return RunSweep(sweep, orphans);
-            if (options.Fit.Count > 0) return RunFit(orphans);
+                if (options.Sweep is { } sweep) return RunSweep(sweep, orphans);
+                if (options.Fit.Count > 0) return RunFit(orphans);
 
-            var rows = RunFullSize(options.Tuning, proxies: null);
-            return Finish(rows, orphans, proxy: null);
+                var rows = RunFullSize(options.Tuning, proxies: null);
+                return Finish(rows, orphans, proxy: null);
+            }
+            catch (Exception ex)
+            {
+                progress.Failed(ex.Message);
+                throw;
+            }
         }
 
         private int Finish(IReadOnlyList<ResultRow> rows, IReadOnlyList<string> orphans, int? proxy)
@@ -347,6 +361,7 @@ public static class Runner
                 $"all ({all.Files} files): MeanDeltaE {Reports.Number(all.MeanDeltaE)}, P99DeltaE {Reports.Number(all.P99DeltaE)}, "
                 + $"MeanAbs {Reports.Number(all.MeanAbs)}, DetailRatio {Reports.Number(all.DetailRatio)}");
             output.WriteLine($"reports in {Path.GetFullPath(options.OutFolder)}");
+            _progress.Finished($"cases {rows.Count}, failed {failed}, all ({all.Files} files) MeanDeltaE {Reports.Number(all.MeanDeltaE)}");
             return options.Strict && failed > 0 ? 1 : 0;
         }
 
@@ -384,7 +399,7 @@ public static class Runner
                 }
 
                 row = row with { Proxy = proxies?.GetValueOrDefault(item.Name) ?? "" };
-                Add(rows, csv, row, tuning);
+                Add(rows, csv, row, tuning, "rendered");
             }
 
             return rows;
@@ -445,7 +460,7 @@ public static class Runner
                     }
                 }
 
-                Add(rows, csv, row, options.Tuning);
+                Add(rows, csv, row, options.Tuning, "prepared");
             }
 
             return (prepared, rows);
@@ -538,10 +553,16 @@ public static class Runner
                 (prepared, rows) = PrepareProxies(results);
             }
 
+            (prepared, _) = DropDuplicates(prepared, rows);
             using var csv = Reports.CreateCsv(Out($"sweep-{sweep.Name}.csv"), Reports.SweepHeader);
-            foreach (double value in sweep.Values)
+            for (int k = 0; k < sweep.Values.Count; k++)
             {
+                double value = sweep.Values[k];
+                _progress.Phase($"value {k + 1} of {sweep.Values.Count}");
+                var clock = Stopwatch.StartNew();
                 var aggregate = Aggregate.Of(Evaluate(prepared, options.Tuning.With(sweep.Name, value)).Comparisons);
+                _progress.Scored("sweep", $"{sweep.Name}={Text(value)}", aggregate.MeanDeltaE, aggregate.MeanDeltaE,
+                    clock.Elapsed.TotalSeconds, cached: false);
                 Reports.WriteSweepRow(csv, value, aggregate);
                 output.WriteLine($"{sweep.Name}={Text(value)}: MeanDeltaE {Reports.Number(aggregate.MeanDeltaE)} over {aggregate.Files} files");
             }
@@ -551,6 +572,13 @@ public static class Runner
 
         private int RunFit(IReadOnlyList<string> orphans)
         {
+            // Checked before the cases are prepared, which can take many minutes.
+            string identity = ScoresFile.Identity(IdentityParts());
+            var cache = options.Resume is { } folder
+                ? ScoresFile.Load(folder, identity)
+                : new Dictionary<string, ScoreEntry>(StringComparer.Ordinal);
+            using var scores = ScoresFile.Create(Out(ScoresFile.FileName), identity, cache);
+
             var (prepared, baseRows) = PrepareProxies(csv: null);
             if (prepared.Count == 0)
             {
@@ -558,23 +586,40 @@ public static class Runner
                 throw new UsageException("nothing to fit: no selected case could be compared");
             }
 
+            (prepared, var duplicates) = DropDuplicates(prepared, baseRows);
+
             bool detail = options.Objective == FitObjective.Detail;
             // The detail objective's guard is relative to the mean ΔE at the starting values.
             double startDeltaE = double.NaN;
-            var seen = new Dictionary<string, (double Objective, double MeanDeltaE)>(StringComparer.Ordinal);
-            (double Objective, double MeanDeltaE) Score(DevelopTuning candidate)
+            // Keyed by Describe(candidate). What came from --resume is shown once as cached, never rendered.
+            var seen = new Dictionary<string, ScoreEntry>(cache, StringComparer.Ordinal);
+            var shown = new HashSet<string>(StringComparer.Ordinal);
+            string pass = "pass 0";
+            ScoreEntry Score(DevelopTuning candidate)
             {
                 string key = Describe(candidate);
-                if (!seen.TryGetValue(key, out var score))
+                if (seen.TryGetValue(key, out var score))
                 {
-                    var (comparisons, complete) = Evaluate(prepared, candidate);
-                    double deltaE = Aggregate.Of(comparisons).MeanDeltaE;
-                    double value = detail ? DetailObjective(comparisons, startDeltaE) : deltaE;
-                    // A case that will not render must not make a candidate look better.
-                    seen[key] = score = (complete ? value : double.PositiveInfinity, deltaE);
+                    if (shown.Add(key)) _progress.Scored(pass, Csv(candidate), score.Objective, score.MeanDeltaE, 0, cached: true);
+                    return score;
                 }
 
+                var clock = Stopwatch.StartNew();
+                var (comparisons, complete) = Evaluate(prepared, candidate);
+                double deltaE = Aggregate.Of(comparisons).MeanDeltaE;
+                double value = detail ? DetailObjective(comparisons, startDeltaE) : deltaE;
+                // A case that will not render must not make a candidate look better.
+                score = new ScoreEntry(complete ? value : double.PositiveInfinity, deltaE, complete, clock.Elapsed.TotalSeconds);
+                Record(key, candidate, score);
                 return score;
+            }
+
+            void Record(string key, DevelopTuning candidate, ScoreEntry score)
+            {
+                seen[key] = score;
+                shown.Add(key);
+                ScoresFile.Append(scores, key, score);
+                _progress.Scored(pass, Csv(candidate), score.Objective, score.MeanDeltaE, score.Seconds, cached: false);
             }
 
             var parameters = options.Fit.Select(n => DevelopTuning.Known.First(p => p.Name == n)).ToList();
@@ -583,18 +628,29 @@ public static class Runner
             DevelopTuning Tuned(double[] values) =>
                 options.Fit.Select((name, i) => (name, i)).Aggregate(options.Tuning, (t, p) => t.With(p.name, values[p.i]));
 
+            _progress.Phase("start values");
             if (detail)
             {
                 var first = Tuned(start);
-                var (comparisons, complete) = Evaluate(prepared, first);
-                if (!complete)
+                string key = Describe(first);
+                if (seen.TryGetValue(key, out var known) && known.Complete)
                 {
-                    throw new UsageException(
-                        "cannot fit: a case failed at the starting values, so there is no starting MeanDeltaE for the detail guard");
+                    startDeltaE = known.MeanDeltaE;
+                    if (shown.Add(key)) _progress.Scored(pass, Csv(first), known.Objective, known.MeanDeltaE, 0, cached: true);
                 }
+                else
+                {
+                    var clock = Stopwatch.StartNew();
+                    var (comparisons, complete) = Evaluate(prepared, first);
+                    if (!complete)
+                    {
+                        throw new UsageException(
+                            "cannot fit: a case failed at the starting values, so there is no starting MeanDeltaE for the detail guard");
+                    }
 
-                startDeltaE = Aggregate.Of(comparisons).MeanDeltaE;
-                seen[Describe(first)] = (DetailObjective(comparisons, startDeltaE), startDeltaE);
+                    startDeltaE = Aggregate.Of(comparisons).MeanDeltaE;
+                    Record(key, first, new ScoreEntry(DetailObjective(comparisons, startDeltaE), startDeltaE, true, clock.Elapsed.TotalSeconds));
+                }
             }
 
             var report = new StringBuilder();
@@ -605,16 +661,30 @@ public static class Runner
                     $"Objective: detail, the mean |ln DetailRatio| over the cases; " +
                     $"refused when the mean MeanDeltaE exceeds the start's by more than {DetailDeltaEAllowance}.")
                 : "Objective: deltae, the mean MeanDeltaE over the cases.").AppendLine();
+            if (duplicates.Count > 0)
+            {
+                report.AppendLine("Left out as duplicates (equal to an earlier case at the starting values):").AppendLine();
+                foreach (var (name, of) in duplicates) report.AppendLine($"- {name}: duplicate of {of}");
+                report.AppendLine();
+            }
 
             var (fitted, _) = Descend(parameters, start, options.Iterations,
                 values => Score(Tuned(values)).Objective,
-                (pass, values, best) =>
+                (ended, values, best) =>
                 {
                     var reached = Tuned(values);
-                    string line = $"{(pass == 0 ? "Start" : $"Pass {pass}")}: {Values(reached)}; "
-                        + $"objective {Reports.Number(best)}; MeanDeltaE {Reports.Number(Score(reached).MeanDeltaE)}";
+                    double deltaE = Score(reached).MeanDeltaE;
+                    string line = $"{(ended == 0 ? "Start" : $"Pass {ended}")}: {Values(reached)}; "
+                        + $"objective {Reports.Number(best)}; MeanDeltaE {Reports.Number(deltaE)}";
                     report.AppendLine(line);
-                    if (pass == 0) return;
+                    _progress.PassEnded(ended == 0 ? "start" : $"pass {ended}", Csv(reached), best, deltaE);
+                    if (ended < options.Iterations)
+                    {
+                        pass = $"pass {ended + 1}";
+                        _progress.Phase($"pass {ended + 1} of {options.Iterations}");
+                    }
+
+                    if (ended == 0) return;
 
                     output.WriteLine(line);
                     File.WriteAllText(Out("fit.md"), report.ToString(), Reports.Utf8);
@@ -632,6 +702,28 @@ public static class Runner
             return Finish(RunFullSize(tuning, proxies), orphans, proxy: null);
 
             string Values(DevelopTuning t) => string.Join(", ", options.Fit.Select(n => $"{n}={Text(t[n])}"));
+            string Csv(DevelopTuning t) => string.Join(',', options.Fit.Select(n => $"{n}={Text(t[n])}"));
+        }
+
+        // What a fit's scores depend on, besides the code: a resumed fit must match all of it.
+        private IEnumerable<string> IdentityParts()
+        {
+            yield return $"set {Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.SetFolder))}";
+            foreach (var item in cases) yield return $"case {item.Name}";
+            yield return $"proxy {options.Proxy}";
+            yield return $"objective {options.Objective}";
+            yield return $"fit {string.Join(',', options.Fit)}";
+            foreach (var (name, value) in options.Tuning.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                yield return $"tune {name}={Text(value)}";
+            }
+
+            foreach (var (name, value) in options.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal)) yield return $"set-value {name}={value}";
+            foreach (var (name, value) in options.Where) yield return $"where {name}={value}";
+            foreach (string text in options.ExcludeNames) yield return $"exclude-name {text}";
+            foreach (string name in options.ExcludeSettings) yield return $"exclude-setting {name}";
+            yield return $"keep-duplicates {options.KeepDuplicates}";
+            yield return $"commit {Reports.Commit()}";
         }
 
         // The comparisons of the held cases; Complete is false when one failed to render or compare.
@@ -687,14 +779,51 @@ public static class Runner
 
         private static ResultRow Failed(ReferenceCase item, Exception ex) => new(item, "Failed") { Problem = ex.Message };
 
-        private void Add(List<ResultRow> rows, StreamWriter? csv, ResultRow row, DevelopTuning tuning)
+        // kind is "prepared" for a sweep's or fit's held cases, "rendered" for a full-size run.
+        private void Add(List<ResultRow> rows, StreamWriter? csv, ResultRow row, DevelopTuning tuning, string kind)
         {
             rows.Add(row);
             if (csv is not null) Reports.WriteRow(csv, row, Describe(tuning), Describe(options.Overrides));
-            output.WriteLine(
-                $"[{rows.Count}/{cases.Count}] {row.Case.Name}: {row.Status}"
+            string line = $"[{rows.Count}/{cases.Count}] {row.Case.Name}: {row.Status}"
                 + (row.Metrics is { } m ? $" MeanDeltaE {Reports.Number(m.MeanDeltaE)}" : "")
-                + (row.Problem is { } problem ? $" ({problem})" : ""));
+                + (row.Problem is { } problem ? $" ({problem})" : "");
+            output.WriteLine(line);
+            _progress.Case(kind, rows.Count, cases.Count, row, line);
+        }
+
+        /// <summary>
+        /// The held cases without those that equal an earlier one at the starting values (same group, and the same
+        /// MeanDeltaE, P99DeltaE, MeanAbs, DetailRatio, width and height), which would only be scored twice.
+        /// None are dropped with <c>--keep-duplicates</c>.
+        /// </summary>
+        private (List<Prepared> Kept, List<(string Name, string Of)> Duplicates) DropDuplicates(
+            List<Prepared> prepared, IReadOnlyList<ResultRow> rows)
+        {
+            if (options.KeepDuplicates) return (prepared, []);
+
+            var metrics = rows.Where(r => r.Metrics is not null).ToDictionary(r => r.Case.Name, r => r.Metrics!, StringComparer.Ordinal);
+            var first = new Dictionary<(string, double, double, double, double, int, int), string>();
+            var kept = new List<Prepared>();
+            var duplicates = new List<(string Name, string Of)>();
+            foreach (var held in prepared)
+            {
+                var m = metrics[held.Case.Name];
+                // double.Equals, through the tuple, takes NaN as equal to NaN: a flat reference has no detail ratio.
+                var key = (held.Case.Group, m.MeanDeltaE, m.P99DeltaE, m.MeanAbs, m.DetailRatio, m.Width, m.Height);
+                if (first.TryGetValue(key, out string? of))
+                {
+                    duplicates.Add((held.Case.Name, of));
+                    _progress.Duplicate(held.Case.Name, of);
+                    output.WriteLine($"{held.Case.Name}: duplicate of {of}, left out");
+                }
+                else
+                {
+                    first[key] = held.Case.Name;
+                    kept.Add(held);
+                }
+            }
+
+            return (kept, duplicates);
         }
 
         private static string Describe(DevelopTuning tuning) =>

@@ -23,7 +23,7 @@ internal sealed class RunnerOptions
                    [--exclude-setting <crs name>]... [--where Name=value]... [--set Name=value]...
                    [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
                    [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
-                   [--proxy F] [--save-renders] [--strict]
+                   [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict]
         """;
 
     private const int DefaultProxy = 4;
@@ -53,6 +53,10 @@ internal sealed class RunnerOptions
     public int Proxy { get; private set; } = DefaultProxy;
     public FitObjective Objective { get; private set; } = FitObjective.DeltaE;
     public bool SaveRenders { get; private set; }
+    /// <summary><c>--keep-duplicates</c>: a sweep or fit scores cases that equal an earlier one at the start values.</summary>
+    public bool KeepDuplicates { get; private set; }
+    /// <summary><c>--resume</c>: the folder whose <c>scores.csv</c> a fit starts from.</summary>
+    public string? Resume { get; private set; }
     public bool Strict { get; private set; }
 
     /// <exception cref="UsageException">The arguments are not valid.</exception>
@@ -129,6 +133,8 @@ internal sealed class RunnerOptions
                     objective = true;
                     break;
                 case "--save-renders": options.SaveRenders = true; break;
+                case "--keep-duplicates": options.KeepDuplicates = true; break;
+                case "--resume": options.Resume = Value(); break;
                 case "--strict": options.Strict = true; break;
                 default:
                     if (arg.StartsWith('-')) throw new UsageException($"unknown option '{arg}'");
@@ -144,6 +150,12 @@ internal sealed class RunnerOptions
         if (proxy && options.Sweep is null && options.Fit.Count == 0) throw new UsageException("--proxy needs --sweep or --fit");
         if (iterations && options.Fit.Count == 0) throw new UsageException("--iterations needs --fit");
         if (objective && options.Fit.Count == 0) throw new UsageException("--objective needs --fit");
+        if (options.KeepDuplicates && options.Sweep is null && options.Fit.Count == 0)
+        {
+            throw new UsageException("--keep-duplicates needs --sweep or --fit");
+        }
+
+        if (options.Resume is not null && options.Fit.Count == 0) throw new UsageException("--resume needs --fit");
         if (options.SaveRenders && options.Sweep is not null) throw new UsageException("--save-renders cannot be used with --sweep");
         return options;
     }

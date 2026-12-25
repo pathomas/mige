@@ -180,6 +180,8 @@ public sealed class RunnerTests : IDisposable
     [InlineData("--objective detail")]
     [InlineData("--fit Tone.ContrastStrength --proxy 0")]
     [InlineData("--limit 0")]
+    [InlineData("--keep-duplicates")]
+    [InlineData("--resume x")]
     [InlineData("--gpu maybe")]
     [InlineData("--bogus")]
     public void Bad_arguments_are_a_usage_error(string arguments)
@@ -648,6 +650,178 @@ public sealed class RunnerTests : IDisposable
 
         Assert.Equal(2, Run("--where", "WhiteBalance=Cloudy"));
         Assert.Contains("--where left no case", _error.ToString());
+    }
+
+    private string[] Log(string folder) => File.ReadAllLines(Path.Combine(folder, "progress.log"));
+
+    // The scores.csv rows, after the identity and the column names.
+    private static string[] ScoreRows(string folder) => File.ReadAllLines(Path.Combine(folder, "scores.csv"))[2..];
+
+    private static string TuneLine(string folder) =>
+        File.ReadAllLines(Path.Combine(folder, "fit.md")).Single(l => l.TrimStart().StartsWith("--tune ", StringComparison.Ordinal)).Trim();
+
+    [GoldenFact]
+    public void Fit_writes_progress_scores_and_dashboard()
+    {
+        ThreeCases();
+        int renders = 0;
+
+        Assert.Equal(0, Run(new RunnerSettings { BeforeEvaluate = _ => renders++ }, "--fit", "Tone.ContrastStrength", "--iterations", "1"));
+
+        var log = Log(Out);
+        Assert.Equal(3, log.Count(l => l.Contains(" prepared [", StringComparison.Ordinal)));
+        Assert.Contains(log, l => l.Contains(" prepared [1/3] a: Compared MeanDeltaE ", StringComparison.Ordinal));
+        var scored = log.Where(l => l.Contains(" scored pass ", StringComparison.Ordinal)).ToList();
+        Assert.All(scored, l => Assert.Matches(@" scored pass [01] Tone\.ContrastStrength=[0-9.E-]+: objective [0-9.]+, MeanDeltaE [0-9.]+, "
+            + @"[0-9.]+ s, computed$", l));
+        Assert.Equal(scored.Count, scored.Distinct().Count());
+        Assert.Equal(renders, 3 * scored.Count); // one scored line per distinct candidate, each rendered once per case
+        Assert.Contains(log, l => l.Contains(" pass 1 ended ", StringComparison.Ordinal));
+        Assert.Contains(" finished: ", log[^1]);
+
+        Assert.StartsWith("# identity ", File.ReadLines(Path.Combine(Out, "scores.csv")).First());
+        var rows = ScoreRows(Out);
+        Assert.Equal(scored.Count, rows.Length);
+        Assert.Equal(rows.Length, rows.Select(r => r.Split(',')[0]).Distinct().Count());
+
+        string html = Text("dashboard.html");
+        Assert.Contains("http-equiv=\"refresh\"", html);
+        Assert.Contains("<svg", html);
+        Assert.Contains(TuneLine(Out)["--tune ".Length..], html); // the best values
+        Assert.Contains("finished", html);
+        Assert.DoesNotContain("http://", html);
+        Assert.DoesNotContain("https://", html);
+        Assert.False(File.Exists(Path.Combine(Out, "dashboard.html.tmp")));
+    }
+
+    [GoldenFact]
+    public void Plain_run_writes_progress_and_dashboard()
+    {
+        Case("a&b", Plain);
+
+        Assert.Equal(0, Run());
+
+        Assert.Contains(Log(Out), l => l.Contains(" rendered [1/1] a&b: Compared ", StringComparison.Ordinal));
+        string html = Text("dashboard.html");
+        Assert.Contains("a&amp;b", html);
+        Assert.DoesNotContain("a&b", html);
+        Assert.Contains("finished", html);
+    }
+
+    [GoldenFact]
+    public void Resume_skips_scored_candidates()
+    {
+        ThreeCases();
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+        int renders = 0;
+
+        Assert.Equal(0, Run(new RunnerSettings { BeforeEvaluate = _ => renders++ },
+            "--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", first));
+
+        Assert.Equal(0, renders);
+        Assert.Equal(TuneLine(first), TuneLine(Out));
+        var scored = Log(Out).Where(l => l.Contains(" scored ", StringComparison.Ordinal)).ToList();
+        Assert.Equal(ScoreRows(first).Length, scored.Count);
+        Assert.All(scored, l => Assert.EndsWith(", cached", l));
+        // The new file carries the old scores, so that it can be resumed from in turn.
+        Assert.Equal(File.ReadAllLines(Path.Combine(first, "scores.csv")), File.ReadAllLines(Path.Combine(Out, "scores.csv")));
+
+        // Resuming into the same folder, with one more pass: only the new candidates are rendered.
+        renders = 0;
+        Assert.Equal(0, Run(new RunnerSettings { BeforeEvaluate = _ => renders++ },
+            "--fit", "Tone.ContrastStrength", "--iterations", "2", "--resume", Out));
+        int fresh = Log(Out).Count(l => l.EndsWith(", computed", StringComparison.Ordinal));
+        Assert.Equal(3 * fresh, renders);
+        Assert.Equal(ScoreRows(first).Length + fresh, ScoreRows(Out).Length);
+    }
+
+    [GoldenTheory]
+    [InlineData("--proxy", "2")]
+    [InlineData("--files", "a*")]
+    [InlineData("--tune", "Tone.ContrastStrength=0.5")]
+    [InlineData("--keep-duplicates", null)]
+    public void Resume_with_other_options_is_a_usage_error(string option, string? value)
+    {
+        ThreeCases();
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+
+        Assert.Equal(2, Run(["--fit", "Tone.ContrastStrength", "--resume", first, option, .. value is null ? Array.Empty<string>() : [value]]));
+
+        Assert.Contains($"error: --resume: {first} was scored with different cases or options", _error.ToString());
+        Assert.DoesNotContain(Log(Out), l => l.Contains(" prepared ", StringComparison.Ordinal)); // refused before preparing
+    }
+
+    [GoldenFact]
+    public void Resume_without_scores_is_a_usage_error()
+    {
+        Case("a", Plain);
+        string empty = Directory.CreateDirectory(Path.Combine(_root, "empty")).FullName;
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--resume", empty));
+        Assert.Contains($"error: --resume: no scores.csv in {empty}", _error.ToString());
+
+        Assert.Equal(2, Run("--resume", empty));
+        Assert.Contains("error: --resume needs --fit", _error.ToString());
+    }
+
+    [GoldenFact]
+    public void Duplicate_cases_are_scored_once()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+        Case("c", Rotated);
+        var rendered = new List<string>();
+        var settings = new RunnerSettings { BeforeEvaluate = rendered.Add };
+
+        Assert.Equal(0, Run(settings, "--fit", "Tone.ContrastStrength", "--iterations", "1"));
+
+        Assert.DoesNotContain("b", rendered);
+        Assert.Contains("a", rendered);
+        Assert.Contains(Log(Out), l => l.EndsWith(" duplicate b: duplicate of a", StringComparison.Ordinal));
+        Assert.Contains("- b: duplicate of a", Text("fit.md"));
+        Assert.Contains("Cases: 2.", Text("fit.md"));
+        Assert.Contains("duplicate of a", Text("dashboard.html"));
+        Assert.Equal(["a", "b", "c"], Names()); // the full-size run still renders every case
+
+        rendered.Clear();
+        Assert.Equal(0, Run(settings, "--fit", "Tone.ContrastStrength", "--iterations", "1", "--keep-duplicates"));
+
+        Assert.Contains("b", rendered);
+        Assert.Equal(rendered.Count(n => n == "a"), rendered.Count(n => n == "b"));
+        Assert.DoesNotContain("duplicate of", Text("fit.md"));
+    }
+
+    [GoldenFact]
+    public void Duplicate_cases_are_swept_once()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+
+        Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
+
+        Assert.Equal("1", Assert.Single(Csv("sweep-Tone.ContrastStrength.csv"))["Files"]);
+        Assert.Contains(Log(Out), l => l.EndsWith(" duplicate b: duplicate of a", StringComparison.Ordinal));
+        Assert.Contains(Log(Out), l => l.Contains(" scored sweep Tone.ContrastStrength=0.5: ", StringComparison.Ordinal));
+    }
+
+    // Running out of memory is not a case failure: it ends the run, which the dashboard must show.
+    [GoldenFact]
+    public void Failed_run_marks_the_dashboard_failed()
+    {
+        Case("a", Plain);
+        var settings = new RunnerSettings { BeforeEvaluate = _ => throw new OutOfMemoryException("out of memory <test>") };
+
+        Assert.Throws<OutOfMemoryException>(() => Run(settings, "--fit", "Tone.ContrastStrength"));
+
+        string html = Text("dashboard.html");
+        Assert.Contains("failed", html);
+        Assert.Contains("out of memory &lt;test&gt;", html);
+        Assert.Contains(" prepared [1/1] a: ", string.Join('\n', Log(Out)));
+        Assert.EndsWith(" failed: out of memory <test>", Log(Out)[^1]);
     }
 
     [Theory]

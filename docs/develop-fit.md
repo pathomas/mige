@@ -48,7 +48,7 @@ DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <na
            [--exclude-setting <crs name>]... [--where Name=value]... [--set Name=value]...
            [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
            [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
-           [--proxy F] [--save-renders] [--strict]
+           [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict]
 ```
 
 **Run:** every case at full size, at the default coefficients (or those given
@@ -122,6 +122,10 @@ Other options:
   installed ones.
 - `--save-renders` writes the full-size renders to `<out>\renders\*.png`
   (not with `--sweep`).
+- `--keep-duplicates` (sweep or fit) scores every case, duplicates too (see
+  "Duplicate cases" below).
+- `--resume <folder>` (fit only) starts from the scores in `<folder>\scores.csv`
+  (see "Resuming a fit" below).
 - `--strict` exits 1 when a case failed. Without it, a file that cannot be
   rendered is a `Failed` row and the run carries on. Usage errors exit 2.
 
@@ -146,18 +150,90 @@ A detail fit, here of the sharpening gain:
 It leaves out the `-Enhanced-NR` files because they have denoising baked into
 the reference.
 
+## Duplicate cases
+
+After the cases are prepared, a sweep or fit compares them at the starting
+values. A case whose group and whose `MeanDeltaE`, `P99DeltaE`, `MeanAbs`,
+`DetailRatio`, width and height all equal those of an earlier case (in name
+order) is a duplicate: it would only be scored twice, and count twice in every
+mean. It is left out of the sweep or the fit, and listed as `duplicate of
+<name>` in `progress.log`, on the dashboard and in `fit.md`. The reference set
+has such files: `IMG_9570-HDR-2`, `IMG_9633-HDR-2` and `IMG_9645-HDR-2`
+render exactly as their originals. `--keep-duplicates` turns this off. A plain run, and the
+full-size run that ends a fit, still render every case; `results.csv` of a
+sweep still has a row for each.
+
+## Watching a long fit
+
+Every run (plain, `--sweep` or `--fit`) writes two files into `--out` as it
+goes:
+
+- `progress.log`: one line per event, each with its time, flushed at once:
+  `started`, `prepared [i/n] <name>: <status> MeanDeltaE <x>` for each case a
+  sweep or fit prepares, `rendered [i/n] ...` for each case of a full-size run,
+  `duplicate <name>: duplicate of <name>`, `scored pass <p> <Name=value,...>:
+  objective <x>, MeanDeltaE <y>, <s> s, computed|cached` for each distinct
+  candidate (`scored sweep ...` for a sweep value; pass 0 is the start),
+  `<start|pass p> ended ...`, and finally `finished: ...` or `failed:
+  <message>`.
+- `dashboard.html`: the mode, command line, start, last update and elapsed
+  time, the phase (`preparing i/n`, `pass p of N`, ...), the process working
+  set, the best objective and values so far, a chart of the objective of each
+  scored candidate in order (the best ringed; hover a point for its values),
+  and a table of the cases with their starting `MeanDeltaE`, the duplicates and
+  any failure. It is self-contained and reloads itself every 10 s.
+
+To watch a long fit, open `<out>\dashboard.html` in a browser, or follow the log:
+
+```powershell
+Get-Content C:\temp\fit\fit\progress.log -Wait
+```
+
+The dashboard is written to `dashboard.html.tmp` and moved over the old one,
+so a browser never reads half a page. If it cannot be replaced (a program
+holding it open), the run carries on, says so once on the error output, and
+tries again at the next event.
+
+## Resuming a fit
+
+A fit writes `scores.csv` into `--out`, one row per candidate as soon as it is
+scored, flushed. Its first line is `# identity <hex>`: a SHA-256 over the set
+folder, the selected case names in order, the proxy factor, the objective, the
+fitted names, every `--tune`, `--set`, `--where`, `--exclude-name` and
+`--exclude-setting` value, `--keep-duplicates`, and the commit (as in
+`summary.md`, `-dirty` included). Then come the columns
+`key,objective,meanDeltaE,complete,seconds`, where `key` is the candidate's
+tuning as `Name=value;...`.
+
+`--resume <folder>` loads that folder's `scores.csv` before the cases are
+prepared. A candidate found there is not rendered again; the log shows it as
+`cached`. The new `scores.csv` starts with the loaded rows, so a resumed fit
+can be resumed in turn, and `<folder>` may be the same as `--out`. After a
+fit that ran out of memory, run the same command again with `--resume <out>`
+(and, say, a heap limit; see "Memory limit"). `--iterations` may differ: a
+fit with more passes renders only the new candidates.
+
+It is a usage error when the file is missing, and when its identity differs:
+`--resume: <folder> was scored with different cases or options`. The check
+comes before the cases are prepared. `--gpu` and `--look-dir` are not part of
+the identity; resume with the ones the first fit used.
+
 ## Output
 
 Everything goes to `--out`, as UTF-8 with invariant-culture numbers.
 
 | File | Contents |
 |---|---|
+| `progress.log` | One line per event, flushed at once (see "Watching a long fit"). |
+| `dashboard.html` | The live dashboard, replaced after each event. |
+| `scores.csv` | Fit only: every candidate scored, for `--resume`. |
 | `results.csv` | One row per selected case, flushed as it is written, so an interrupted run or sweep keeps the rows it reached. A fit writes it only in its final full-size run. |
 | `summary.md` | Command, commit, date, the per-group table, and lists of skipped, failed, excluded and uncompared files, proxy fallbacks, unapplied settings and sidecar notes. Written at the end. |
 | `sweep-<Name>.csv` | Sweep only: one row per value with the means over the cases. |
-| `fit.md` | Fit only: the objective, then per pass the values, the objective and the mean `MeanDeltaE`, and the `--tune` arguments that reproduce the result. |
+| `fit.md` | Fit only: the objective, the duplicates left out, then per pass the values, the objective and the mean `MeanDeltaE`, and the `--tune` arguments that reproduce the result. |
 
-A fit interrupted before its final run leaves only `fit.md`, with the passes
+A fit interrupted before its final run leaves `progress.log`, `dashboard.html`,
+`scores.csv` and `fit.md`, with the passes
 completed so far and no `--tune` line (nothing at all during the first pass):
 no `results.csv` or `summary.md`. Files of an earlier run in the same `--out`
 stay as they were.
