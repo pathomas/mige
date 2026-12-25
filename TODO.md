@@ -289,6 +289,9 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 - [x] M9: the one-value-division sRGB grayscale path (`v_c = 0.5`); the
   tiny-image NaN test passes if a flat image gives NaN at every size; the
   local-tone detail test uses a loose whole-image tolerance.
+- [ ] DevelopFit resume (M10 Task 6a): no tests that a changed backend,
+  `--look-dir` or assembly MVID refuses a resume, and none for a damaged
+  middle row of `scores.csv`.
 
 ### Code and docs tidy-up
 
