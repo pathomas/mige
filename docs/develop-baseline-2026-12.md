@@ -1342,3 +1342,16 @@ and Part C, start from this base.
 - 30 of the 52 negative-exposure files are `IMG_09xx-HDR` merges, and they
   are 30 of the 33 files linear changes (the other 3 are `Enhanced-NR`). The
   gain may not carry over to other negative exposures.
+
+### Confirmation run
+
+The adopted build, commit fe413e4 (a frozen Release build,
+`scratchpad\m11b3bin`), ran on the whole set without the mode switches:
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11b-a0
+```
+
+It reproduces `mix(LR)` exactly: all 28 columns of `results.csv` are equal on
+all 243 compared files (52 against `m11b-lr`, 191 against `m11-d0`), and on
+the other 23 rows too. "all" is 6.2662. `m11b-a0` is the new defaults run.
