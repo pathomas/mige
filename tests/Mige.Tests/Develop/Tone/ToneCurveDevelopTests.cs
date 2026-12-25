@@ -75,6 +75,38 @@ public sealed class ToneCurveDevelopTests(ITestOutputHelper output) : IDisposabl
     }
 
     [GoldenFact]
+    public void In_range_parametric_values_get_no_clamp_note()
+    {
+        var plan = Plan(Prepare("21_orientation_1"), Xmp("""crs:ParametricShadows="-100" crs:ParametricHighlights="100" """));
+
+        Assert.Empty(plan.Notes);
+    }
+
+    [GoldenFact]
+    public void Out_of_range_parametric_values_are_clamped_with_a_note()
+    {
+        var n = Prepare("21_orientation_1");
+
+        var plan = Plan(n, Xmp("""crs:ParametricShadows="-300" crs:ParametricLights="150" """));
+
+        Assert.Equal(["ParametricShadows -300 clamped to -100", "ParametricLights 150 clamped to 100"], plan.Notes);
+        Assert.Empty(plan.Unapplied);
+        var limit = Xmp("""crs:ParametricShadows="-100" crs:ParametricLights="100" """);
+        AssertOverride(n, ToneCurvePanel.Parametric(limit, DevelopTuning.Defaults, out _)!, plan);
+    }
+
+    [GoldenFact]
+    public void Clamp_note_is_not_given_when_the_parametric_curve_is_declined()
+    {
+        var n = ProfileToneCurveTests.Relabel(Prepare("21_orientation_1"), profile: null, outputReferred: false);
+
+        var plan = Plan(n, Xmp("""crs:ParametricShadows="-300" """));
+
+        Assert.Equal(["ParametricShadows"], plan.Unapplied);
+        Assert.Equal("tone curve not applied: no camera profile", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
     public void Identity_point_curve_and_zero_parametric_give_no_override()
     {
         var n = Prepare("21_orientation_1");

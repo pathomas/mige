@@ -181,9 +181,6 @@ public static class DevelopRenderer
             }
         }
 
-        // Only for the sliders applied above: a declined one has its own note.
-        DevelopSliders.NoteClamped(settings, ToneSliders.Names.Concat(ColorSliders.Names).Where(applied.Contains), notes.Add);
-
         // HSL: one more edit of the look table, after the colour sliders', so that the copy carries all
         // of them. As in Camera Raw, it has no effect in grayscale mode, so it is skipped there and its
         // names count as applied (below).
@@ -200,6 +197,13 @@ public static class DevelopRenderer
                 applied.UnionWith(HslAdjust.Names.Where(name => settings.GetDouble(name, 0) != 0));
             }
         }
+
+        // Only for the sliders applied above: a declined one has its own note. Before grayscale, which marks
+        // the HSL names applied without using them.
+        DevelopSliders.NoteClamped(settings,
+            ToneSliders.Names.Concat(ToneCurvePanel.ParametricNames).Concat(ColorSliders.Names).Concat(HslAdjust.Names)
+                .Where(applied.Contains),
+            notes.Add);
 
         // Grayscale and the B&W mix: the last edit of the look table, so that its zero saturation follows
         // the colour sliders'. The creative look's own table runs after it, but on grey it changes only value.

@@ -44,7 +44,8 @@ public static class CameraRawSet
             foreach (string name in names) r[name] = range;
         }
 
-        Add((-DevelopSliders.Limit, DevelopSliders.Limit), [.. ToneSliders.Names, .. ColorSliders.Names]);
+        Add((-DevelopSliders.Limit, DevelopSliders.Limit),
+            [.. ToneSliders.Names, .. ToneCurvePanel.ParametricNames, .. ColorSliders.Names, .. HslAdjust.Names]);
         Add((-100, 100), "Texture", "Clarity2012", "Dehaze", "PostCropVignetteAmount", "PostCropVignetteRoundness",
             "SplitToningBalance", "ColorGradeBalance",
             "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum");

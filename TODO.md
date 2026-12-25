@@ -261,6 +261,9 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   mixer in the look.
 - [x] Grayscale mode marking all 24 HSL names applied for a non-numeric
   override: cannot happen, because `--set` rejects non-numbers.
+- [x] The four parametric regions and the 24 HSL sliders: a file value
+  outside -100 to 100 is clamped with a note when the slider is applied, and
+  `--set` outside that range is a usage error (M10 final review).
 
 ### Tests to add
 

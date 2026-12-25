@@ -46,6 +46,16 @@ public class RenderOptionsTests
         Assert.Equal(names.Order(StringComparer.Ordinal), o.Overrides!.Keys.Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public void Every_parametric_and_hsl_slider_has_the_slider_range()
+    {
+        foreach (string name in ToneCurvePanel.ParametricNames.Concat(HslAdjust.Names))
+        {
+            Assert.True(CameraRawSet.TryGetRange(name, out double min, out double max), name);
+            Assert.Equal((-100, 100), (min, max));
+        }
+    }
+
     // Every M9 slider and modifier the plan applies, at a value inside its range.
     public static TheoryData<string> M9Names => new(
     [
@@ -103,6 +113,13 @@ public class RenderOptionsTests
     [InlineData("Blacks2012")]
     [InlineData("Saturation")]
     [InlineData("Vibrance")]
+    [InlineData("ParametricShadows")]
+    [InlineData("ParametricDarks")]
+    [InlineData("ParametricLights")]
+    [InlineData("ParametricHighlights")]
+    [InlineData("HueAdjustmentRed")]
+    [InlineData("SaturationAdjustmentMagenta")]
+    [InlineData("LuminanceAdjustmentAqua")]
     public void Set_accepts_a_tone_or_colour_slider_at_the_ends_of_its_range(string name)
     {
         string[] args = ["--set", $"{name}=-100", "--set", $"{name}=100"];
@@ -226,6 +243,10 @@ public class RenderOptionsTests
     [InlineData(new[] { "a.dng", "--set", "GrayMixerRed=201" }, "from -200 to 200")]
     [InlineData(new[] { "a.dng", "--set", "Saturation=150" }, "--set Saturation expects a number from -100 to 100, got '150'")]
     [InlineData(new[] { "a.dng", "--set", "Contrast2012=-101" }, "--set Contrast2012 expects a number from -100 to 100, got '-101'")]
+    [InlineData(new[] { "a.dng", "--set", "HueAdjustmentRed=500" }, "--set HueAdjustmentRed expects a number from -100 to 100, got '500'")]
+    [InlineData(new[] { "a.dng", "--set", "LuminanceAdjustmentBlue=-101" }, "--set LuminanceAdjustmentBlue expects a number from -100 to 100")]
+    [InlineData(new[] { "a.dng", "--set", "ParametricShadows=-300" }, "--set ParametricShadows expects a number from -100 to 100, got '-300'")]
+    [InlineData(new[] { "a.dng", "--set", "ParametricHighlights=101" }, "--set ParametricHighlights expects a number from -100 to 100")]
     [InlineData(new[] { "a.dng", "--look-dir" }, "--look-dir requires a value")]
     [InlineData(new[] { "a.dng", "--look-dir", "Z:\\no\\such\\dir\\ever" }, "look directory not found")]
     [InlineData(new[] { "a.dng", "--set", "ParametricShadowSplit=-1" }, "from 0 to 100")]

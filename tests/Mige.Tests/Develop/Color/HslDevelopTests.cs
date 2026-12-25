@@ -192,6 +192,48 @@ public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
     }
 
     [GoldenFact]
+    public void In_range_hsl_values_get_no_clamp_note()
+    {
+        var plan = DevelopRenderer.Plan(Prepare("21_orientation_1"),
+            Xmp("""crs:HueAdjustmentRed="100" crs:SaturationAdjustmentBlue="-100" """), Develop);
+
+        Assert.Empty(plan.Notes);
+    }
+
+    [GoldenFact]
+    public void Out_of_range_hsl_values_are_clamped_with_a_note()
+    {
+        var n = Prepare("21_orientation_1");
+
+        var plan = DevelopRenderer.Plan(n, Xmp("""crs:HueAdjustmentRed="500" crs:LuminanceAdjustmentBlue="-150" """), Develop);
+
+        Assert.Equal(["HueAdjustmentRed 500 clamped to 100", "LuminanceAdjustmentBlue -150 clamped to -100"], plan.Notes);
+        Assert.Empty(plan.Unapplied);
+        var limit = DevelopRenderer.Plan(n, Xmp("""crs:HueAdjustmentRed="100" crs:LuminanceAdjustmentBlue="-100" """), Develop);
+        Assert.Equal(Data(limit.Settings.ProfileOverride!.LookTable!), Data(plan.Settings.ProfileOverride!.LookTable!));
+    }
+
+    [GoldenFact]
+    public void Clamp_note_is_not_given_when_hsl_is_declined()
+    {
+        var n = PreparedNegatives.WithProfile(Prepare("21_orientation_1"), null);
+
+        var plan = DevelopRenderer.Plan(n, Xmp("""crs:HueAdjustmentRed="500" """), Develop);
+
+        Assert.Equal("HSL not applied: no camera profile", Assert.Single(plan.Notes));
+    }
+
+    [GoldenFact]
+    public void Clamp_note_is_not_given_in_grayscale_where_hsl_has_no_effect()
+    {
+        var plan = DevelopRenderer.Plan(Prepare("21_orientation_1"),
+            Xmp("""crs:ConvertToGrayscale="True" crs:HueAdjustmentRed="500" """), Develop);
+
+        Assert.Empty(plan.Notes);
+        Assert.Empty(plan.Unapplied);
+    }
+
+    [GoldenFact]
     public void Desaturating_every_band_gives_grey()
     {
         string attributes = string.Concat(HueBands.Names.Select(band => $"""crs:SaturationAdjustment{band}="-100" """));

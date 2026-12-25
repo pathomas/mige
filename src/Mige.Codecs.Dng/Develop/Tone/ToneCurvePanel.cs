@@ -58,7 +58,7 @@ public static class ToneCurvePanel
     {
         problem = null;
         flattened = false;
-        double[] amounts = ParametricNames.Select(n => Math.Clamp(settings.GetDouble(n, 0) / 100, -1, 1)).ToArray();
+        double[] amounts = ParametricNames.Select(n => DevelopSliders.Unit(settings, n)).ToArray();
         if (amounts.All(a => a == 0)) return null;
 
         double s1 = Split(settings, "ParametricShadowSplit", DefaultShadowSplit);

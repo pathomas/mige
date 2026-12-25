@@ -136,9 +136,11 @@ note; look and crop problems are separate notes of their own, and so are the
 detail steps' (`sharpening: ...`, `colour noise reduction: ...`, for example a
 colour noise radius that rounds to 0) and the M9 steps' (a value clamped to
 its range, `PostCropVignetteAmount 500 clamped to 100`, or
-`post-crop vignette not applied: unknown style <v>`). A tone or colour slider
-outside -100 to 100 is clamped with the same kind of note,
-`Contrast2012 150 clamped to 100`. Under a Custom white balance that is not
+`post-crop vignette not applied: unknown style <v>`). A tone or colour slider,
+a parametric region (`ParametricShadows`, ...) or an HSL slider outside -100 to
+100 is clamped with the same kind of note, `Contrast2012 150 clamped to 100`,
+when the slider is applied (one that is declined, or HSL in grayscale, gets no
+clamp note). Under a Custom white balance that is not
 applied, a Temperature or Tint that is present is listed, whatever its value.
 `DevelopRenderer.Plan` builds the list from `CameraRawDefaults.IsActive` over
 `CameraRawDefaults.KnownSliders` (numeric sliders, with a default each; a
@@ -173,7 +175,8 @@ white-balance, detail-modifier, parametric-split, grayscale, B&W-mix and M9
 modifier names in `src/Mige.Codecs.Dng/Develop/CameraRawSet.cs`, which also
 holds the ranges of the M9 names and of the tone and colour sliders
 (Contrast2012, Highlights2012, Shadows2012, Whites2012, Blacks2012, Saturation
-and Vibrance, all -100 to 100) (`CameraRawSet.TryGetRange`); keep them in sync.
+and Vibrance), the four parametric regions and the 24 HSL sliders, all -100 to
+100 (`CameraRawSet.TryGetRange`); keep them in sync.
 
 **Fitting harness.** `tools/DevelopFit` renders the reference set through
 `DngDevelop` and reports ΔE2000 per file and per slider group, and sweeps or

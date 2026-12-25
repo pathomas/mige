@@ -30,7 +30,7 @@ public static class HslAdjust
     /// </summary>
     public static Func<double, double, double, HueSatMap.HsbModify>? Edit(DevelopSettings s, DevelopTuning t)
     {
-        var values = Names.Select(name => Math.Clamp(s.GetDouble(name, 0) / 100, -1, 1)).ToArray();
+        var values = Names.Select(name => DevelopSliders.Unit(s, name)).ToArray();
         if (values.All(value => value == 0)) return null;
 
         double hueStrength = t["Hsl.HueStrength"];
