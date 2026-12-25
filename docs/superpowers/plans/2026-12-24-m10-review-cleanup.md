@@ -202,7 +202,44 @@ Test-only, except where a test exposes a bug: then fix it in the same commit and
 - [ ] **Step 4: Docs** — `docs/develop-fit.md` documents `--exclude-name`. Its detail-fit example gains `--exclude-name -Enhanced-NR`, with one sentence on why: those files have denoising baked into the reference.
 - [ ] **Step 5: Run the full suite; commit** — `devfit: --exclude-name; pin the detail guard's failing start`. Tick the detail-fit item. Keep "drop inert duplicate files from detail-fit selection" open (not in this plan), and remove "make the fit's start score explicit" (already explicit: `Runner.cs` computes `startDeltaE` before the fit).
 
+### Task 6a: DevelopFit progress, resume, duplicate skipping and a live dashboard
+
+Added 2026-12-24 after Task 7's first fit ran blind for hours, and each attempt that ran out of memory re-did all of its work.
+
+**Files:**
+- Create: `tools/DevelopFit/Progress.cs` (the progress log, the score cache and the dashboard writer)
+- Modify: `tools/DevelopFit/Runner.cs`, `tools/DevelopFit/RunnerOptions.cs`, `docs/develop-fit.md`
+- Test: `tests/Mige.Tests/DevelopFit/RunnerTests.cs`, `tests/Mige.Tests/DevelopFit/ProgressTests.cs` (new)
+
+**Interfaces:**
+- Every run (plain run, `--sweep` or `--fit`) writes two files into `--out`:
+  - `progress.log`: one line per event, flushed at once. Events are: a case prepared (`[i/n] <name>: <status> MeanDeltaE <x>`), a duplicate skipped, a candidate scored (`pass <p> <Name=value,...>: objective <x>, MeanDeltaE <y>, <s> s, computed|cached`), a pass ended, and the run finished or failed.
+  - `dashboard.html`: written whole to a temporary file and moved into place after each event. It is self-contained, with no external scripts, styles or fonts, and reloads itself every 10 s (`<meta http-equiv="refresh" content="10">`). It shows:
+    - mode, command line, start time, last update time and elapsed time;
+    - phase (preparing i/n, pass p of N, candidates scored so far);
+    - the process working set in GB;
+    - the best objective and values so far;
+    - an inline SVG chart of the objective for each scored candidate, in order, with the best marked;
+    - a table of the prepared cases with their starting MeanDeltaE, the duplicates skipped, and the outcome or failure message.
+- A fit appends to `scores.csv` in `--out` after each candidate is scored, and flushes it. The file starts with `# identity <hex>`: a SHA-256 over the set folder, the case names in order, the proxy factor, the objective, the fitted names, every `--tune`/`--set`/`--where`/`--exclude-*` value, and the commit. After that come `key,objective,meanDeltaE,complete,seconds` rows, where `key` is `Describe(candidate)`.
+- `--resume <folder>`: before the fit starts, loads that folder's `scores.csv` into the fit's score cache. Cached candidates are not rendered again, and progress shows them as `cached`. If the identity differs, it is a usage error: `--resume: <folder> was scored with different cases or options`. A missing file is also a usage error.
+- Duplicates: after the cases are prepared, a fit or sweep scores the start values once. Any case whose Group and whose MeanDeltaE, P99DeltaE, MeanAbs, DetailRatio, Width and Height at the start values all equal an earlier case's is a duplicate. It is dropped from the fit and listed in `fit.md` and `progress.log` as `duplicate of <name>`. `--keep-duplicates` turns this off. A plain run keeps every case.
+
+- [ ] **Step 1: Write the failing tests** (on the fake sets `RunnerTests` already builds)
+  - `Fit_writes_progress_scores_and_dashboard`: after a 1-parameter fit, `progress.log` has one `prepared` line per case and one `scored` line per distinct candidate; `scores.csv` starts with `# identity ` and has one row per distinct candidate; `dashboard.html` contains `http-equiv="refresh"`, `<svg`, the best value and `finished`, and has no `http://` or `https://`.
+  - `Resume_skips_scored_candidates`: count renders through `RunnerSettings.BeforeEvaluate`. A second fit with `--resume <first out>` renders no candidate the first one scored, and reaches the same fitted values.
+  - `Resume_with_other_options_is_a_usage_error`: same folder, different `--proxy` or case list, gives the message above.
+  - `Duplicate_cases_are_scored_once`: a fake set with two identical cases scores one of them, and lists the other as `duplicate of <first>`. With `--keep-duplicates`, both are scored.
+  - `Failed_run_marks_the_dashboard_failed`: a run that throws after preparing leaves `dashboard.html` showing `failed` and the message.
+  - `ProgressTests.Dashboard_is_replaced_atomically`: the writer never leaves a partial file. The temp file is moved over the old one, and no temp files remain afterwards.
+- [ ] **Step 2: Run them** — Run: `dotnet test Mige.slnx --filter FullyQualifiedName~DevelopFit`. Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.** Read the `dataviz` skill before writing the chart (use the Skill tool if it is available). Keep the dashboard plain and legible. Rewriting it must cost under 50 ms for 1000 candidates.
+- [ ] **Step 4: Docs** — `docs/develop-fit.md` documents `progress.log`, `dashboard.html`, `scores.csv`, `--resume`, `--keep-duplicates`, and how to watch a long fit: open `<out>\dashboard.html` in a browser.
+- [ ] **Step 5: Run the full suite; commit** — `devfit: progress log, live dashboard, resumable fits, duplicate cases scored once`. In the TODO item, tick "drop inert duplicate files from detail-fit selection".
+
 ### Task 7: Refit local Highlights/Shadows with a wider radius
+
+**Run it visibly (added with Task 6a).** The controller starts every long DevelopFit run in a Terminal tab the user can see, and opens `<out>\dashboard.html` in the browser pane. A fit that runs out of memory is restarted with `--resume <out>` into a new `--out`. The implementer does Steps 1, 3 (analysis), 4 and 5. Its no-change check is already done: `m10-a0` matched `m9-a1` on all 266 rows, and that run stands as the current-defaults run.
 
 Long-running (expect 3–6 h). Run DevelopFit in the background and do not poll it.
 
