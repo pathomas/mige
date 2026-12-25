@@ -958,4 +958,92 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains("inside the set folder", _error.ToString());
         Assert.Empty(Directory.EnumerateFileSystemEntries(Set));
     }
+
+    private const string ToneColumns = "CoarseDeltaE,BlockFactor,LumaShift,ContrastRatio,Q10,Q20,Q30,Q40,Q50,Q60,Q70,Q80,Q90";
+
+    private static readonly string[] ToneNames = ToneColumns.Split(',');
+
+    [GoldenFact]
+    public void Tone_report_adds_columns_only_when_asked()
+    {
+        Case("a", Plain);
+
+        Assert.Equal(0, Run());
+        Assert.Equal(Header, File.ReadLines(Path.Combine(Out, "results.csv")).First());
+        Assert.False(File.Exists(Path.Combine(Out, "tone.md")));
+
+        Assert.Equal(0, Run("--tone-report"));
+        Assert.Equal(Header + "," + ToneColumns, File.ReadLines(Path.Combine(Out, "results.csv")).First());
+        var row = Assert.Single(Csv("results.csv"));
+        Assert.Equal("1", row["BlockFactor"]); // the sample is under 300 px
+        Assert.Equal(9, ToneNames.Skip(4).Count(n => row[n].Length > 0));
+        Assert.True(File.Exists(Path.Combine(Out, "tone.md")));
+
+        // A sweep reports tone too, at the last value swept.
+        File.Delete(Path.Combine(Out, "tone.md"));
+        Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0:1:0.5", "--tone-report"));
+        Assert.Equal(Header + "," + ToneColumns, File.ReadLines(Path.Combine(Out, "results.csv")).First());
+        Assert.Contains("Tone.ContrastStrength=1", Text("tone.md"));
+        Assert.Contains("| all | 1 |", Text("tone.md"));
+    }
+
+    [GoldenFact]
+    public void Skipped_case_has_empty_tone_cells()
+    {
+        Case("a", Plain);
+        File.Copy(Path.Combine(Set, "a.dng"), Path.Combine(Set, "unpaired.dng"));
+
+        Assert.Equal(0, Run("--tone-report"));
+
+        var rows = Csv("results.csv");
+        Assert.Equal(["Compared", "NoReference"], rows.Select(r => r["Status"]));
+        Assert.All(ToneNames, n => Assert.NotEqual("", rows[0][n]));
+        Assert.All(ToneNames, n => Assert.Equal("", rows[1][n]));
+        Assert.Equal(13, ToneNames.Length);
+    }
+
+    [Fact]
+    public void Tone_report_with_fit_is_a_usage_error()
+    {
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--tone-report"));
+
+        Assert.Contains("error: --tone-report: only a plain run or a sweep can report tone", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
+    public void Tone_report_groups_cases()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+        Case("c", Plain);
+        Case("d", Plain);
+        Sidecar("b", "crs:Contrast2012=\"10\"");
+        Sidecar("c", "crs:LensProfileEnable=\"1\"");
+        MakeHdr(Path.Combine(Set, "d.dng"));
+
+        Assert.Equal(0, Run("--tone-report"));
+
+        var lines = Text("tone.md").ReplaceLineEndings("\n").Split('\n');
+        Assert.Contains("| Group | Files | MeanDeltaE | CoarseDeltaE | LumaShift | ContrastRatio | Q10 | Q20 | Q30 | Q40 | Q50 | Q60 "
+            + "| Q70 | Q80 | Q90 |", lines);
+        string[] groups = ["all", "tone sliders", "no tone sliders", "LensProfileEnable", "no LensProfileEnable", "Hdr", "not Hdr"];
+        int[] files = [4, 1, 3, 1, 3, 1, 3];
+        var table = lines.Where(l => l.StartsWith("| ", StringComparison.Ordinal) && !l.StartsWith("| Group ", StringComparison.Ordinal))
+            .Select(l => l.Trim('|').Split('|').Select(c => c.Trim()).ToArray())
+            .ToList();
+        Assert.Equal(groups, table.Select(r => r[0]));
+        Assert.Equal(files.Select(f => f.ToString(System.Globalization.CultureInfo.InvariantCulture)), table.Select(r => r[1]));
+        Assert.All(table, r =>
+        {
+            Assert.Equal(15, r.Length);
+            Assert.All(r.Skip(2), cell => Assert.NotEqual("", cell));
+        });
+
+        // The effective settings decide: with --set every case has a tone slider, and a group with no case has no row.
+        Assert.Equal(0, Run("--tone-report", "--set", "Exposure2012=0.5"));
+        string tone = Text("tone.md");
+        Assert.Contains("| tone sliders | 4 |", tone);
+        Assert.DoesNotContain("| no tone sliders |", tone);
+    }
 }

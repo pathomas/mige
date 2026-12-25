@@ -23,7 +23,7 @@ internal sealed class RunnerOptions
                    [--exclude-setting <crs name>]... [--where Name=value]... [--set Name=value]...
                    [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
                    [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
-                   [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict]
+                   [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict] [--tone-report]
         """;
 
     private const int DefaultProxy = 4;
@@ -58,6 +58,8 @@ internal sealed class RunnerOptions
     /// <summary><c>--resume</c>: the folder whose <c>scores.csv</c> a fit starts from.</summary>
     public string? Resume { get; private set; }
     public bool Strict { get; private set; }
+    /// <summary><c>--tone-report</c>: <c>results.csv</c> gains the <see cref="ToneMetrics"/> columns, and <c>tone.md</c> is written.</summary>
+    public bool ToneReport { get; private set; }
 
     /// <exception cref="UsageException">The arguments are not valid.</exception>
     public static RunnerOptions Parse(string[] args)
@@ -136,6 +138,7 @@ internal sealed class RunnerOptions
                 case "--keep-duplicates": options.KeepDuplicates = true; break;
                 case "--resume": options.Resume = Value(); break;
                 case "--strict": options.Strict = true; break;
+                case "--tone-report": options.ToneReport = true; break;
                 default:
                     if (arg.StartsWith('-')) throw new UsageException($"unknown option '{arg}'");
                     if (options.SetFolder.Length > 0) throw new UsageException($"unexpected argument '{arg}'");
@@ -156,6 +159,8 @@ internal sealed class RunnerOptions
         }
 
         if (options.Resume is not null && options.Fit.Count == 0) throw new UsageException("--resume needs --fit");
+        // A fit's renders are proxies of changing candidates, so their tone figures would mislead.
+        if (options.ToneReport && options.Fit.Count > 0) throw new UsageException("--tone-report: only a plain run or a sweep can report tone");
         if (options.SaveRenders && options.Sweep is not null) throw new UsageException("--save-renders cannot be used with --sweep");
         return options;
     }

@@ -13,6 +13,9 @@ internal sealed record ResultRow(ReferenceCase Case, string Status)
 {
     /// <summary>The comparison, when the status is "Compared".</summary>
     public ImageComparison? Metrics { get; init; }
+
+    /// <summary>The tone comparison, when the status is "Compared" and the run has <c>--tone-report</c>.</summary>
+    public ToneComparison? Tone { get; init; }
     public int? Width { get; init; }
     public int? Height { get; init; }
     public bool? Hdr { get; init; }
@@ -57,11 +60,22 @@ internal sealed record Aggregate(int Files, double MeanDeltaE, double P99DeltaE,
         values.Where(double.IsFinite).DefaultIfEmpty(double.NaN).Average();
 }
 
+/// <summary>
+/// One compared case of <c>tone.md</c>, with the groups it belongs to: whether a tone slider or
+/// <c>LensProfileEnable</c> is active in its effective settings, and whether it renders as HDR.
+/// </summary>
+internal sealed record ToneRow(string Name, ImageComparison Metrics, ToneComparison Tone, bool ToneSliders, bool LensProfile, bool Hdr);
+
 /// <summary>The files the tool writes: UTF-8 (no BOM), invariant culture.</summary>
 internal static class Reports
 {
     public const string ResultsHeader =
         "Name,Group,Status,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio,Width,Height,Hdr,RefColorSpace,Proxy,Tuning,Overrides,Reason";
+
+    /// <summary>The columns <c>--tone-report</c> adds to <see cref="ResultsHeader"/>.</summary>
+    public const string ToneHeader = "CoarseDeltaE,BlockFactor,LumaShift,ContrastRatio,Q10,Q20,Q30,Q40,Q50,Q60,Q70,Q80,Q90";
+
+    private const int ToneColumns = 13;
 
     public const string SweepHeader = "Value,Files,MeanDeltaE,P99DeltaE,MeanAbs,DetailRatio";
 
@@ -76,10 +90,11 @@ internal static class Reports
         return writer;
     }
 
-    public static void WriteRow(StreamWriter csv, ResultRow row, string tuning, string overrides)
+    /// <summary>With <paramref name="tone"/>, the row ends in the <see cref="ToneHeader"/> cells, empty unless compared.</summary>
+    public static void WriteRow(StreamWriter csv, ResultRow row, string tuning, string overrides, bool tone = false)
     {
         var m = row.Metrics;
-        csv.WriteLine(string.Join(',', new[]
+        IEnumerable<string> cells = new[]
         {
             row.Case.Name,
             row.Case.Group,
@@ -96,8 +111,64 @@ internal static class Reports
             tuning,
             overrides,
             row.Reason,
-        }.Select(Escape)));
+        };
+        if (tone) cells = cells.Concat(ToneCells(row.Tone));
+        csv.WriteLine(string.Join(',', cells.Select(Escape)));
         csv.Flush();
+    }
+
+    private static IEnumerable<string> ToneCells(ToneComparison? t)
+    {
+        if (t is null) return Enumerable.Repeat("", ToneColumns);
+        return new[] { Number(t.CoarseDeltaE), t.BlockFactor.ToString(CultureInfo.InvariantCulture), Number(t.LumaShift), Number(t.ContrastRatio) }
+            .Concat(t.QuantileShift.Select(q => Number(q)));
+    }
+
+    /// <summary>
+    /// <c>tone.md</c>: the means of the tone metrics per group, a group only when it has cases. <paramref name="scope"/>
+    /// says what the figures are of. NaN values (a flat reference's ContrastRatio) are left out of the means.
+    /// </summary>
+    public static void WriteToneReport(string path, IReadOnlyList<string> args, string scope, IReadOnlyList<ToneRow> rows)
+    {
+        var text = new StringBuilder();
+        text.AppendLine("# DevelopFit tone report").AppendLine();
+        text.AppendLine($"Command: `DevelopFit {CommandLine(args)}`");
+        text.AppendLine($"Commit: {Commit()}");
+        text.AppendLine(scope);
+        text.AppendLine().AppendLine("| Group | Files | MeanDeltaE | CoarseDeltaE | LumaShift | ContrastRatio | Q10 | Q20 | Q30 | Q40 | Q50 | Q60 "
+            + "| Q70 | Q80 | Q90 |");
+        text.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+        (string Name, Func<ToneRow, bool> Member)[] groups =
+        [
+            ("all", _ => true),
+            ("tone sliders", r => r.ToneSliders),
+            ("no tone sliders", r => !r.ToneSliders),
+            ("LensProfileEnable", r => r.LensProfile),
+            ("no LensProfileEnable", r => !r.LensProfile),
+            ("Hdr", r => r.Hdr),
+            ("not Hdr", r => !r.Hdr),
+        ];
+        foreach (var (name, member) in groups)
+        {
+            var members = rows.Where(member).ToList();
+            if (members.Count == 0) continue;
+
+            var cells = new List<string>
+            {
+                name,
+                members.Count.ToString(CultureInfo.InvariantCulture),
+                Number(Mean(members.Select(r => r.Metrics.MeanDeltaE))),
+                Number(Mean(members.Select(r => r.Tone.CoarseDeltaE))),
+                Number(Mean(members.Select(r => r.Tone.LumaShift))),
+                Number(Mean(members.Select(r => r.Tone.ContrastRatio))),
+            };
+            for (int i = 0; i < 9; i++) cells.Add(Number(Mean(members.Select(r => r.Tone.QuantileShift[i]))));
+            text.AppendLine($"| {string.Join(" | ", cells)} |");
+        }
+
+        File.WriteAllText(path, text.ToString(), Utf8);
+
+        static double Mean(IEnumerable<double> values) => values.Where(double.IsFinite).DefaultIfEmpty(double.NaN).Average();
     }
 
     public static void WriteSweepRow(StreamWriter csv, double value, Aggregate a)

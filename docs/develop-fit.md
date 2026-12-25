@@ -48,7 +48,7 @@ DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <na
            [--exclude-setting <crs name>]... [--where Name=value]... [--set Name=value]...
            [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
            [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
-           [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict]
+           [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict] [--tone-report]
 ```
 
 **Run:** every case at full size, at the default coefficients (or those given
@@ -126,6 +126,8 @@ Other options:
   "Duplicate cases" below).
 - `--resume <folder>` (fit only) starts from the scores in `<folder>\scores.csv`
   (see "Resuming a fit" below).
+- `--tone-report` (plain run or sweep, not with `--fit`) adds the tone
+  columns to `results.csv` and writes `tone.md` (see "Tone report" below).
 - `--strict` exits 1 when a case failed. Without it, a file that cannot be
   rendered is a `Failed` row and the run carries on. Usage errors exit 2.
 
@@ -262,6 +264,7 @@ Everything goes to `--out`, as UTF-8 with invariant-culture numbers.
 | `results.csv` | One row per selected case, flushed as it is written, so an interrupted run or sweep keeps the rows it reached. A fit writes it only in its final full-size run. |
 | `summary.md` | Command, commit, date, the per-group table, and lists of skipped, failed, excluded and uncompared files, proxy fallbacks, unapplied settings and sidecar notes. Written at the end. |
 | `sweep-<Name>.csv` | Sweep only: one row per value with the means over the cases. |
+| `tone.md` | With `--tone-report` only: the tone metrics per group (see "Tone report"). Written at the end. |
 | `fit.md` | Fit only: the objective, the duplicates left out, then per pass the values, the objective and the mean `MeanDeltaE`, and the `--tune` arguments that reproduce the result. |
 
 A fit interrupted before its final run leaves `progress.log`, `dashboard.html`,
@@ -313,6 +316,53 @@ Metrics (lower is better, except `DetailRatio`, where 1 is the target):
 
 A group's figure, and "all", is the mean over its compared, non-excluded
 files.
+
+## Tone report
+
+`MeanDeltaE` punishes a render wherever it does not line up with its
+reference pixel for pixel (uncorrected lens distortion, resampling, the
+reference's sharpening), and a flatter render scores better there whatever
+its tone. `--tone-report` measures tone in ways that do not need the two to
+line up. It is valid with a plain run and with `--sweep`; with `--fit` it is a
+usage error, because a fit's renders are proxies of changing candidates.
+Without it, every report is exactly as it would be otherwise.
+
+With it, `results.csv` gains these columns after `Reason`:
+
+```
+CoarseDeltaE,BlockFactor,LumaShift,ContrastRatio,Q10,Q20,Q30,Q40,Q50,Q60,Q70,Q80,Q90
+```
+
+They are empty for a case that was not compared (skipped, failed, no
+reference). Each is computed over the same top-left overlap as `MeanDeltaE`,
+with L* from the same sRGB to CIELAB conversion:
+
+- `BlockFactor`: `k = max(1, round(max(W, H) / 200))`, so an image whose
+  longest side is under 300 px has 1.
+- `CoarseDeltaE`: the mean CIEDE2000 between the two images, each first
+  reduced by averaging every `k×k` block of 8-bit codes, rounded to the
+  nearest code. A partial last row or column of blocks is dropped. At `k` 1
+  it equals `MeanDeltaE`.
+- `LumaShift`: mean L* of the render minus mean L* of the reference (above 0:
+  the render is brighter).
+- `ContrastRatio`: the standard deviation of the render's L* over that of the
+  reference's (above 1: the render has more contrast). Empty when the
+  reference is flat (a standard deviation below 1e-9).
+- `Q10` to `Q90`: the render's L* minus the reference's at the quantiles 0.1
+  to 0.9, read from L* histograms with bins 0.1 wide over [0, 100]: the
+  lower edge of the bin where the running count first reaches the quantile.
+
+`tone.md` has one table row for each of these groups that has cases: `all`,
+`tone sliders` and `no tone sliders` (any of Exposure2012, Contrast2012,
+Highlights2012, Shadows2012, Whites2012 or Blacks2012 active in the effective
+settings, the `--set` overrides on top), `LensProfileEnable` and `no
+LensProfileEnable` (the same test), and `Hdr` and `not Hdr`. Each row gives the
+file count and the means of `MeanDeltaE`, `CoarseDeltaE`, `LumaShift`,
+`ContrastRatio` (a flat reference left out) and `Q10` to `Q90`, over the
+compared, non-excluded cases. After a plain run it is of the full-size
+renders. After a sweep it is of the **last value swept**, on the proxies
+(duplicates left out), while `results.csv`'s tone columns, like its other
+metrics, are of the starting values.
 
 ## Proxies
 

@@ -356,6 +356,12 @@ public static class Runner
                 if (scores is not null) return RunFit(scores, orphans);
 
                 var rows = RunFullSize(options.Tuning, proxies: null);
+                if (options.ToneReport)
+                {
+                    WriteToneReport("Tone metrics of the full-size renders.",
+                        rows.Where(r => r.Aggregated && r.Tone is not null).Select(r => ToneRowOf(r.Case, r.Metrics!, r.Tone!, r.Hdr == true)));
+                }
+
                 return Finish(rows, orphans, proxy: null);
             }
             catch (Exception ex)
@@ -400,7 +406,7 @@ public static class Runner
             if (options.SaveRenders) Directory.CreateDirectory(Out("renders"));
 
             var rows = new List<ResultRow>();
-            using var csv = Reports.CreateCsv(Out("results.csv"), Reports.ResultsHeader);
+            using var csv = Reports.CreateCsv(Out("results.csv"), ResultsHeader);
             foreach (var listed in cases)
             {
                 var item = duplicates?.GetValueOrDefault(listed.Name) is { } of ? listed with { ExcludeReason = $"duplicate of {of}" } : listed;
@@ -419,7 +425,9 @@ public static class Runner
                     if (item.JpegPath is { } jpeg)
                     {
                         var reference = ColorMetrics.LoadJpeg(jpeg, out string colorSpace);
-                        row = Compared(row, ColorMetrics.Compare(image, reference)) with { RefColorSpace = colorSpace };
+                        var metrics = ColorMetrics.Compare(image, reference);
+                        row = Compared(row, metrics) with { RefColorSpace = colorSpace };
+                        if (options.ToneReport && metrics.Status == "Compared") row = row with { Tone = ToneMetrics.Compare(image, reference) };
                     }
                 }
                 catch (Exception ex) when (IsCaseFailure(ex))
@@ -466,8 +474,14 @@ public static class Runner
                         else
                         {
                             var (held, decision) = ChooseProxy(item, negative, settings, reference, full, baseline);
-                            var metrics = ColorMetrics.Compare(RenderHeld(held, start), held.Reference);
+                            var image = RenderHeld(held, start);
+                            var metrics = ColorMetrics.Compare(image, held.Reference);
                             row = Compared(row, metrics) with { Proxy = decision };
+                            if (options.ToneReport && metrics.Status == "Compared")
+                            {
+                                row = row with { Tone = ToneMetrics.Compare(image, held.Reference) };
+                            }
+
                             if (metrics.Status == "Compared")
                             {
                                 long factor = ReferenceEquals(held.Negative, negative) ? 1 : options.Proxy;
@@ -577,7 +591,7 @@ public static class Runner
         {
             List<Prepared> prepared;
             List<ResultRow> rows;
-            using (var results = Reports.CreateCsv(Out("results.csv"), Reports.ResultsHeader))
+            using (var results = Reports.CreateCsv(Out("results.csv"), ResultsHeader))
             {
                 (prepared, rows) = PrepareProxies(results);
             }
@@ -586,20 +600,48 @@ public static class Runner
             // results.csv was written before the duplicates were known; the summary's means leave them out.
             rows = AsExcluded(rows, duplicates);
             using var csv = Reports.CreateCsv(Out($"sweep-{sweep.Name}.csv"), Reports.SweepHeader);
+            // tone.md is of the last value swept; only it is measured for tone.
+            var tones = options.ToneReport ? new List<ToneRow>() : null;
+            var hdr = rows.ToDictionary(r => r.Case.Name, r => r.Hdr == true, StringComparer.Ordinal);
             for (int k = 0; k < sweep.Values.Count; k++)
             {
                 double value = sweep.Values[k];
                 _progress.Phase($"value {k + 1} of {sweep.Values.Count}");
                 var clock = Stopwatch.StartNew();
-                var aggregate = Aggregate.Of(Evaluate(prepared, options.Tuning.With(sweep.Name, value)).Comparisons);
+                Action<Prepared, ImageComparison, ToneComparison>? onTone = tones is not null && k == sweep.Values.Count - 1
+                    ? (held, metrics, tone) => tones.Add(ToneRowOf(held.Case, metrics, tone, hdr[held.Case.Name]))
+                    : null;
+                var aggregate = Aggregate.Of(Evaluate(prepared, options.Tuning.With(sweep.Name, value), onTone).Comparisons);
                 _progress.Scored("sweep", $"{sweep.Name}={Text(value)}", aggregate.MeanDeltaE, aggregate.MeanDeltaE,
                     clock.Elapsed.TotalSeconds, cached: false);
                 Reports.WriteSweepRow(csv, value, aggregate);
                 output.WriteLine($"{sweep.Name}={Text(value)}: MeanDeltaE {Reports.Number(aggregate.MeanDeltaE)} over {aggregate.Files} files");
             }
 
+            if (tones is not null)
+            {
+                WriteToneReport($"Tone metrics at {sweep.Name}={Text(sweep.Values[^1])}, the last value swept, on proxies at 1/{options.Proxy} "
+                    + "size (full size for the proxy fallbacks).", tones);
+            }
+
             return Finish(rows, orphans, options.Proxy);
         }
+
+        private string ResultsHeader => options.ToneReport ? $"{Reports.ResultsHeader},{Reports.ToneHeader}" : Reports.ResultsHeader;
+
+        // The tone sliders, active as a case's group names are: in its effective settings, the --set overrides on top.
+        private static readonly string[] ToneSliders =
+            ["Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012"];
+
+        private ToneRow ToneRowOf(ReferenceCase item, ImageComparison metrics, ToneComparison tone, bool hdr)
+        {
+            var settings = ReferenceSet.Settings(item.DngPath, _ => { }).With(options.Overrides);
+            return new ToneRow(item.Name, metrics, tone,
+                ToneSliders.Any(n => CameraRawDefaults.IsActive(settings, n)), CameraRawDefaults.IsActive(settings, "LensProfileEnable"), hdr);
+        }
+
+        private void WriteToneReport(string scope, IEnumerable<ToneRow> rows) =>
+            Reports.WriteToneReport(Out("tone.md"), args, scope, rows.ToList());
 
         /// <summary>The identity of a fit's scores and what <c>--resume</c> loaded, for <see cref="RunFit"/>.</summary>
         private sealed record FitScores(string Identity, IReadOnlyList<string> Parts, Dictionary<string, ScoreEntry> Cache);
@@ -807,8 +849,10 @@ public static class Runner
             yield return $"commit {Reports.Commit(dirty: false)}";
         }
 
-        // The comparisons of the held cases; Complete is false when one failed to render or compare.
-        private (List<ImageComparison> Comparisons, bool Complete) Evaluate(IReadOnlyList<Prepared> prepared, DevelopTuning tuning)
+        // The comparisons of the held cases; Complete is false when one failed to render or compare. With onTone, each
+        // compared case is also measured for tone.
+        private (List<ImageComparison> Comparisons, bool Complete) Evaluate(
+            IReadOnlyList<Prepared> prepared, DevelopTuning tuning, Action<Prepared, ImageComparison, ToneComparison>? onTone = null)
         {
             var render = Options(tuning);
             var comparisons = new List<ImageComparison>(prepared.Count);
@@ -817,8 +861,13 @@ public static class Runner
                 try
                 {
                     limits.BeforeEvaluate?.Invoke(held.Case.Name);
-                    var metrics = ColorMetrics.Compare(RenderHeld(held, render), held.Reference);
-                    if (metrics.Status == "Compared") comparisons.Add(metrics);
+                    var image = RenderHeld(held, render);
+                    var metrics = ColorMetrics.Compare(image, held.Reference);
+                    if (metrics.Status == "Compared")
+                    {
+                        comparisons.Add(metrics);
+                        onTone?.Invoke(held, metrics, ToneMetrics.Compare(image, held.Reference));
+                    }
                 }
                 catch (Exception ex) when (IsCaseFailure(ex))
                 {
@@ -864,7 +913,7 @@ public static class Runner
         private void Add(List<ResultRow> rows, StreamWriter? csv, ResultRow row, DevelopTuning tuning, string kind)
         {
             rows.Add(row);
-            if (csv is not null) Reports.WriteRow(csv, row, Describe(tuning), Describe(options.Overrides));
+            if (csv is not null) Reports.WriteRow(csv, row, Describe(tuning), Describe(options.Overrides), options.ToneReport);
             string line = $"[{rows.Count}/{cases.Count}] {row.Case.Name}: {row.Status}"
                 + (row.Metrics is { } m ? $" MeanDeltaE {Reports.Number(m.MeanDeltaE)}" : "")
                 + (row.Problem is { } problem ? $" ({problem})" : "");
