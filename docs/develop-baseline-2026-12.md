@@ -884,7 +884,9 @@ DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m10-tone-d --limit 16 
 ```
 
 36 of M9's 39 files, after 3 `-2` duplicates (scored once and left out), objective the mean
-`MeanDeltaE` at the proxies:
+`MeanDeltaE` at proxy factor 4. Only 8 of the 36 cases were proxied; the other 28 failed the
+proxy check (proxy mean ΔE2000 above 1) and were scored at full size (`Proxy` column `full:...`
+in the fit's `results.csv`):
 
 | Pass | ToneRadius | ToneEpsilon | ToneBlend | Objective |
 |---|---:|---:|---:|---:|
@@ -914,8 +916,9 @@ for a fall of at least 0.02 on the tone files; 0.0196 is below it, so the
 refit is rejected and the wider bound is kept for a later fit.
 
 The shortfall is in-sample against out-of-sample, not proxy against full
-size. On the 36 fit cases the fit gained 0.0396 on the proxies and 0.0385 at
-full size (8.2758 to 8.2373). The other 136 tone files gained only 0.0146.
+size. On the 36 fit cases the fit gained 0.0396 on its objective (proxy factor
+4, with 8 cases proxied and 28 at full size) and 0.0385 with all 36 at full
+size (8.2758 to 8.2373). The other 136 tone files gained only 0.0146.
 So a fit on a subset overstates the gain on the whole set, and a refit is
 judged on the whole set. Separately, on the tiny test set of M10 Task 6a,
 proxies did move the optimum, so a proxy gain must still be confirmed at
