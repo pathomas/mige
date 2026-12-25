@@ -755,6 +755,63 @@ public sealed class RunnerTests : IDisposable
         Assert.DoesNotContain(Log(Out), l => l.Contains(" prepared ", StringComparison.Ordinal)); // refused before preparing
     }
 
+    // A candidate's key holds only the overrides: scores made under other defaults or ranges must not be reused.
+    [GoldenTheory]
+    [InlineData("Default")]
+    [InlineData("Max")]
+    public void Resume_after_a_tuning_registry_change_is_a_usage_error(string field)
+    {
+        ThreeCases();
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+        var changed = DevelopTuning.Known
+            .Select((p, i) => i != 0 ? p : field == "Default" ? p with { Default = (p.Default + p.Max) / 2 } : p with { Max = p.Max + 1 })
+            .ToList();
+
+        Assert.Equal(2, Run(new RunnerSettings { IdentityTuning = changed }, "--fit", "Tone.ContrastStrength", "--resume", first));
+
+        Assert.Contains($"error: --resume: {first} was scored with different cases or options", _error.ToString());
+    }
+
+    [GoldenFact]
+    public void Fit_into_a_folder_with_scores_needs_resume()
+    {
+        Case("a", Plain);
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string[] scores = File.ReadAllLines(Path.Combine(Out, "scores.csv"));
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+
+        Assert.Contains($"already holds scores: add --resume {Out}", _error.ToString());
+        Assert.Equal(scores, File.ReadAllLines(Path.Combine(Out, "scores.csv")));
+    }
+
+    // A crash can cut the last row short: that candidate alone is scored again.
+    [GoldenFact]
+    public void Resume_rescores_a_torn_last_row()
+    {
+        ThreeCases();
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string path = Path.Combine(Out, "scores.csv");
+        string[] lines = File.ReadAllLines(path);
+        string torn = lines[^1];
+        File.WriteAllText(path, string.Join("\n", lines[..^1]) + "\n" + torn[..(torn.Length / 2)]);
+        int renders = 0;
+
+        Assert.Equal(0, Run(new RunnerSettings { BeforeEvaluate = _ => renders++ },
+            "--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", Out));
+
+        Assert.Equal(3, renders);
+        string key = torn.Split(',')[0];
+        Assert.Single(Log(Out), l => l.EndsWith(", computed", StringComparison.Ordinal));
+        Assert.Contains(Log(Out), l => l.Contains($" {key.Replace(';', ',')}: ", StringComparison.Ordinal) && l.EndsWith(", computed"));
+        string[] after = File.ReadAllLines(path);
+        Assert.Equal(lines[..^1], after[..^1]);
+        Assert.StartsWith(key + ",", after[^1]);
+        Assert.Equal(lines.Length, after.Length);
+    }
+
     [GoldenFact]
     public void Resume_without_scores_is_a_usage_error()
     {
@@ -785,9 +842,12 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains("- b: duplicate of a", Text("fit.md"));
         Assert.Contains("Cases: 2.", Text("fit.md"));
         Assert.Contains("duplicate of a", Text("dashboard.html"));
-        Assert.Equal(["a", "b", "c"], Names()); // the full-size run still renders every case
+        Assert.Equal(["a", "b", "c"], Names()); // the full-size run still renders every case...
+        Assert.Equal("excluded: duplicate of a", Csv("results.csv")[1]["Reason"]); // ...but leaves b out of the means
+        Assert.Contains("| all | 2 |", Text("summary.md"));
 
         rendered.Clear();
+        Directory.Delete(Out, recursive: true);
         Assert.Equal(0, Run(settings, "--fit", "Tone.ContrastStrength", "--iterations", "1", "--keep-duplicates"));
 
         Assert.Contains("b", rendered);
@@ -804,6 +864,7 @@ public sealed class RunnerTests : IDisposable
         Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
 
         Assert.Equal("1", Assert.Single(Csv("sweep-Tone.ContrastStrength.csv"))["Files"]);
+        Assert.Contains("| all | 1 |", Text("summary.md"));
         Assert.Contains(Log(Out), l => l.EndsWith(" duplicate b: duplicate of a", StringComparison.Ordinal));
         Assert.Contains(Log(Out), l => l.Contains(" scored sweep Tone.ContrastStrength=0.5: ", StringComparison.Ordinal));
     }

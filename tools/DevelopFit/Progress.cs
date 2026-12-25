@@ -63,6 +63,10 @@ internal static class ScoresFile
         return scores;
     }
 
+    /// <summary>True when <paramref name="path"/> exists and has a score row after its two header lines.</summary>
+    public static bool HasScores(string path) =>
+        File.Exists(path) && File.ReadLines(path, Reports.Utf8).Skip(2).Any(line => line.Length > 0);
+
     /// <summary>A new <c>scores.csv</c> with its identity, the columns and the carried scores written.</summary>
     public static StreamWriter Create(string path, string identity, IReadOnlyDictionary<string, ScoreEntry> carried)
     {

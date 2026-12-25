@@ -32,6 +32,13 @@ public sealed record RunnerSettings
     /// case that was prepared fail to render, which no input file can do.
     /// </summary>
     internal Action<string>? BeforeEvaluate { get; init; }
+
+    /// <summary>
+    /// The tuning registry as the identity of <c>scores.csv</c> records it. A test changes it to stand in for code
+    /// whose defaults or ranges changed between a fit and its <c>--resume</c>; the render always uses
+    /// <see cref="DevelopTuning.Known"/>.
+    /// </summary>
+    internal IReadOnlyList<TuningParameter> IdentityTuning { get; init; } = DevelopTuning.Known;
 }
 
 /// <summary>The DevelopFit command: a plain run, a sweep or a fit over a reference folder.</summary>
@@ -366,15 +373,18 @@ public static class Runner
         }
 
         // Every selected case at full size, one row each in results.csv.
-        private List<ResultRow> RunFullSize(DevelopTuning tuning, IReadOnlyDictionary<string, string>? proxies)
+        // duplicates: the cases a fit left out, by name, with the case each duplicates; rendered, but excluded from the means.
+        private List<ResultRow> RunFullSize(
+            DevelopTuning tuning, IReadOnlyDictionary<string, string>? proxies, IReadOnlyDictionary<string, string>? duplicates = null)
         {
             var render = Options(tuning);
             if (options.SaveRenders) Directory.CreateDirectory(Out("renders"));
 
             var rows = new List<ResultRow>();
             using var csv = Reports.CreateCsv(Out("results.csv"), Reports.ResultsHeader);
-            foreach (var item in cases)
+            foreach (var listed in cases)
             {
+                var item = duplicates?.GetValueOrDefault(listed.Name) is { } of ? listed with { ExcludeReason = $"duplicate of {of}" } : listed;
                 ResultRow row;
                 try
                 {
@@ -553,7 +563,9 @@ public static class Runner
                 (prepared, rows) = PrepareProxies(results);
             }
 
-            (prepared, _) = DropDuplicates(prepared, rows);
+            (prepared, var duplicates) = DropDuplicates(prepared, rows);
+            // results.csv was written before the duplicates were known; the summary's means leave them out.
+            rows = AsExcluded(rows, duplicates);
             using var csv = Reports.CreateCsv(Out($"sweep-{sweep.Name}.csv"), Reports.SweepHeader);
             for (int k = 0; k < sweep.Values.Count; k++)
             {
@@ -577,6 +589,13 @@ public static class Runner
             var cache = options.Resume is { } folder
                 ? ScoresFile.Load(folder, identity)
                 : new Dictionary<string, ScoreEntry>(StringComparer.Ordinal);
+            if (options.Resume is null && ScoresFile.HasScores(Out(ScoresFile.FileName)))
+            {
+                throw new UsageException(
+                    $"{Out(ScoresFile.FileName)} already holds scores: add --resume {options.OutFolder} to go on from them, "
+                    + "or use another --out");
+            }
+
             using var scores = ScoresFile.Create(Out(ScoresFile.FileName), identity, cache);
 
             var (prepared, baseRows) = PrepareProxies(csv: null);
@@ -699,13 +718,24 @@ public static class Runner
 
             var proxies = baseRows.ToDictionary(r => r.Case.Name, r => r.Proxy, StringComparer.Ordinal);
             prepared.Clear(); // the full-size run does not need them
-            return Finish(RunFullSize(tuning, proxies), orphans, proxy: null);
+            var left = duplicates.ToDictionary(d => d.Name, d => d.Of, StringComparer.Ordinal);
+            return Finish(RunFullSize(tuning, proxies, left), orphans, proxy: null);
 
             string Values(DevelopTuning t) => string.Join(", ", options.Fit.Select(n => $"{n}={Text(t[n])}"));
             string Csv(DevelopTuning t) => string.Join(',', options.Fit.Select(n => $"{n}={Text(t[n])}"));
         }
 
-        // What a fit's scores depend on, besides the code: a resumed fit must match all of it.
+        private static List<ResultRow> AsExcluded(List<ResultRow> rows, List<(string Name, string Of)> duplicates)
+        {
+            var of = duplicates.ToDictionary(d => d.Name, d => d.Of, StringComparer.Ordinal);
+            return rows.Select(r => of.TryGetValue(r.Case.Name, out string? first)
+                ? r with { Case = r.Case with { ExcludeReason = $"duplicate of {first}" } }
+                : r).ToList();
+        }
+
+        // What a fit's scores depend on: a resumed fit must match all of it. The code is named by the commit and by
+        // the builds of the assemblies that render (MVIDs; deterministic builds change them only with the code), and
+        // the registry's defaults and ranges, which a candidate's key does not hold, are listed too.
         private IEnumerable<string> IdentityParts()
         {
             yield return $"set {Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.SetFolder))}";
@@ -723,6 +753,23 @@ public static class Runner
             foreach (string text in options.ExcludeNames) yield return $"exclude-name {text}";
             foreach (string name in options.ExcludeSettings) yield return $"exclude-setting {name}";
             yield return $"keep-duplicates {options.KeepDuplicates}";
+            foreach (string dir in options.LookDirectories) yield return $"look-dir {Path.GetFullPath(dir)}";
+            foreach (var p in limits.IdentityTuning)
+            {
+                yield return $"known {p.Name} default {Text(p.Default)} min {Text(p.Min)} max {Text(p.Max)}";
+            }
+
+            yield return $"backend {(gpu is { IsAvailable: true } ? gpu.Name : "CPU")}";
+            var assemblies = new[]
+            {
+                typeof(Runner).Assembly, typeof(DngDevelop).Assembly, typeof(GpuDngRenderBackend).Assembly,
+                typeof(DngRenderer).Assembly, typeof(GpuBackend).Assembly,
+            };
+            foreach (var assembly in assemblies.Distinct().OrderBy(a => a.GetName().Name, StringComparer.Ordinal))
+            {
+                yield return $"assembly {assembly.GetName().Name} {assembly.ManifestModule.ModuleVersionId}";
+            }
+
             yield return $"commit {Reports.Commit()}";
         }
 

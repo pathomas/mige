@@ -159,9 +159,14 @@ order) is a duplicate: it would only be scored twice, and count twice in every
 mean. It is left out of the sweep or the fit, and listed as `duplicate of
 <name>` in `progress.log`, on the dashboard and in `fit.md`. The reference set
 has such files: `IMG_9570-HDR-2`, `IMG_9633-HDR-2` and `IMG_9645-HDR-2`
-render exactly as their originals. `--keep-duplicates` turns this off. A plain run, and the
-full-size run that ends a fit, still render every case; `results.csv` of a
-sweep still has a row for each.
+render exactly as their originals. `--keep-duplicates` turns this off.
+
+A plain run keeps every case. The full-size run that ends a fit still renders
+the duplicates, but excludes them from the means (`excluded: duplicate of
+<name>` in `Reason`, listed under "Excluded" in `summary.md`), so its figures
+are over the cases the fit scored. A sweep's `results.csv` still has a plain
+row for each (it is written before the duplicates are known); its
+`summary.md` leaves them out of the means in the same way.
 
 ## Watching a long fit
 
@@ -200,8 +205,13 @@ A fit writes `scores.csv` into `--out`, one row per candidate as soon as it is
 scored, flushed. Its first line is `# identity <hex>`: a SHA-256 over the set
 folder, the selected case names in order, the proxy factor, the objective, the
 fitted names, every `--tune`, `--set`, `--where`, `--exclude-name` and
-`--exclude-setting` value, `--keep-duplicates`, and the commit (as in
-`summary.md`, `-dirty` included). Then come the columns
+`--exclude-setting` value, `--keep-duplicates`, the `--look-dir` folders,
+every `DevelopTuning.Known` name with its `Default`, `Min` and `Max` (a
+candidate's key holds only the overrides), the render backend actually used
+(`CPU`, or the GPU device), the build (MVID) of the `DevelopFit`,
+`Mige.Codecs.Dng`, `Mige.Codecs.Dng.Gpu` and DngSharp assemblies, and the
+commit (as in `summary.md`, `-dirty` included). So a resume after any change
+to the code, the defaults or the device is refused, rather than mixing scores. Then come the columns
 `key,objective,meanDeltaE,complete,seconds`, where `key` is the candidate's
 tuning as `Name=value;...`.
 
@@ -215,8 +225,15 @@ fit with more passes renders only the new candidates.
 
 It is a usage error when the file is missing, and when its identity differs:
 `--resume: <folder> was scored with different cases or options`. The check
-comes before the cases are prepared. `--gpu` and `--look-dir` are not part of
-the identity; resume with the ones the first fit used.
+comes before the cases are prepared. `--iterations` is not part of it.
+
+A fit without `--resume` into an `--out` whose `scores.csv` already holds
+scores is a usage error, so that a forgotten flag cannot throw away hours of
+work: add `--resume <out>`, or use another `--out`.
+
+A crash can cut the last row of `scores.csv` short. `--resume` drops such a
+row and scores that candidate again; a damaged row anywhere else is a usage
+error.
 
 ## Output
 
