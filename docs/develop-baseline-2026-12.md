@@ -959,7 +959,9 @@ spread of the render over the reference's) and the L* shift at each decile
 
 ### Runs
 
-Both on the whole set at full size, from a frozen build at commit 7f830d2:
+Both on the whole set at full size, from a frozen build of commit 7f830d2
+(`scratchpad\m11bin`; the runs' `tone.md` and `summary.md` say "Commit:
+unknown"):
 
 ```
 DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11-d0
@@ -972,8 +974,8 @@ did, everything else at its default. `m11-d0` matches `m10-a0` in all 15
 result columns they share, on all 266 files, with 0 differences, so Part A
 changes no output. "all" is 7.0604 over 243 files at D0 and 6.726 at DB.
 
-Every file of the set has `Hdr` False: the `-HDR` names are merged DNGs, not
-HDR output. So the `Hdr` group is empty and `not Hdr` equals `all`.
+Every file of the set has `Hdr` False: the `-HDR` in some names does not
+mean HDR output. So the `Hdr` group is empty and `not Hdr` equals `all`.
 
 ### Tone metrics
 
@@ -1008,24 +1010,38 @@ The change D0 → DB (negative is closer to Camera Raw):
 The files without tone sliders are identical in both runs, as they should be:
 the two strengths scale sliders those files do not have.
 
-### Highlight clipping at DB
+### White point at DB
 
-At `Tone.WhitesStrength` -0.286, a file with `Whites2012` above 0 gets a
-curve that is flat above an input of about 0.89, so DB clips its highlights.
+At `Tone.WhitesStrength` -0.286 the Whites term is `x - 0.286 * w * x^7.98`
+(`w` the slider over 100), so a file with `Whites2012` above 0 mainly gets a
+lower white point, not a clipped top. Measured with `ToneSliders.Build` on
+each file's own sliders at the DB tuning (a scratch console, not committed):
+on the 160 tone files with `Whites2012` above 0, an input of 1.0 comes out at
+0.8112 to 0.9877 (median 0.8687; 0.81 to 0.83 at `Whites2012` 50). Only the
+64 files with `Whites2012` of 44 or more get any flat top, and it starts at an
+input of 0.9817 or higher; the curve is flat above 0.89 only at
+`Whites2012` 100, and the set's highest value is 50. The 6 files with a
+negative `Whites2012` are the ones DB does clip: there the reversed term
+lifts the top above 1, and the curve is flat from 0.961 to 0.990 up.
+
 The tone files split by `crs:Whites2012`, read from each file's embedded XMP
 (the set has no `.xmp` sidecars):
 
 | Tone files | Files | MeanDeltaE D0 → DB | Gain | CoarseDeltaE D0 → DB | Gain | Closer at DB |
 |---|---:|---:|---:|---:|---:|---:|
-| `Whites2012` > 0 (4 to 50, median 40) | 160 | 7.7961 → 7.2749 | 0.5212 | 6.8340 → 6.2793 | 0.5547 | 81 |
+| `Whites2012` > 0 (4 to 50, median 39.5) | 160 | 7.7961 → 7.2749 | 0.5212 | 6.8340 → 6.2793 | 0.5547 | 81 |
 | the rest (6 negative, 2 at 0 or absent) | 8 | 6.1931 → 6.4587 | -0.2656 | 5.4479 → 5.7195 | -0.2716 | 0 |
 
-So DB's whole gain is on the files whose highlights it clips, and on those
-only 81 of 160 files move closer: the mean gain most likely comes from the
-lower brightness, despite the clipping (`LumaShift` 1.9022 → -0.4177, `ContrastRatio`
-1.1142 → 0.9987 on the 160). On the 8 other files DB makes every one
-worse. Within the 160, the 44 `LensProfileEnable` files get
-worse (8.8897 → 9.1979) and the other 116 gain 0.8359 (7.3813 → 6.5454).
+So DB's whole gain is on the files whose white point it lowers, and it comes
+from lowering their brightness and white, not from clipping: on the 160,
+`LumaShift` goes 1.9022 → -0.4177 and `ContrastRatio` 1.1142 → 0.9987. DB
+also reverses Contrast, and no run separates the two sliders, so how much of
+the gain each gives is not known. The gain is uneven: only 81 of the 160
+move closer and 79 move away. Within the 160, the 44 `LensProfileEnable`
+files get worse (8.8897 → 9.1979) and the other 116 gain 0.8359 (7.3813 →
+6.5454). None of the other 8 tone files gets closer: the 6 with a negative
+`Whites2012` get worse, and `IMG_9570-HDR` and `IMG_9570-HDR-2`, with
+neither Contrast nor Whites, do not change.
 
 ### Verdict
 
@@ -1049,25 +1065,41 @@ The rules, in the plan's order:
    within 0.97–1.03, and they are at 1.1899 (and rule 3 applies only if rule
    2 does not).
 
-Only H1 holds, so it is Part B's lead. The fit used negative Contrast and
-Whites to undo a brightness and highlight contrast that is already in the
-render without any tone slider.
+Only H1 holds, so it is Part B's lead. Most likely the fit used negative
+Contrast and Whites to undo a brightness and highlight contrast that is
+already in the render without any tone slider: the bias is there on the
+files without tone sliders, and DB reduces it on the tone files.
 
 The lens-profile files go the other way: at D0 they are darker than Camera
 Raw (`LumaShift` -4.465, every decile -3.7 to -5.4 L*), likely Camera Raw's
 compensation for the profile's vignetting. This is an observation only;
 lens profile correction stays out of scope.
 
+45 of the 48 lens-profile files are tone files, so the pooled `tone sliders`
+figures add two opposite shifts. At DB the pooled `LumaShift` -0.1782 and
+`ContrastRatio` 1.0056 are -5.0079 and 0.928 on the 45 lens-profile files
+and +1.5888 and 1.034 on the other 123: the bias is not gone, and Part B
+should not read the pooled DB values as if it were. Without the lens-profile
+files, the tone and no-tone files are close at D0 (`LumaShift` +4.4947 and
++5.124, `ContrastRatio` 1.1705 and 1.1929 over 123 and 72 files), which
+supports H1 more strongly than the pooled figures do.
+
 ### Next question for Part B
 
 Where do the base render's extra brightness and highlight contrast come
 from? The candidates: the camera profile's tone curve against Camera Raw's
 default curve, an exposure baseline (applied by one and not the other, or
-differently), and the Look.
+differently), and the Look. On the Look: the 16 files with no sliders and
+no Look (`none`) show the bias too (`LumaShift` +5.9562, `ContrastRatio`
+1.1336), as do the 59 with only a Look (+4.6483, 1.2051). The `none` files
+have an unusually low `DetailRatio` (0.2142), so use them with care.
 
 ### Limits
 
 - DB is one point (M4's fit B values), not a fit; it shows the direction,
   not the size of a fix.
-- DB clips highlights on the 160 files with `Whites2012` above 0, so its
-  scores mix the bias it undoes with the damage of the clipping.
+- DB changes Contrast and Whites together, so it does not tell how much of
+  the gain each slider gives.
+- DB lowers the white point of the 160 files with `Whites2012` above 0 (to
+  0.81 to 0.99) and clips the top of the 6 with a negative value, so its
+  scores mix the bias it undoes with those side effects.
