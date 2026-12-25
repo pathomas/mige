@@ -129,10 +129,12 @@ It plugs into one of four places, the first three of which run on both backends:
    grey region the two approximately add up to M4's curve (exactly only with
    Contrast, Whites and Blacks at 0; the fit absorbs the rest). At 0 there is
    no step and the whole of both sliders is in the global curve, with the
-   refitted strengths, so not M8's output (M8's is `--tune Local.ToneBlend=0
-   --tune Tone.HighlightsStrength=0.158 --tune Tone.ShadowsStrength=0.0567`).
+   refitted strengths, so not M8's output (M8's `Tone.*` values were
+   `HighlightsStrength` 0.158 and `ShadowsStrength` 0.0567, with M4's
+   `HighlightsStart` 0.567, `ShadowsEnd` 0.613 and `BlacksStrength` 0.122).
    The share (0.652), its radius and epsilon and the two strengths were
-   fitted together on the reference set (M9 Part A).
+   fitted together on the reference set (M9 Part A); M11 Part B refitted the
+   `Tone.*` values, the two strengths among them, with the share unchanged.
 
 **Never silently ignore a setting.** A setting that is present, non-default and
 not applied must appear in the single `Camera Raw settings not applied: ...`

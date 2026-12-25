@@ -196,19 +196,20 @@ items below are scheduled in
   18 `IMG_09xx-HDR` files with `Exposure2012` below -2.5 that render about
   25 L* too bright; on the other 150 tone files it does not help. So most
   likely the reversal is driven by those files, not by a general base bias.
-  Part B's questions, in order: negative `Exposure2012` on the HDR merges;
-  `HDREditMode` (57 of the 75 no-tone files have SDR references of an HDR
-  edit); then the profile tone curve, baseline exposure and Look
-  (`docs/develop-baseline-2026-12.md`, "M11 Part A: tone bias diagnosis").
-  Part B also sets the ranges of `Tone.ContrastStrength` and
-  `Tone.WhitesStrength` deliberately (their `Min` is -1 for the M11 probe)
-  and drops "(M11 probe)" from their descriptions.
-  Part B: negative exposure verdict `linear+recover`; refit next. With
-  dngSharp's linear negative exposure and highlight recovery on for files
-  with `Exposure2012` < 0, ΔE2000 over the set goes 7.0604 → 6.2662 and the
-  18 files 20.88 → 8.17, but they overshoot to 6.5 L* too dark, and the 12
-  other `IMG_09xx-HDR` merges (-2.42 to -1.78) get worse (7.43 → 10.69)
-  (`docs/develop-baseline-2026-12.md`, "M11 Part B: negative exposure").
+  Part B done (`docs/develop-baseline-2026-12.md`, "M11 Part B: negative
+  exposure" and "M11 Part B: tone refit"). Develop renders with a negative
+  exposure now use dngSharp's linear mode and highlight recovery, and the
+  `Tone.*` values are refitted: ΔE2000 over the set 7.0604 → 6.2662 → 6.0062.
+  Contrast and Whites still fit to about 0 (their `Min` is 0 again).
+- [ ] **M11 Part C: the rest of the tone bias.** To plan.
+  - `HDREditMode`: Camera Raw's SDR rendering of an HDR edit (57 of the 75
+    no-tone files have SDR references of one).
+  - The profile tone curve, baseline exposure and Look: without tone sliders
+    Mige is +4.9 L* brighter and its L* contrast ratio is 1.19.
+  - A partial negative-exposure mode (dngSharp 0.2.2 has none): the merges
+    are still too dark (`LumaShift` -5.1 on the 18, -7.5 on the other 12),
+    and the refit's whole gain is on those 30 files. Refit `Tone.*` after it.
+  - Why Contrast and Whites still fit to about 0.
 - [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
   Name=value` overrides, `--look-dir` for Camera Raw profile folders on
   machines without Photoshop. Without `--xmp-develop` the XMP is ignored, so

@@ -1355,3 +1355,106 @@ DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11b-a0
 It reproduces `mix(LR)` exactly: all 28 columns of `results.csv` are equal on
 all 243 compared files (52 against `m11b-lr`, 191 against `m11-d0`), and on
 the other 23 rows too. "all" is 6.2662. `m11b-a0` is the new defaults run.
+
+## M11 Part B: tone refit
+
+Measured 2026-12-25, on the negative-exposure base of the section above.
+`Tone.ContrastStrength` and `Tone.WhitesStrength` have their normal range
+again (`Min` 0, commit 2479b83), and the ten `Tone.*` coefficients were
+refitted. Verdict: **accepted**. The gain is on the 30 `IMG_09xx-HDR` merges
+with a negative exposure; the other tone files do not gain.
+
+### Fit
+
+From a frozen Release build of commit 2479b83 (`scratchpad\m11b4bin`):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m11b-fit3 --group-contains Contrast2012 --sdr-only --exclude-setting LensProfileEnable --limit 16 --proxy 4 --fit Tone.ContrastStrength,Tone.ContrastPivot,Tone.HighlightsStrength,Tone.HighlightsStart,Tone.ShadowsStrength,Tone.ShadowsEnd,Tone.WhitesStrength,Tone.WhitesPower,Tone.BlacksStrength,Tone.BlacksPower --iterations 3
+```
+
+This is M4's command with `--limit 16` in place of `--limit 48` (ruling
+B4-1). DevelopFit's budget for prepared negatives is fixed at 8 GB
+(`Runner.MemoryBudgetBytes`, no option), and cases that fail the proxy check
+are held at full size: `--limit 48` failed at case 40 of 70 and `--limit 24`
+at case 41 of 46. 16 is the selection M9 and M10 fitted within the budget. It
+gave 37 cases, 2 of them dropped as duplicates (`IMG_9633-HDR-2`,
+`IMG_9645-HDR-2`), so 34 were fitted; 8 are `IMG_09xx-HDR` merges. The fit
+objective (mean `MeanDeltaE`) went 5.7608 -> 5.394. The result is therefore
+not a like-for-like comparison with M4's fit.
+
+`fit.md`'s passes (values to 6 figures, as written; the names are without
+`Tone.`):
+
+| Coefficient | Start | Pass 1 | Pass 2 | Pass 3 | New default |
+|---|---:|---:|---:|---:|---:|
+| `ContrastStrength` | 0.00621 | 0.00621 | 0.00621 | 0.00621 | 0.00621 |
+| `ContrastPivot` | 0.798 | 0.201863 | 0.798137 | 0.798137 | 0.798 |
+| `HighlightsStrength` | 0.193 | 0.0435322 | 0.162159 | 0.162159 | 0.162 |
+| `HighlightsStart` | 0.567 | 0.797516 | 0.797516 | 0.797516 | 0.798 |
+| `ShadowsStrength` | 0.106 | 0.13932 | 0.141833 | 0.141833 | 0.142 |
+| `ShadowsEnd` | 0.613 | 0.630331 | 0.632816 | 0.636836 | 0.637 |
+| `WhitesStrength` | 0.00311 | 0.00310562 | 0.00310562 | 0.00310562 | 0.00311 |
+| `WhitesPower` | 7.98 | 7.98 | 7.98 | 7.98 | 7.98 |
+| `BlacksStrength` | 0.122 | 0.137767 | 0.145898 | 0.149004 | 0.149 |
+| `BlacksPower` | 1.02 | 1.02 | 1.02 | 1.02 | 1.02 |
+| objective | 5.7608 | 5.4673 | 5.3945 | 5.394 | |
+
+The new defaults are the pass 3 values rounded to 3 significant figures, as
+M4's were. `HighlightsStart` ends next to its upper bound of 0.8, so the
+global Highlights term now acts only on the brightest gamma values.
+
+### Acceptance
+
+The whole set at full size from the same build, with the pass 3 values as
+`--tune` (unrounded) and `--tone-report`, into `<scratch>\m11b-a1`, against
+`m11b-a0` (the defaults run above). The rule: the mean `MeanDeltaE` of the
+files with tone sliders falls by at least 0.02, and the files without are
+unchanged. Each cell is `m11b-a0` -> `m11b-a1`:
+
+| Files | Count | MeanDeltaE | CoarseDeltaE | LumaShift | ContrastRatio |
+|---|---:|---:|---:|---:|---:|
+| tone sliders | 168 | 6.571 -> 6.1949 | 5.6693 -> 5.2681 | -2.6847 -> -0.6295 | 1.0053 -> 1.0422 |
+| no tone sliders | 75 | 5.5835 -> 5.5835 | 4.861 -> 4.861 | +4.9273 -> +4.9273 | 1.1899 -> 1.1899 |
+| all | 243 | 6.2662 -> 6.0062 | 5.4198 -> 5.1424 | -0.3353 -> +1.0856 | 1.0623 -> 1.0878 |
+
+The tone files fall by 0.376, and on the 75 files without tone sliders every
+column of `results.csv` but `Tuning` is equal. **Accepted.** Of the 168 tone
+files, 87 get closer and 81 further; the worst is `IMG_8965-HDR` (3.4887 ->
+5.8819).
+
+Where the gain is:
+
+| Tone files | Count | MeanDeltaE | LumaShift |
+|---|---:|---:|---:|
+| the 18 (`Exposure2012` < -2.5) | 18 | 8.1671 -> 7.4593 | -6.5187 -> -5.0747 |
+| the 12 other negative merges | 12 | 10.6862 -> 6.3285 | -13.7737 -> -7.539 |
+| all other tone files | 138 | 6.005 -> 6.0183 | -1.2203 -> +0.5511 |
+
+The whole gain comes from the 30 merges that the section above left too dark.
+The other 138 tone files are slightly further on average (+0.013), and their
+`LumaShift` changes sign. So the refit partly absorbs the overshoot of the
+linear negative exposure; a partial mode in Part C would change the base
+these values were fitted on, and they should be refitted then. The 12 merges
+are now closer than before the negative-exposure change (7.43 at D0).
+
+### Contrast and Whites
+
+**They still fit to about 0.** With the negative-exposure base and the range
+back at 0 and up, `Tone.ContrastStrength` did not move from 0.00621 in any
+pass and `Tone.WhitesStrength` stayed at 0.00311. So both sliders still have
+almost no effect. Mige's render of the negative merges is no longer too
+bright, which was M11 Part A's reading of the reversed fit, but that alone
+does not give the two sliders a positive strength. This fit cannot go below
+0, so it does not say whether a reversed one would still lower the error.
+`ContrastPivot` means little while the strength is about 0.
+
+### Left for Part C
+
+- `HDREditMode`: Camera Raw's SDR rendering of an HDR edit, not applied by
+  Mige (57 of the 75 files without tone sliders have such references).
+- The base render's tone: the profile tone curve, baseline exposure and Look.
+  Without any tone slider Mige's render is still brighter than Camera Raw's
+  (`LumaShift` +4.93 L*) and more contrasty (`ContrastRatio` 1.19); the refit
+  cannot change these files.
+- Negative exposure: a mode between native and linear (the 18 are still 5.07
+  L* too dark, the other 12 merges 7.54), then a refit of `Tone.*`.
