@@ -188,7 +188,13 @@ items below are scheduled in
   zero reverses both (Contrast -0.45, Whites -0.29) and lowers ΔE2000 over the
   set from 7.97 to 7.59, so something else (likely the base render's
   brightness or tone) is probably wrong. Find it, then refit the `Tone.*`
-  coefficients.
+  coefficients. M11 Part A verdict: **H1**, the base render's tone. Without
+  any tone slider Mige's render is brighter (+4.9 L*) and more contrasty
+  (L* contrast ratio 1.19) than Camera Raw's, mostly in the highlights; not
+  a metric artefact (the coarse ΔE gains as much as the per-pixel one). Next
+  (Part B): where that comes from, the profile tone curve against Camera
+  Raw's default curve, an exposure baseline or the Look (`docs/develop-baseline-2026-12.md`,
+  "M11 Part A: tone bias diagnosis").
 - [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
   Name=value` overrides, `--look-dir` for Camera Raw profile folders on
   machines without Photoshop. Without `--xmp-develop` the XMP is ignored, so

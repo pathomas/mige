@@ -946,3 +946,128 @@ refit rejected, the default's reach (32 px on this image) is unchanged.
 - Still 36 files, not the `--limit 48` fit (95 files; the TODO item stays open).
 - The radius ran to its bound at 600 as at 300; a better optimum may need a
   different base (not only a wider radius).
+
+## M11 Part A: tone bias diagnosis
+
+Measured 2026-12-24. M4 fitted `Tone.ContrastStrength` and
+`Tone.WhitesStrength` to about 0, and its fit B, allowed below zero, reversed
+both. Part A measures why, with DevelopFit's alignment-free tone metrics
+(`--tone-report`): `CoarseDeltaE` (ΔE2000 on block-averaged images),
+`LumaShift` (mean L* of the render less the reference's), `ContrastRatio` (L*
+spread of the render over the reference's) and the L* shift at each decile
+`Q10` to `Q90`. No render changed. Verdict: **H1**, the base render's tone.
+
+### Runs
+
+Both on the whole set at full size, from a frozen build at commit 7f830d2:
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11-d0
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11-db `
+  --tune Tone.ContrastStrength=-0.45 --tune Tone.WhitesStrength=-0.286
+```
+
+`m11-d0` is the defaults. `m11-db` reverses Contrast and Whites as M4's fit B
+did, everything else at its default. `m11-d0` matches `m10-a0` in all 15
+result columns they share, on all 266 files, with 0 differences, so Part A
+changes no output. "all" is 7.0604 over 243 files at D0 and 6.726 at DB.
+
+Every file of the set has `Hdr` False: the `-HDR` names are merged DNGs, not
+HDR output. So the `Hdr` group is empty and `not Hdr` equals `all`.
+
+### Tone metrics
+
+From the two runs' `tone.md`, D0 then DB for each group:
+
+| Group | Run | Files | MeanDeltaE | CoarseDeltaE | LumaShift | ContrastRatio | Q10 | Q20 | Q30 | Q40 | Q50 | Q60 | Q70 | Q80 | Q90 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| all | D0 | 243 | 7.0604 | 6.1794 | 2.9113 | 1.1386 | -0.1691 | 0.4189 | 1.1181 | 1.5436 | 1.9695 | 3.5033 | 4.8008 | 5.7794 | 6.7802 |
+| all | DB | 243 | 6.726 | 5.8231 | 1.3976 | 1.0625 | 0.2276 | 0.4757 | 0.6741 | 0.5877 | 0.4807 | 1.6136 | 2.4469 | 2.7955 | 3.1872 |
+| tone sliders | D0 | 168 | 7.7198 | 6.768 | 2.0114 | 1.1157 | -0.9077 | 0.1024 | 1.2292 | 1.9071 | 2.1982 | 2.8268 | 3.4351 | 3.7917 | 4.0369 |
+| tone sliders | DB | 168 | 7.236 | 6.2527 | -0.1782 | 1.0056 | -0.3339 | 0.1845 | 0.5869 | 0.5244 | 0.0446 | 0.0935 | 0.0304 | -0.5244 | -1.1601 |
+| no tone sliders | D0 | 75 | 5.5835 | 4.861 | 4.9273 | 1.1899 | 1.4853 | 1.128 | 0.8693 | 0.7293 | 1.4573 | 5.0187 | 7.86 | 10.232 | 12.9253 |
+| no tone sliders | DB | 75 | 5.5835 | 4.861 | 4.9273 | 1.1899 | 1.4853 | 1.128 | 0.8693 | 0.7293 | 1.4573 | 5.0187 | 7.86 | 10.232 | 12.9253 |
+| LensProfileEnable | D0 | 48 | 8.6089 | 6.3178 | -4.465 | 0.9753 | -3.6792 | -4.4979 | -4.1708 | -4.6146 | -5.3875 | -5.1833 | -4.7979 | -5.0042 | -4.5708 |
+| LensProfileEnable | DB | 48 | 8.8941 | 6.6059 | -4.6819 | 0.9399 | -3.0958 | -3.8417 | -3.4979 | -4 | -4.9708 | -5.1292 | -5.3833 | -6.2125 | -6.6 |
+| no LensProfileEnable | D0 | 195 | 6.6792 | 6.1453 | 4.7271 | 1.1788 | 0.6949 | 1.6292 | 2.42 | 3.0595 | 3.7805 | 5.6415 | 7.1636 | 8.4338 | 9.5744 |
+| no LensProfileEnable | DB | 195 | 6.1923 | 5.6304 | 2.8941 | 1.0926 | 1.0456 | 1.5385 | 1.701 | 1.7169 | 1.8226 | 3.2733 | 4.3744 | 5.0128 | 5.5964 |
+| not Hdr | D0 | 243 | 7.0604 | 6.1794 | 2.9113 | 1.1386 | -0.1691 | 0.4189 | 1.1181 | 1.5436 | 1.9695 | 3.5033 | 4.8008 | 5.7794 | 6.7802 |
+| not Hdr | DB | 243 | 6.726 | 5.8231 | 1.3976 | 1.0625 | 0.2276 | 0.4757 | 0.6741 | 0.5877 | 0.4807 | 1.6136 | 2.4469 | 2.7955 | 3.1872 |
+
+The change D0 → DB (negative is closer to Camera Raw):
+
+| Group | Files | MeanDeltaE | CoarseDeltaE |
+|---|---:|---:|---:|
+| all | 243 | -0.3344 | -0.3563 |
+| tone sliders | 168 | -0.4838 | -0.5153 |
+| no tone sliders | 75 | 0 | 0 |
+| LensProfileEnable | 48 | +0.2852 | +0.2881 |
+| no LensProfileEnable | 195 | -0.4869 | -0.5149 |
+| not Hdr | 243 | -0.3344 | -0.3563 |
+
+The files without tone sliders are identical in both runs, as they should be:
+the two strengths scale sliders those files do not have.
+
+### Highlight clipping at DB
+
+At `Tone.WhitesStrength` -0.286, a file with `Whites2012` above 0 gets a
+curve that is flat above an input of about 0.89, so DB clips its highlights.
+The tone files split by `crs:Whites2012`, read from each file's embedded XMP
+(the set has no `.xmp` sidecars):
+
+| Tone files | Files | MeanDeltaE D0 → DB | Gain | CoarseDeltaE D0 → DB | Gain | Closer at DB |
+|---|---:|---:|---:|---:|---:|---:|
+| `Whites2012` > 0 (4 to 50, median 40) | 160 | 7.7961 → 7.2749 | 0.5212 | 6.8340 → 6.2793 | 0.5547 | 81 |
+| the rest (6 negative, 2 at 0 or absent) | 8 | 6.1931 → 6.4587 | -0.2656 | 5.4479 → 5.7195 | -0.2716 | 0 |
+
+So DB's whole gain is on the files whose highlights it clips, and on those
+only 81 of 160 files move closer: the mean gain most likely comes from the
+lower brightness, despite the clipping (`LumaShift` 1.9022 → -0.4177, `ContrastRatio`
+1.1142 → 0.9987 on the 160). On the 8 other files DB makes every one
+worse. Within the 160, the 44 `LensProfileEnable` files get
+worse (8.8897 → 9.1979) and the other 116 gain 0.8359 (7.3813 → 6.5454).
+
+### Verdict
+
+The rules, in the plan's order:
+
+1. **H5 does not hold.** On `tone sliders`, DB's gain in CoarseDeltaE
+   (0.5153) is not less than a third of its gain in MeanDeltaE (0.4838 / 3 =
+   0.1613); it is larger than the MeanDeltaE gain. DB's gain is tone, not
+   per-pixel alignment or detail. Nor is it concentrated in
+   `LensProfileEnable`: those 48 files get worse (MeanDeltaE 8.6089 →
+   8.8941) while the other 195 gain 0.4869 (6.6792 → 6.1923). On the tone
+   files alone the 45 lens-profile files get worse (8.7409 → 9.0450) and the
+   other 123 gain 0.7720 (7.3462 → 6.5742).
+2. **H1 holds.** On `no tone sliders` at D0, the mean ContrastRatio is
+   1.1899, outside 0.97–1.03, and the mean LumaShift is +4.9273 L*, above 1.
+   Mige's base render is brighter and more contrasty than Camera Raw's, mostly
+   in the upper deciles: +0.7 to +1.5 L* at Q10 to Q50, then +5.0 (Q60), +7.9
+   (Q70), +10.2 (Q80) and +12.9 L* (Q90).
+3. **H3 does not hold.** The tone files at D0 have a ContrastRatio of 1.1157,
+   above 1.03, but the rule also needs the files without tone sliders to be
+   within 0.97–1.03, and they are at 1.1899 (and rule 3 applies only if rule
+   2 does not).
+
+Only H1 holds, so it is Part B's lead. The fit used negative Contrast and
+Whites to undo a brightness and highlight contrast that is already in the
+render without any tone slider.
+
+The lens-profile files go the other way: at D0 they are darker than Camera
+Raw (`LumaShift` -4.465, every decile -3.7 to -5.4 L*), likely Camera Raw's
+compensation for the profile's vignetting. This is an observation only;
+lens profile correction stays out of scope.
+
+### Next question for Part B
+
+Where do the base render's extra brightness and highlight contrast come
+from? The candidates: the camera profile's tone curve against Camera Raw's
+default curve, an exposure baseline (applied by one and not the other, or
+differently), and the Look.
+
+### Limits
+
+- DB is one point (M4's fit B values), not a fit; it shows the direction,
+  not the size of a fix.
+- DB clips highlights on the 160 files with `Whites2012` above 0, so its
+  scores mix the bias it undoes with the damage of the clipping.
