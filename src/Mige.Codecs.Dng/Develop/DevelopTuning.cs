@@ -103,8 +103,9 @@ public sealed class DevelopTuning
         new("Local.DehazeHazeStrength", 0.6, 0, 1, "Share of the way to the airlight that Dehaze -100 moves. Not fitted."),
         new("Local.ToneBlend", 0.652, 0, 1,
             "Share of Highlights2012 and Shadows2012 applied by the local step instead of the global curve. Fitted on the reference set (M9)."),
-        new("Local.ToneRadius", 299, 5, 300,
-            "Guided filter radius of the local Highlights/Shadows base, for a 6000 pixel long edge. Fitted (M9), at its upper bound."),
+        new("Local.ToneRadius", 299, 5, 600,
+            "Guided filter radius of the local Highlights/Shadows base, for a 6000 pixel long edge. Fitted (M9);"
+            + " a refit up to 600 (M10) went to about 598 and gained 0.0196 mean dE on the tone files, below the 0.02 rule, so 299 stays."),
         new("Local.ToneEpsilon", 0.114, 0.0001, 0.2,
             "Guided filter regulariser (a luma variance) of the local Highlights/Shadows base; larger smooths more edges. Fitted (M9)."),
         new("Grade.TintStrength", 0.15, 0, 0.5, "How far a colour-grade saturation of 100 tints, in gamma units. Not fitted."),

@@ -856,3 +856,85 @@ The same five as at M8, all tone files, each a little closer:
   base/detail step on the CPU after a GPU render.
 - The benchmark has about 10 % of headroom in Debug on this machine and fails
   when another heavy process runs.
+
+## M10: local Highlights/Shadows refit with a wider radius (rejected)
+
+Measured 2026-12-24. M9 fitted `Local.ToneRadius` to 299, at its upper bound
+of 300, so M10 raised the bound to 600 (Default unchanged) and refitted the
+radius, the epsilon and the share. The refit is rejected: the defaults stay
+`Local.ToneRadius` 299, `Local.ToneEpsilon` 0.114, `Local.ToneBlend` 0.652.
+
+### No change from the M10 clean-up
+
+The whole set at the current defaults (`m10-a0`; same command as `m9-a0`)
+is identical to M9's `m9-a1` in every column of every one of the 266 files,
+`Reason` included: the M10 clean-up (Tasks 1 to 6) and the wider bound do
+not change the output. "all" is 7.0604 over 243 files.
+
+### Fit
+
+The fit set is M9's (`--limit 16`), with a 28 GB heap limit
+(`DOTNET_GCHeapHardLimit=0x700000000`): at 10 GB the run ran out of memory
+while preparing the cases, because local tone is now on by default and every
+full-size check also runs the guided filter.
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m10-tone-d --limit 16 --proxy 4 `
+  --group-contains Highlights2012 --sdr-only --fit Local.ToneRadius,Local.ToneEpsilon,Local.ToneBlend --iterations 2
+```
+
+36 cases (3 `-2` duplicates scored once and left out), objective the mean
+`MeanDeltaE` at the proxies:
+
+| Pass | ToneRadius | ToneEpsilon | ToneBlend | Objective |
+|---|---:|---:|---:|---:|
+| Start (M9) | 299 | 0.114 | 0.652 | 8.2332 |
+| 1 | 598.152 | 0.129525 | 0.652 | 8.1936 |
+| 2 | 598.152 | 0.129525 | 0.652 | 8.1936 |
+
+The radius ran to its new upper bound again.
+
+### Acceptance
+
+The whole set at full size with the fitted values (`m10-a1`, `--tune
+Local.ToneBlend=0.652 --tune Local.ToneEpsilon=0.129525 --tune
+Local.ToneRadius=598.152`) against the defaults (`m10-a0`), `MeanDeltaE`:
+
+| Files | Count | Defaults (`m10-a0`) | Fitted (`m10-a1`) | Change |
+|---|---:|---:|---:|---:|
+| tone files (compared, `Highlights2012` or `Shadows2012` in the group) | 172 | 7.7973 | 7.7777 | -0.0196 |
+| tone files (non-excluded, as in M9's table) | 168 | 7.7198 | 7.7000 | -0.0198 |
+| all compared | 247 | 7.1251 | 7.1114 | -0.0137 |
+| all (DevelopFit's "all", non-excluded) | 243 | 7.0604 | 7.0468 | -0.0136 |
+
+Of the 172 tone files, 100 move closer to Camera Raw and 72 move away. Every
+file without tone sliders is identical in every column. The plan's rule asks
+for a fall of at least 0.02 on the tone files; 0.0196 is below it, so the
+refit is rejected and the wider bound is kept for a later fit.
+
+On the proxies the fit gained 0.0396; at full size the gain halves. Proxy
+fits move the optimum, so a proxy gain must be confirmed by a full-size run
+of the whole set, as was done here.
+
+### Halo
+
+The local step lifts dark pixels near bright edges. Measured on the
+synthetic edge of `LocalToneStepTests` (400x400, a dark 0.15 region with a
+±0.03 sine meeting a flat 0.7 at x = 200), Shadows +100, `Local.ToneBlend` 1:
+the lift per column (mean over the 64 middle rows and one sine period) less
+the lift far from the edge (13 codes):
+
+| ToneRadius | Scaled radius at 400 px | Peak excess lift | Excess of 1 code or more within |
+|---|---:|---:|---:|
+| 299 (the default) | 20 px | 14 codes | 32 px |
+| 450 | 30 px | 14 codes | 50 px |
+| 600 | 40 px | 14 codes | 68 px |
+
+The peak does not change with the radius; the reach grows with it. With the
+refit rejected, the default's reach (32 px on this image) is unchanged.
+
+### Limits
+
+- Still 36 files, not the 48-per-group fit (the TODO item stays open).
+- The radius ran to its bound at 600 as at 300; a better optimum may need a
+  different base (not only a wider radius).

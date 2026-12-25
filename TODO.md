@@ -216,16 +216,20 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   presets), M8 (parametric curve, HSL, crop angle) and M9 (every M9 effect),
   because `MIGE_DEVELOP_EXPORTS` is unset. Run each plan's Part B task once
   the single-slider exports exist (roadmap export items).
-- [ ] **Refit local Highlights/Shadows.** `Local.ToneRadius` fitted to 299,
-  at its upper bound 300: raise the bound (e.g. 600) and refit. The fit ran
-  on 39 files (`--limit 16`) because the 48-file run exceeds the 8 GB
-  prepared-negative budget; refit at 48 with more memory. 40 of 168 tone
-  files got worse, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
+- [ ] **Refit local Highlights/Shadows at 48 files.** M10 raised the
+  `Local.ToneRadius` bound to 600 and refitted on M9's 36-file set
+  (`--limit 16`, 28 GB heap): the radius went to 598 (its bound again) and
+  the tone files gained only 0.0196 `MeanDeltaE` at full size, below the 0.02
+  rule, so the refit was rejected and 299 stays (baseline doc, "M10"). Still
+  open: the 48-file fit, which exceeds the 8 GB prepared-negative budget, and
+  perhaps a different base than a wider radius. 40 of 168 tone files got
+  worse at M9, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
 - [ ] HSL, Saturation and Vibrance on an HDR profile are applied on the CPU
   with no note; not yet checked against Camera Raw.
 - [ ] Local Highlights/Shadows lifts dark pixels near bright edges (Shadows
   +100, `Local.ToneBlend` 1: up to about 14 codes within about 40 px); a wider
-  `Local.ToneRadius` widens it.
+  `Local.ToneRadius` widens it (M10: 32 px at 299, 68 px at 600 on a
+  400 px test image; baseline doc, "M10").
 - [x] **Detail fits:** `--exclude-name` leaves out the `-Enhanced-NR` files
   (denoising is baked into their references); the detail guard's failing-start
   path is tested.
