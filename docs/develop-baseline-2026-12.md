@@ -1177,3 +1177,146 @@ have an unusually low `DetailRatio` (0.2142), so use them with care.
 - DB lowers the white point of the 160 files with `Whites2012` above 0 (to
   0.81 to 0.99) and clips the top of the 6 with a negative value, so its
   scores mix the bias it undoes with those side effects.
+
+## M11 Part B: negative exposure
+
+Measured 2026-12-25. Part A's 18 `IMG_09xx-HDR` files with `Exposure2012`
+below -2.5 render about 25 L* too bright. dngSharp's native render keeps
+white at white under a negative exposure and compresses the tones below it.
+Part B probes its two opt-in modes: `LinearNegativeExposure` (the white point
+moves by 2^exposure, as a linear exposure does) and `RecoverHighlights` (values
+above the camera white are kept and rolled off). Verdict: **`linear+recover`**.
+
+### Runs
+
+Both on the whole set at full size, from a frozen build of commit 11c2836
+(`scratchpad\m11bbin`; the runs' `tone.md` and `summary.md` say "Commit:
+unknown"):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --linear-negative-exposure --out <scratch>\m11b-l
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --linear-negative-exposure --recover-highlights --out <scratch>\m11b-lr
+```
+
+`m11-d0` (Part A, commit 7f830d2) is the defaults run. The commits between
+7f830d2 and 11c2836 change only DevelopFit's flag plumbing and docs, and
+without the flags nothing changes: on all 213 files of the set (compared or
+not) with `Exposure2012` of 0 or more, every column of `m11b-l` equals
+`m11-d0`.
+
+Each probe switches its mode on for every file; adoption would switch it on
+only where `Exposure2012` < 0. So each candidate is scored as a **mix**:
+the probe's row for a file with `Exposure2012` < 0 (read from the embedded
+XMP; the set has no sidecars, and a missing value is 0), the `m11-d0` row for
+every other file. `mix(L)` takes `m11b-l`, `mix(LR)` takes `m11b-lr`. The
+compared files are the 243 of the runs' "all" group: Status `Compared` in all
+three runs, less the 4 excluded for local adjustments (`IMG_1932-Enhanced-NR`,
+`IMG_1952-Enhanced-NR`, `IMG_9564-HDR`, `IMG_9569-HDR`, all with a positive
+exposure). Of the 243, 52 have `Exposure2012` < 0: the 18, and 34 others from
+-2.42 to -0.05.
+
+### Tables
+
+Means over each group; "Closer" is how many files have a lower MeanDeltaE
+than at D0:
+
+| Files | Run | Files | MeanDeltaE | CoarseDeltaE | LumaShift | ContrastRatio | Closer |
+|---|---|---:|---:|---:|---:|---:|---:|
+| all compared | D0 | 243 | 7.0604 | 6.1794 | +2.9113 | 1.1386 | |
+| all compared | mix(L) | 243 | 6.6236 | 5.7793 | -0.6022 | 1.0474 | 20 |
+| all compared | mix(LR) | 243 | 6.2662 | 5.4198 | -0.3353 | 1.0623 | 32 |
+| `Exposure2012` < 0 | D0 | 52 | 12.0608 | 10.9502 | +9.2626 | 1.2184 | |
+| `Exposure2012` < 0 | mix(L) | 52 | 10.0195 | 9.0805 | -7.1563 | 0.7922 | 20 |
+| `Exposure2012` < 0 | mix(LR) | 52 | 8.3494 | 7.4007 | -5.9092 | 0.8617 | 32 |
+| the 18 (< -2.5) | D0 | 18 | 20.8805 | 20.4558 | +24.9766 | 1.3847 | |
+| the 18 (< -2.5) | mix(L) | 18 | 11.5191 | 11.1911 | -8.6217 | 0.6164 | 18 |
+| the 18 (< -2.5) | mix(LR) | 18 | 8.1671 | 7.8302 | -6.5187 | 0.7517 | 18 |
+| other negative | D0 | 34 | 7.3915 | 5.9179 | +0.9434 | 1.1303 | |
+| other negative | mix(L) | 34 | 9.2256 | 7.9631 | -6.3805 | 0.8852 | 2 |
+| other negative | mix(LR) | 34 | 8.4459 | 7.1733 | -5.5865 | 0.9199 | 14 |
+
+The other negative files split three ways. Linear changes nothing on 19 of
+them (`Exposure2012` -0.91 to -0.05), likely because the baseline exposure
+keeps the total at 0 or above; there recovery alone gains 0.0257 (7.0418 →
+7.0161, 11 closer). It helps 2 of the 3 `Enhanced-NR` files (-0.63 to -0.26;
+9.4491 → 8.6237 with linear, 8.5401 with recovery). It badly hurts the 12
+other `IMG_09xx-HDR` merges (-2.42 to -1.78): MeanDeltaE 7.4309 → 12.8338
+with linear and 10.6862 with recovery, `LumaShift` +4.444 → -16.0703 and
+-13.7737; only one gets closer, and only with recovery. Summed over the files,
+`mix(L)` gains 168.51 on the 18 and loses 62.36 on the other 34; `mix(LR)`
+gains 228.84 and loses 35.85.
+
+The 18, file by file:
+
+| File | `Exposure2012` | `LumaShift` D0 | L | LR | MeanDeltaE D0 | L | LR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `IMG_0908-HDR` | -3.27 | +27.6347 | -10.5043 | -8.0188 | 22.3661 | 13.3504 | 8.9615 |
+| `IMG_0911-HDR` | -3.29 | +30.6351 | -7.3575 | -5.1179 | 24.6247 | 11.7164 | 7.1293 |
+| `IMG_0914-HDR` | -3.28 | +29.8259 | -7.7467 | -5.5649 | 24.0426 | 11.9332 | 7.3383 |
+| `IMG_0917-HDR` | -2.87 | +21.8608 | -6.1330 | -4.9437 | 18.0525 | 7.7721 | 5.9852 |
+| `IMG_0920-HDR` | -2.58 | +15.7195 | -8.0357 | -7.3751 | 13.4943 | 8.6954 | 7.4798 |
+| `IMG_0923-HDR` | -3.33 | +28.2652 | -10.4735 | -8.1006 | 22.8321 | 13.2444 | 9.6348 |
+| `IMG_0926-HDR` | -3.21 | +34.6513 | -2.8692 | -0.3219 | 27.0365 | 9.5688 | 6.0436 |
+| `IMG_0932-HDR` | -3.06 | +17.5900 | -12.0648 | -10.6187 | 16.249 | 13.6856 | 11.3704 |
+| `IMG_0935-HDR` | -3.1 | +20.2522 | -10.0316 | -8.3934 | 17.6736 | 12.4716 | 9.9159 |
+| `IMG_0938-HDR` | -3.29 | +26.5604 | -9.1140 | -6.5320 | 22.2961 | 11.9026 | 7.7894 |
+| `IMG_0941-HDR` | -3.3 | +24.7151 | -11.1213 | -8.3702 | 21.0256 | 13.2934 | 9.3613 |
+| `IMG_0944-HDR` | -3.27 | +25.4287 | -9.8218 | -7.1021 | 21.3344 | 12.0069 | 7.8372 |
+| `IMG_0947-HDR` | -3.3 | +23.8561 | -9.1352 | -6.9162 | 21.0142 | 12.1269 | 8.8823 |
+| `IMG_0950-HDR` | -3.39 | +26.3888 | -9.3593 | -6.5846 | 22.8422 | 12.0162 | 8.3064 |
+| `IMG_0953-HDR` | -3.27 | +24.4989 | -8.2817 | -6.2196 | 21.3262 | 11.7124 | 8.3992 |
+| `IMG_0956-HDR` | -3.21 | +24.6763 | -8.0065 | -5.9429 | 21.1265 | 11.4379 | 7.9922 |
+| `IMG_0959-HDR` | -3.19 | +24.9643 | -8.0047 | -5.8563 | 21.2086 | 11.2132 | 7.7209 |
+| `IMG_0983-HDR` | -2.69 | +22.0549 | -7.1305 | -5.3584 | 17.3044 | 9.1961 | 6.8595 |
+
+Every one of the 18 gets closer under both modes, and closer with recovery
+than with linear alone. Over all 52 negative files, recovery beats linear
+alone on 43.
+
+**Files with `Exposure2012` of 0 or more** (191 compared), not used in the
+mixes; they show what an ungated mode would cost. Linear changes none of them.
+Recovery changes 77: 70 closer, 7 worse (by at most 0.0049). Their mean
+MeanDeltaE goes 5.699 → 5.6933 (a gain of 0.0058; CoarseDeltaE 4.8805 →
+4.8745), 1.10 summed, of which 0.63 is five files (`IMG_9359-HDR` alone
+0.34). So recovery costs nothing there; it is a slight gain. The probes'
+ungated "all" (6.6236 and 6.2616 in `tone.md`) differ from the mixes only by
+that: the ungated recovery gain over all files, 194.09 summed, is 192.99 on
+the 52 negative files and 1.10 on the rest, so it is a negative-exposure
+effect, not a general one.
+
+### Verdict
+
+The rules, in the plan's order:
+
+1. **`linear` is adopted.** mean(`mix(L)`) 6.6236 ≤ mean(D0) 7.0604 − 0.02 =
+   7.0404, over all 243 compared files.
+2. **`linear+recover` replaces it.** mean(`mix(LR)`) 6.2662 ≤
+   mean(`mix(L)`) 6.6236 − 0.02 = 6.6036.
+3. Does not apply.
+
+Verdict: **`linear+recover`**. Task 3 switches both modes on in
+`DevelopRenderer.Plan` for develop renders whose exposure is negative.
+
+### The 18 under `mix(LR)`
+
+The adopted modes overshoot: the 18 go from far too bright to too dark.
+Their mean `LumaShift` goes +24.98 → -6.52 L* (from -10.62 on
+`IMG_0932-HDR` to -0.32 on `IMG_0926-HDR`), darker at every decile and most
+in the highlights (Q10 -0.76, Q50 -6.59, Q90 -13.11 L*; at D0 +14.48, +33.54,
++20.1), with a `ContrastRatio` of 0.7517 against 1.3847. MeanDeltaE falls
+from 20.88 to 8.17 (5.99 to 11.37, median 7.91), still well above the 5.70 of
+the files with non-negative exposure. Camera Raw's negative exposure lies
+between dngSharp's native tone and a linear one, and the 12 `IMG_09xx-HDR`
+merges from -2.42 to -1.78, which a linear exposure leaves about 14 L* too
+dark, show the same at smaller exposures. The refit next, and Part C, start
+from this base.
+
+### Limits
+
+- Both modes are all or nothing: no run tries a partial white-point move
+  between native and linear, which the overshoot suggests is closer.
+- The gate is `Exposure2012` alone. Linear has no effect on 19 negative files
+  (likely the baseline exposure), so the gate a render actually needs is the
+  total exposure, which Task 3 decides.
+- The negative-exposure files are almost all `IMG_09xx-HDR` merges from one
+  shoot; the gain may not carry over to other negative exposures.

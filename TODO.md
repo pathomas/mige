@@ -203,6 +203,12 @@ items below are scheduled in
   Part B also sets the ranges of `Tone.ContrastStrength` and
   `Tone.WhitesStrength` deliberately (their `Min` is -1 for the M11 probe)
   and drops "(M11 probe)" from their descriptions.
+  Part B: negative exposure verdict `linear+recover`; refit next. With
+  dngSharp's linear negative exposure and highlight recovery on for files
+  with `Exposure2012` < 0, ΔE2000 over the set goes 7.0604 → 6.2662 and the
+  18 files 20.88 → 8.17, but they overshoot to 6.5 L* too dark, and the 12
+  other `IMG_09xx-HDR` merges (-2.42 to -1.78) get worse (7.43 → 10.69)
+  (`docs/develop-baseline-2026-12.md`, "M11 Part B: negative exposure").
 - [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
   Name=value` overrides, `--look-dir` for Camera Raw profile folders on
   machines without Photoshop. Without `--xmp-develop` the XMP is ignored, so
