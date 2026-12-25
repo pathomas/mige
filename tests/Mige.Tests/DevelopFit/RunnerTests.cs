@@ -768,6 +768,73 @@ public sealed class RunnerTests : IDisposable
         Assert.False(Directory.Exists(Out)); // refused before preparing, and before writing anything
     }
 
+    [Fact]
+    public void Render_mode_flags_parse()
+    {
+        var on = RunnerOptions.Parse(["set", "--out", "o", "--linear-negative-exposure", "--recover-highlights"]);
+        Assert.True(on.LinearNegativeExposure);
+        Assert.True(on.RecoverHighlights);
+
+        var off = RunnerOptions.Parse(["set", "--out", "o"]);
+        Assert.False(off.LinearNegativeExposure);
+        Assert.False(off.RecoverHighlights);
+    }
+
+    [GoldenFact]
+    public void Render_mode_flags_reach_the_decode_options()
+    {
+        var render = Runner.RenderOptions(
+            RunnerOptions.Parse([Set, "--out", Out, "--linear-negative-exposure"]), DevelopTuning.Defaults);
+        Assert.True(render.LinearNegativeExposure);
+        Assert.False(render.RecoverHighlights);
+
+        render = Runner.RenderOptions(
+            RunnerOptions.Parse([Set, "--out", Out, "--recover-highlights"]), DevelopTuning.Defaults);
+        Assert.False(render.LinearNegativeExposure);
+        Assert.True(render.RecoverHighlights);
+
+        // And the run renders with them.
+        Case("a", Plain);
+        Assert.Equal(0, Run("--set", "Exposure2012=-2"));
+        string native = Assert.Single(Csv("results.csv"))["MeanDeltaE"];
+
+        Assert.Equal(0, Run("--set", "Exposure2012=-2", "--linear-negative-exposure"));
+
+        Assert.NotEqual(native, Assert.Single(Csv("results.csv"))["MeanDeltaE"]);
+    }
+
+    [GoldenTheory]
+    [InlineData("--linear-negative-exposure")]
+    [InlineData("--recover-highlights")]
+    public void Resume_refuses_a_different_render_mode(string flag)
+    {
+        ThreeCases();
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+
+        var refused = Run("--fit", "Tone.ContrastStrength", "--resume", first, flag);
+
+        Assert.Equal(2, refused);
+        Assert.Contains($"error: --resume: {first} was scored with different render{Environment.NewLine}", _error.ToString());
+    }
+
+    [GoldenFact]
+    public void Identity_without_render_flags_has_no_render_part()
+    {
+        ThreeCases();
+
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        Assert.DoesNotContain(IdentityParts(Out), p => p.StartsWith("# part render ", StringComparison.Ordinal));
+
+        string flagged = Path.Combine(_root, "flagged");
+        Directory.Move(Out, flagged);
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1",
+            "--linear-negative-exposure", "--recover-highlights"));
+        Assert.Equal(["# part render linear-negative-exposure", "# part render recover-highlights"],
+            IdentityParts(Out).Where(p => p.StartsWith("# part render ", StringComparison.Ordinal)));
+    }
+
     // A candidate's key holds only the overrides: scores made under other defaults or ranges must not be reused.
     [GoldenTheory]
     [InlineData("Default")]

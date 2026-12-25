@@ -49,6 +49,7 @@ DevelopFit <set-folder> --out <folder> [--files <glob>] [--limit N] [--group <na
            [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
            [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
            [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict] [--tone-report]
+           [--linear-negative-exposure] [--recover-highlights]
 ```
 
 **Run:** every case at full size, at the default coefficients (or those given
@@ -128,6 +129,10 @@ Other options:
   (see "Resuming a fit" below).
 - `--tone-report` (plain run or sweep, not with `--fit`) adds the tone
   columns to `results.csv` and writes `tone.md` (see "Tone report" below).
+- `--linear-negative-exposure` turns on the dngSharp mode of the same name
+  for every case.
+- `--recover-highlights` turns on the dngSharp mode of the same name for every
+  case.
 - `--strict` exits 1 when a case failed. Without it, a file that cannot be
   rendered is a `Failed` row and the run carries on. Usage errors exit 2.
 
@@ -208,6 +213,7 @@ scored, flushed. Its first line is `# identity <hex>`: a SHA-256 over the set
 folder, the selected case names in order, the proxy factor, the objective, the
 fitted names, every `--tune`, `--set`, `--where`, `--exclude-name` and
 `--exclude-setting` value, `--keep-duplicates`, the `--look-dir` folders,
+`--linear-negative-exposure` and `--recover-highlights` (when given),
 every `DevelopTuning.Known` name with its `Default`, `Min` and `Max` (a
 candidate's key holds only the overrides), the render backend actually used
 (`CPU`, or the GPU device), the build (MVID) of the `DevelopFit`,

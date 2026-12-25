@@ -194,13 +194,14 @@ public static class Runner
         }
     }
 
-    private static DngDecodeOptions RenderOptions(RunnerOptions options, DevelopTuning tuning)
+    internal static DngDecodeOptions RenderOptions(RunnerOptions options, DevelopTuning tuning)
     {
         IReadOnlyList<string> looks = options.LookDirectories.Count > 0
             ? [.. options.LookDirectories, .. XmpLook.DefaultSearchDirectories]
             : [];
         return new(ApplyXmpDevelop: true, Overrides: options.Overrides.Count > 0 ? options.Overrides : null,
-            LookDirectories: looks.Count > 0 ? looks : null, Tuning: tuning);
+            LookDirectories: looks.Count > 0 ? looks : null, Tuning: tuning,
+            LinearNegativeExposure: options.LinearNegativeExposure, RecoverHighlights: options.RecoverHighlights);
     }
 
     // The negative and the settings the decoder would use for the case, the --set overrides on top.
@@ -828,6 +829,9 @@ public static class Runner
             foreach (var (name, value) in options.Where) yield return $"where {name}={value}";
             foreach (string text in options.ExcludeNames) yield return $"exclude-name {text}";
             foreach (string name in options.ExcludeSettings) yield return $"exclude-setting {name}";
+            // Only when on, so that the identities of runs without them do not change.
+            if (options.LinearNegativeExposure) yield return "render linear-negative-exposure";
+            if (options.RecoverHighlights) yield return "render recover-highlights";
             yield return $"keep-duplicates {options.KeepDuplicates}";
             foreach (string dir in options.LookDirectories) yield return $"look-dir {Path.GetFullPath(dir)}";
             foreach (var p in limits.IdentityTuning)

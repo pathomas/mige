@@ -24,6 +24,7 @@ internal sealed class RunnerOptions
                    [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
                    [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
                    [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict] [--tone-report]
+                   [--linear-negative-exposure] [--recover-highlights]
         """;
 
     private const int DefaultProxy = 4;
@@ -60,6 +61,10 @@ internal sealed class RunnerOptions
     public bool Strict { get; private set; }
     /// <summary><c>--tone-report</c>: <c>results.csv</c> gains the <see cref="ToneMetrics"/> columns, and <c>tone.md</c> is written.</summary>
     public bool ToneReport { get; private set; }
+    /// <summary><c>--linear-negative-exposure</c>: every case renders with dngSharp's mode of that name.</summary>
+    public bool LinearNegativeExposure { get; private set; }
+    /// <summary><c>--recover-highlights</c>: every case renders with dngSharp's mode of that name.</summary>
+    public bool RecoverHighlights { get; private set; }
 
     /// <exception cref="UsageException">The arguments are not valid.</exception>
     public static RunnerOptions Parse(string[] args)
@@ -139,6 +144,8 @@ internal sealed class RunnerOptions
                 case "--resume": options.Resume = Value(); break;
                 case "--strict": options.Strict = true; break;
                 case "--tone-report": options.ToneReport = true; break;
+                case "--linear-negative-exposure": options.LinearNegativeExposure = true; break;
+                case "--recover-highlights": options.RecoverHighlights = true; break;
                 default:
                     if (arg.StartsWith('-')) throw new UsageException($"unknown option '{arg}'");
                     if (options.SetFolder.Length > 0) throw new UsageException($"unexpected argument '{arg}'");

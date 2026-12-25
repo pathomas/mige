@@ -23,7 +23,7 @@ internal static class ScoresFile
     private const string PartPrefix = "# part ";
 
     // The groups a refused resume names, in this order, by the first word of a part (see Runner's IdentityParts).
-    private static readonly string[] Groups = ["cases", "options", "tuning", "assemblies", "backend", "look dirs"];
+    private static readonly string[] Groups = ["cases", "options", "render", "tuning", "assemblies", "backend", "look dirs"];
 
     /// <summary>A SHA-256 over the parts, one per line, as lower-case hex.</summary>
     public static string Identity(IEnumerable<string> parts) =>
@@ -94,6 +94,7 @@ internal static class ScoresFile
             "assembly" or "commit" => "assemblies",
             "backend" => "backend",
             "look-dir" => "look dirs",
+            "render" => "render",
             _ => "options",
         };
     }
