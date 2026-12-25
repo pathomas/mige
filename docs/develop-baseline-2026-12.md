@@ -883,7 +883,7 @@ DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m10-tone-d --limit 16 
   --group-contains Highlights2012 --sdr-only --fit Local.ToneRadius,Local.ToneEpsilon,Local.ToneBlend --iterations 2
 ```
 
-36 cases (3 `-2` duplicates scored once and left out), objective the mean
+36 of M9's 39 files, after 3 `-2` duplicates (scored once and left out), objective the mean
 `MeanDeltaE` at the proxies:
 
 | Pass | ToneRadius | ToneEpsilon | ToneBlend | Objective |
@@ -903,18 +903,23 @@ Local.ToneRadius=598.152`) against the defaults (`m10-a0`), `MeanDeltaE`:
 | Files | Count | Defaults (`m10-a0`) | Fitted (`m10-a1`) | Change |
 |---|---:|---:|---:|---:|
 | tone files (compared, `Highlights2012` or `Shadows2012` in the group) | 172 | 7.7973 | 7.7777 | -0.0196 |
-| tone files (non-excluded, as in M9's table) | 168 | 7.7198 | 7.7000 | -0.0198 |
-| all compared | 247 | 7.1251 | 7.1114 | -0.0137 |
+| tone files (non-excluded, as in M9's table) | 168 | 7.7198 | 7.7000 | -0.0197 |
+| all compared | 247 | 7.1251 | 7.1114 | -0.0136 |
 | all (DevelopFit's "all", non-excluded) | 243 | 7.0604 | 7.0468 | -0.0136 |
 
 Of the 172 tone files, 100 move closer to Camera Raw and 72 move away. Every
-file without tone sliders is identical in every column. The plan's rule asks
+file without tone sliders is identical in every result column (`Tuning`
+records the override). The plan's rule asks
 for a fall of at least 0.02 on the tone files; 0.0196 is below it, so the
 refit is rejected and the wider bound is kept for a later fit.
 
-On the proxies the fit gained 0.0396; at full size the gain halves. Proxy
-fits move the optimum, so a proxy gain must be confirmed by a full-size run
-of the whole set, as was done here.
+The shortfall is in-sample against out-of-sample, not proxy against full
+size. On the 36 fit cases the fit gained 0.0396 on the proxies and 0.0385 at
+full size (8.2758 to 8.2373). The other 136 tone files gained only 0.0146.
+So a fit on a subset overstates the gain on the whole set, and a refit is
+judged on the whole set. Separately, on the tiny test set of M10 Task 6a,
+proxies did move the optimum, so a proxy gain must still be confirmed at
+full size, as was done here.
 
 ### Halo
 
@@ -935,6 +940,6 @@ refit rejected, the default's reach (32 px on this image) is unchanged.
 
 ### Limits
 
-- Still 36 files, not the 48-per-group fit (the TODO item stays open).
+- Still 36 files, not the `--limit 48` fit (95 files; the TODO item stays open).
 - The radius ran to its bound at 600 as at 300; a better optimum may need a
   different base (not only a wider radius).

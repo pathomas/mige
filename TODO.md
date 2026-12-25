@@ -216,12 +216,13 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   presets), M8 (parametric curve, HSL, crop angle) and M9 (every M9 effect),
   because `MIGE_DEVELOP_EXPORTS` is unset. Run each plan's Part B task once
   the single-slider exports exist (roadmap export items).
-- [ ] **Refit local Highlights/Shadows at 48 files.** M10 raised the
-  `Local.ToneRadius` bound to 600 and refitted on M9's 36-file set
-  (`--limit 16`, 28 GB heap): the radius went to 598 (its bound again) and
+- [ ] **Refit local Highlights/Shadows at `--limit 48`.** M10 raised the
+  `Local.ToneRadius` bound to 600 and refitted on 36 of M9's 39 files,
+  after 3 duplicates (`--limit 16`, 28 GB heap): the radius went to 598 (its bound again) and
   the tone files gained only 0.0196 `MeanDeltaE` at full size, below the 0.02
-  rule, so the refit was rejected and 299 stays (baseline doc, "M10"). Still
-  open: the 48-file fit, which exceeds the 8 GB prepared-negative budget, and
+  rule, so the refit was rejected and 299 stays (baseline doc, "M10"). The fit's
+  own 36 files gained 0.0385 at full size, the other 136 only 0.0146. Still
+  open: the `--limit 48` fit (95 files), which exceeds the 8 GB prepared-negative budget, and
   perhaps a different base than a wider radius. 40 of 168 tone files got
   worse at M9, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
 - [ ] HSL, Saturation and Vibrance on an HDR profile are applied on the CPU
