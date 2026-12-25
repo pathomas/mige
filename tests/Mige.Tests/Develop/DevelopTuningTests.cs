@@ -51,6 +51,16 @@ public sealed class DevelopTuningTests
     }
 
     [Fact]
+    public void Highlights_start_allows_up_to_0_95()
+    {
+        // Part B's fit found it at its old 0.8 bound.
+        var parameter = Assert.Single(DevelopTuning.Known, p => p.Name == "Tone.HighlightsStart");
+
+        Assert.Equal(0.95, parameter.Max);
+        Assert.Equal(0.95, DevelopTuning.Defaults.With("Tone.HighlightsStart", 0.95)["Tone.HighlightsStart"]);
+    }
+
+    [Fact]
     public void Names_are_unique_and_family_dot_name()
     {
         var names = DevelopTuning.Known.Select(p => p.Name).ToList();

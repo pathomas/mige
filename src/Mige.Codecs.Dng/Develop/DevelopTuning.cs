@@ -24,7 +24,7 @@ public sealed class DevelopTuning
         new("Tone.ShadowsStrength", 0.142, 0, 0.5, "Peak change of Shadows2012 at 100 (refitted in M11 Part B)."),
         new("Tone.ShadowsEnd", 0.637, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
         new("Tone.HighlightsStrength", 0.162, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted in M11 Part B)."),
-        new("Tone.HighlightsStart", 0.798, 0, 0.8, "Gamma value below which Highlights2012 changes nothing."),
+        new("Tone.HighlightsStart", 0.798, 0, 0.95,"Gamma value below which Highlights2012 changes nothing."),
         new("Tone.ContrastStrength", 0.00621, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
         new("Hdr.SdrStrength", 0, 0, 0.5, "Peak darkening of the SDR rendering of an HDR edit."),
