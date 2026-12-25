@@ -1184,7 +1184,7 @@ Measured 2026-12-25. Part A's 18 `IMG_09xx-HDR` files with `Exposure2012`
 below -2.5 render about 25 L* too bright. dngSharp's native render keeps
 white at white under a negative exposure and compresses the tones below it.
 Part B probes its two opt-in modes: `LinearNegativeExposure` (the white point
-moves by 2^exposure, as a linear exposure does) and `RecoverHighlights` (values
+moves by 2^-exposure, as a linear exposure does) and `RecoverHighlights` (values
 above the camera white are kept and rolled off). Verdict: **`linear+recover`**.
 
 ### Runs
@@ -1236,8 +1236,10 @@ than at D0:
 | other negative | mix(LR) | 34 | 8.4459 | 7.1733 | -5.5865 | 0.9199 | 14 |
 
 The other negative files split three ways. Linear changes nothing on 19 of
-them (`Exposure2012` -0.91 to -0.05), likely because the baseline exposure
-keeps the total at 0 or above; there recovery alone gains 0.0257 (7.0418 →
+them (`Exposure2012` -0.91 to -0.05): their `BaselineExposure` (DNG tag
+50730) of 0.61 to 1.20 makes the total exposure positive (+0.29 or more),
+and dngSharp moves the white point only for a negative total (the 33 files
+linear changes have a total of -0.08 or less); there recovery alone gains 0.0257 (7.0418 →
 7.0161, 11 closer). It helps 2 of the 3 `Enhanced-NR` files (-0.63 to -0.26;
 9.4491 → 8.6237 with linear, 8.5401 with recovery). It badly hurts the 12
 other `IMG_09xx-HDR` merges (-2.42 to -1.78): MeanDeltaE 7.4309 → 12.8338
@@ -1275,12 +1277,13 @@ alone on 43.
 
 **Files with `Exposure2012` of 0 or more** (191 compared), not used in the
 mixes; they show what an ungated mode would cost. Linear changes none of them.
-Recovery changes 77: 70 closer, 7 worse (by at most 0.0049). Their mean
+Recovery changes some column on 87 and MeanDeltaE on 77: 70 closer, 7 worse
+(by at most 0.0049). Their mean
 MeanDeltaE goes 5.699 → 5.6933 (a gain of 0.0058; CoarseDeltaE 4.8805 →
 4.8745), 1.10 summed, of which 0.63 is five files (`IMG_9359-HDR` alone
 0.34). So recovery costs nothing there; it is a slight gain. The probes'
 ungated "all" (6.6236 and 6.2616 in `tone.md`) differ from the mixes only by
-that: the ungated recovery gain over all files, 194.09 summed, is 192.99 on
+that: the ungated recovery gain over all files, 194.10 summed, is 192.99 on
 the 52 negative files and 1.10 on the rest, so it is a negative-exposure
 effect, not a general one.
 
@@ -1297,6 +1300,14 @@ The rules, in the plan's order:
 Verdict: **`linear+recover`**. Task 3 switches both modes on in
 `DevelopRenderer.Plan` for develop renders whose exposure is negative.
 
+**The modes overcorrect.** The verdict stands by the rules, which were set
+before the data, and the net gain over all files is 0.79. But the 18 end
+about 6.5 L* too dark (`LumaShift` -6.52 at `mix(LR)`), and the other 34
+negative-exposure files get worse than at D0: MeanDeltaE 7.39 → 8.45 at
+`mix(LR)` (9.23 at `mix(L)`). Among them, the 12 other `IMG_09xx-HDR` merges
+(-2.42 to -1.78) go 7.43 → 10.69. A partial negative-exposure mode is a
+Part C question: dngSharp 0.2.2 has no knob between native and linear.
+
 ### The 18 under `mix(LR)`
 
 The adopted modes overshoot: the 18 go from far too bright to too dark.
@@ -1305,18 +1316,29 @@ Their mean `LumaShift` goes +24.98 → -6.52 L* (from -10.62 on
 in the highlights (Q10 -0.76, Q50 -6.59, Q90 -13.11 L*; at D0 +14.48, +33.54,
 +20.1), with a `ContrastRatio` of 0.7517 against 1.3847. MeanDeltaE falls
 from 20.88 to 8.17 (5.99 to 11.37, median 7.91), still well above the 5.70 of
-the files with non-negative exposure. Camera Raw's negative exposure lies
-between dngSharp's native tone and a linear one, and the 12 `IMG_09xx-HDR`
-merges from -2.42 to -1.78, which a linear exposure leaves about 14 L* too
-dark, show the same at smaller exposures. The refit next, and Part C, start
-from this base.
+the files with non-negative exposure.
+
+For most negative files Camera Raw's reference lies between dngSharp's native
+tone and a linear one, by `LumaShift`: of the 33 files linear changes, 28 are
+too bright natively and too dark with linear (all 18, and 10 of the 12 other
+merges, though `IMG_0971-HDR` is about neutral natively at +0.02). The other
+5 are already too dark natively and darker with linear: `IMG_0962-HDR`
+(-2.56 → -21.45) and `IMG_0965-HDR` (-2.75 → -21.77), and the 3
+`Enhanced-NR` files (-7.04 to -0.34 → -8.07 to -2.10). The 12 merges end
+16.07 L* too dark with linear alone and 13.77 with recovery. No run isolates
+the exposure from the baseline exposure, profile curve, Look or HDR edit, so
+this does not show where Camera Raw's negative exposure sits. The refit next,
+and Part C, start from this base.
 
 ### Limits
 
 - Both modes are all or nothing: no run tries a partial white-point move
   between native and linear, which the overshoot suggests is closer.
-- The gate is `Exposure2012` alone. Linear has no effect on 19 negative files
-  (likely the baseline exposure), so the gate a render actually needs is the
-  total exposure, which Task 3 decides.
-- The negative-exposure files are almost all `IMG_09xx-HDR` merges from one
-  shoot; the gain may not carry over to other negative exposures.
+- Task 3 gates on the develop exposure (`options.Exposure` + `Exposure2012`
+  < 0), the same gate the mixes used, so its confirmation run must reproduce
+  `mix(LR)`. dngSharp's linear mode also gates itself on the total exposure
+  (with the baseline exposure), so 19 negative files see no linear change.
+  Recovery applies whenever the develop exposure is negative.
+- 30 of the 52 negative-exposure files are `IMG_09xx-HDR` merges, and they
+  are 30 of the 33 files linear changes (the other 3 are `Enhanced-NR`). The
+  gain may not carry over to other negative exposures.
