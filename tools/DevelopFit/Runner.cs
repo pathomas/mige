@@ -28,8 +28,8 @@ public sealed record RunnerSettings
     public long MemoryBudgetBytes { get; init; } = 8L << 30;
 
     /// <summary>
-    /// Called with a case's name before a fit renders it to score a candidate. A test throws from it to make a
-    /// case that was prepared fail to render, which no input file can do.
+    /// Called with a case's name before a sweep or a fit renders it to score a value or a candidate. A test throws
+    /// from it to make a case that was prepared fail to render, which no input file can do.
     /// </summary>
     internal Action<string>? BeforeEvaluate { get; init; }
 
@@ -350,7 +350,16 @@ public static class Runner
             }
             catch (Exception ex)
             {
-                progress.Failed(ex.Message);
+                // Recording the failure can itself fail (out of memory, I/O): the caller must still get this exception.
+                try
+                {
+                    progress.Failed(ex.Message);
+                }
+                catch (Exception)
+                {
+                    // The original is rethrown below.
+                }
+
                 throw;
             }
         }

@@ -885,6 +885,21 @@ public sealed class RunnerTests : IDisposable
         Assert.EndsWith(" failed: out of memory <test>", Log(Out)[^1]);
     }
 
+    // An exception whose message cannot be read makes recording the failure throw.
+    private sealed class UnreadableException : OutOfMemoryException
+    {
+        public override string Message => throw new InvalidOperationException("message unreadable");
+    }
+
+    [GoldenFact]
+    public void A_failure_to_record_the_failure_does_not_mask_it()
+    {
+        Case("a", Plain);
+        var settings = new RunnerSettings { BeforeEvaluate = _ => throw new UnreadableException() };
+
+        Assert.Throws<UnreadableException>(() => Run(settings, "--fit", "Tone.ContrastStrength"));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("results")]
