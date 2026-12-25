@@ -632,15 +632,18 @@ Where the settings come from, highest priority first:
    `crs:` settings at all is ignored with a note, and the embedded XMP is used);
 3. the XMP embedded in the DNG.
 
-A DNG with no XMP renders as without the flag. Numbers may be written with a
-leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
+Under develop (`--xmp-develop`, `--look-dir` or `--set`), a negative develop
+exposure (`--exposure` plus `Exposure2012`) renders linearly with highlight
+recovery, even when the file has no XMP; a render without develop stays native.
+Otherwise a DNG with no XMP renders as without the flag. Numbers may be written
+with a leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 
 | Option | Effect |
 |---|---|
 | `--xmp-develop` | Apply the file's Camera Raw settings (implied by `--set` and `--look-dir`). |
 | `--exposure <stops>` | Extra exposure in stops, -10 to 10 (added to the XMP exposure). |
-| `--recover-highlights` | Rebuild clipped channels instead of the camera-white clip (SDR only). Camera Raw renders with a negative exposure switch it on. |
-| `--linear-negative-exposure` | dngSharp's linear-negative exposure mode. Camera Raw renders with a negative exposure switch it on. |
+| `--recover-highlights` | Rebuild clipped channels instead of the camera-white clip (SDR only). Always on in a develop render with a negative exposure. |
+| `--linear-negative-exposure` | dngSharp's linear-negative exposure mode. Always on in a develop render with a negative exposure. |
 | `--set Name=value` | Override one setting (repeatable); beats the sidecar and the embedded XMP. |
 | `--look-dir <dir>` | Extra folder searched for Camera Raw look profiles (repeatable; implies `--xmp-develop`). |
 

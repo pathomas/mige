@@ -1303,7 +1303,7 @@ Verdict: **`linear+recover`**. Task 3 switches both modes on in
 **The modes overcorrect.** The verdict stands by the rules, which were set
 before the data, and the net gain over all files is 0.79. But the 18 end
 about 6.5 L* too dark (`LumaShift` -6.52 at `mix(LR)`), and the other 34
-negative-exposure files get worse than at D0: MeanDeltaE 7.39 → 8.45 at
+negative-exposure files are worse on average than at D0: MeanDeltaE 7.39 → 8.45 at
 `mix(LR)` (9.23 at `mix(L)`). Among them, the 12 other `IMG_09xx-HDR` merges
 (-2.42 to -1.78) go 7.43 → 10.69. A partial negative-exposure mode is a
 Part C question: dngSharp 0.2.2 has no knob between native and linear.
@@ -1425,6 +1425,11 @@ column of `results.csv` but `Tuning` is equal. **Accepted.** Of the 168 tone
 files, 87 get closer and 81 further; the worst is `IMG_8965-HDR` (3.4887 ->
 5.8819).
 
+The rounded defaults were then run on the whole set from commit 4794020's
+frozen build, without `--tune`, into `<scratch>\m11b-a2`: all 243 files give a
+MeanDeltaE of 6.0058, against 6.0062 unrounded, and no file moves by more than
+0.0144 (`IMG_0962-HDR`). `m11b-a2` is the new defaults run.
+
 Where the gain is:
 
 | Tone files | Count | MeanDeltaE | LumaShift |
@@ -1433,9 +1438,12 @@ Where the gain is:
 | the 12 other negative merges | 12 | 10.6862 -> 6.3285 | -13.7737 -> -7.539 |
 | all other tone files | 138 | 6.005 -> 6.0183 | -1.2203 -> +0.5511 |
 
-The whole gain comes from the 30 merges that the section above left too dark.
+The net gain comes from the 30 merges that the section above left too dark.
 The other 138 tone files are slightly further on average (+0.013), and their
-`LumaShift` changes sign. So the refit partly absorbs the overshoot of the
+`LumaShift` changes sign, but the average hides a wide spread: 80 get further
+and 58 closer, with a median change of +0.12. 50 lose more than 0.5 ΔE (up to
++2.39, `IMG_8965-HDR`) and 28 gain more than 0.5 (mostly the too-dark
+`IMG_13xx`/`IMG_14xx-HDR` merges, up to -5.06, `IMG_1468-HDR`). So the refit partly absorbs the overshoot of the
 linear negative exposure; a partial mode in Part C would change the base
 these values were fitted on, and they should be refitted then. The 12 merges
 are now closer than before the negative-exposure change (7.43 at D0).

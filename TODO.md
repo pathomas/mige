@@ -200,8 +200,8 @@ items below are scheduled in
   exposure" and "M11 Part B: tone refit"). Develop renders with a negative
   exposure now use dngSharp's linear mode and highlight recovery, and the
   `Tone.*` values are refitted: ΔE2000 over the set 7.0604 → 6.2662 → 6.0062.
-  The 6.0062 run used the unrounded fitted values; the rounded defaults have
-  not been run on the set.
+  The 6.0062 run used the unrounded fitted values; the rounded defaults give
+  6.0058 (no file differs by more than 0.0144).
   Contrast and Whites still fit to about 0 (their `Min` is 0 again).
 - [ ] **M11 Part C: the rest of the tone bias.** To plan.
   - `HDREditMode`: Camera Raw's SDR rendering of an HDR edit (57 of the 75
@@ -210,7 +210,12 @@ items below are scheduled in
     Mige is +4.9 L* brighter and its L* contrast ratio is 1.19.
   - A partial negative-exposure mode (dngSharp 0.2.2 has none): the merges
     are still too dark (`LumaShift` -5.1 on the 18, -7.5 on the other 12),
-    and the refit's whole gain is on those 30 files. Refit `Tone.*` after it.
+    and the refit's net gain is on those 30 files. The other 138 tone files are
+    reshuffled: 80 further and 58 closer, 50 worse and 28 better by more than
+    0.5 ΔE (up to +2.39 and -5.06), median +0.12. Refit `Tone.*` after it.
+  - `Tone.HighlightsStart` fitted to 0.7975, at its `Max` of 0.8, so the bound
+    decided the value. Widen the bound and refit.
+  - An acceptance rule that guards the per-file spread as well as the mean.
   - Why Contrast and Whites still fit to about 0.
 - [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
   Name=value` overrides, `--look-dir` for Camera Raw profile folders on
@@ -290,6 +295,12 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
 
 ### Tests to add
 
+- [ ] The DevelopFit `--linear-negative-exposure` switch lost its end-to-end
+  check in `RunnerTests` (only the pass-through to the decode options is
+  tested there; M11 Part B).
+- [ ] `tests/Mige.Tests/Dng/GpuParityTests.cs:41` repeats dngSharp's
+  total-exposure gate for linear negative exposure; check it when the package
+  is next bumped (M11 Part B).
 - [x] Golden support: always-on `ReferenceImage` tests, and reject float
   `SAMPLEFORMAT`/tiled TIFFs; the corruption test's failure message names
   the case.

@@ -133,6 +133,9 @@ Other options:
   for every case.
 - `--recover-highlights` turns on the dngSharp mode of the same name for every
   case.
+  Neither of these two flags changes a case whose develop exposure
+  (`Exposure2012` plus `--set`) is already negative: those cases already render
+  with both modes.
 - `--strict` exits 1 when a case failed. Without it, a file that cannot be
   rendered is a `Failed` row and the run carries on. Usage errors exit 2.
 

@@ -54,8 +54,9 @@ public static class DevelopRenderer
 
         bool develop = options.DevelopEnabled;
         double exposure = options.Exposure + (develop ? settings.GetDouble("Exposure2012", 0) : 0);
-        // Camera Raw's negative Exposure moves the white point and brings highlights back, where dngSharp's
-        // native render keeps white at white: a develop render that darkens uses both of dngSharp's modes.
+        // dngSharp's native render keeps white at white under a negative exposure; Camera Raw appears to move the
+        // white point and bring highlights back. A develop render that darkens uses both of dngSharp's modes, the
+        // closest 0.2.2 offers; they overcorrect (docs/develop-baseline-2026-12.md, M11 Part B).
         bool developDarkens = develop && exposure < 0;
         var renderSettings = new RenderSettings
         {

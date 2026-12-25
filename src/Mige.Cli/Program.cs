@@ -585,7 +585,11 @@ internal static class Program
         Console.Error.WriteLine("  --xmp-develop    apply the Camera Raw settings Mige supports (exposure, look,");
         Console.Error.WriteLine("                   straight crop) from the sidecar <name>.xmp or the DNG's XMP;");
         Console.Error.WriteLine("                   settings it cannot apply yet are reported as a note.");
-        Console.Error.WriteLine("  --exposure <n>   extra exposure in stops (-10 to 10, e.g. +0.5)");
+        Console.Error.WriteLine("                   A negative exposure then renders linearly with highlight");
+        Console.Error.WriteLine("                   recovery.");
+        Console.Error.WriteLine("  --exposure <n>   extra exposure in stops (-10 to 10, e.g. +0.5); under");
+        Console.Error.WriteLine("                   --xmp-develop, --look-dir or --set, a negative total with");
+        Console.Error.WriteLine("                   Exposure2012 switches on both modes below.");
         Console.Error.WriteLine("  --recover-highlights        dngSharp highlight recovery");
         Console.Error.WriteLine("  --linear-negative-exposure  dngSharp linear-negative exposure mode");
         Console.Error.WriteLine("  --set <Name>=<value>        override one Camera Raw setting (repeatable;");
