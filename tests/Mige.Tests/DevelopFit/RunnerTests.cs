@@ -793,12 +793,12 @@ public sealed class RunnerTests : IDisposable
         Assert.False(render.LinearNegativeExposure);
         Assert.True(render.RecoverHighlights);
 
-        // And the run renders with them.
+        // And the run renders with them. A positive exposure: a negative one switches both modes on by itself.
         Case("a", Plain);
-        Assert.Equal(0, Run("--set", "Exposure2012=-2"));
+        Assert.Equal(0, Run("--set", "Exposure2012=1"));
         string native = Assert.Single(Csv("results.csv"))["MeanDeltaE"];
 
-        Assert.Equal(0, Run("--set", "Exposure2012=-2", "--linear-negative-exposure"));
+        Assert.Equal(0, Run("--set", "Exposure2012=1", "--recover-highlights"));
 
         Assert.NotEqual(native, Assert.Single(Csv("results.csv"))["MeanDeltaE"]);
     }

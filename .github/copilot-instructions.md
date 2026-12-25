@@ -88,7 +88,11 @@ the plan on the GPU or CPU backend. `DngImageDecoder` picks the settings source
 A new slider is added by extending `Plan`, never by editing the decoder or CLI.
 It plugs into one of four places, the first three of which run on both backends:
 
-1. `RenderSettings` (`Exposure`, `Look`, `RecoverHighlights`, ...).
+1. `RenderSettings` (`Exposure`, `Look`, `RecoverHighlights`, ...). In a
+   develop render a negative exposure (`--exposure` plus `Exposure2012`)
+   renders linearly (`LinearNegativeExposure`), as Camera Raw's Exposure does,
+   and with highlight recovery (`RecoverHighlights`); renders without develop
+   stay native.
 2. A profile override: a copy of the camera profile with a changed tone curve
    or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone curve
    is one (`Develop/Tone`): `ToneSliders` and `ToneCurvePanel` (parametric and

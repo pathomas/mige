@@ -438,7 +438,9 @@ and applies the ones it supports:
 
 - **Applied:** the camera profile Mige renders with (the DNG's embedded
   profile) when `CameraProfile` is absent, `Embedded` or names that profile;
-  `Exposure2012`, the tone sliders (`Contrast2012`, `Highlights2012`,
+  `Exposure2012` (when it plus `--exposure` is negative, rendered linearly and
+  with highlight recovery, as `--linear-negative-exposure` and
+  `--recover-highlights` do), the tone sliders (`Contrast2012`, `Highlights2012`,
   `Shadows2012`, `Whites2012`, `Blacks2012`, as one global tone curve, with a
   share of Highlights and Shadows applied locally, see below; SDR profiles
   only), `Vibrance` and `Saturation` (as a profile look
@@ -637,8 +639,8 @@ leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 |---|---|
 | `--xmp-develop` | Apply the file's Camera Raw settings (implied by `--set` and `--look-dir`). |
 | `--exposure <stops>` | Extra exposure in stops, -10 to 10 (added to the XMP exposure). |
-| `--recover-highlights` | Rebuild clipped channels instead of the camera-white clip (SDR only). |
-| `--linear-negative-exposure` | dngSharp's linear-negative exposure mode. |
+| `--recover-highlights` | Rebuild clipped channels instead of the camera-white clip (SDR only). Camera Raw renders with a negative exposure switch it on. |
+| `--linear-negative-exposure` | dngSharp's linear-negative exposure mode. Camera Raw renders with a negative exposure switch it on. |
 | `--set Name=value` | Override one setting (repeatable); beats the sidecar and the embedded XMP. |
 | `--look-dir <dir>` | Extra folder searched for Camera Raw look profiles (repeatable; implies `--xmp-develop`). |
 

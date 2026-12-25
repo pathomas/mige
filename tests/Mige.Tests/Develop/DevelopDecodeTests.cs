@@ -226,7 +226,8 @@ public sealed class DevelopDecodeTests : IDisposable
         Sidecar(a, """crs:Exposure2012="-1.00" crs:ShadowTint="+10" """);
         var notes = new List<string>();
         var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), a);
-        Assert.Equal(Run(Dec(new(Exposure: -1.0)), b).Pixels, img.Pixels); // the sidecar's exposure, not the file's +0.50
+        // The sidecar's exposure, not the file's +0.50; a negative develop exposure renders in both modes.
+        Assert.Equal(Run(Dec(new(Exposure: -1.0, LinearNegativeExposure: true, RecoverHighlights: true)), b).Pixels, img.Pixels);
         Assert.Equal("Dng decoder: 01_jxl_linear_raw_integer.dng: Camera Raw settings not applied: ShadowTint", Assert.Single(notes));
     }
 

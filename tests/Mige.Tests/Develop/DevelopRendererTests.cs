@@ -48,6 +48,51 @@ public class DevelopRendererTests
         Assert.Equal(1.0, DevelopRenderer.Plan(N, Settings(("Exposure2012", 1.0)),
             new(Overrides: new Dictionary<string, string> { ["Exposure2012"] = "1" })).Settings.Exposure);
 
+    private static (bool Linear, bool Recover) Modes(DevelopPlan p) => (p.Settings.LinearNegativeExposure, p.Settings.RecoverHighlights);
+
+    [GoldenFact]
+    public void Develop_negative_exposure_renders_linearly()
+    {
+        Assert.Equal((true, true), Modes(PlanOf(Settings(("Exposure2012", -1)))));
+        Assert.Equal((false, false), Modes(PlanOf(Settings(("Exposure2012", 0.5)))));
+        Assert.Equal((false, false), Modes(PlanOf(Settings(("Exposure2012", 0)))));
+    }
+
+    [GoldenFact]
+    public void Adopted_mode_follows_the_combined_exposure()
+    {
+        Assert.Equal((true, true), Modes(DevelopRenderer.Plan(N, Settings(("Exposure2012", 0)), new(ApplyXmpDevelop: true, Exposure: -2, LookDirectories: []))));
+        Assert.Equal((false, false), Modes(DevelopRenderer.Plan(N, Settings(("Exposure2012", -0.5)), new(ApplyXmpDevelop: true, Exposure: 1, LookDirectories: []))));
+    }
+
+    [GoldenFact]
+    public void Native_render_keeps_native_negative_exposure()
+    {
+        // A negative of its own: the shared one must keep its baseline exposure.
+        using var file = File.OpenRead(GoldenData.SamplePath("21_orientation_1"));
+        var n = DngDevelop.Prepare(file);
+        n.Shared.BaselineExposure = -1;
+
+        Assert.Equal((false, false), Modes(DevelopRenderer.Plan(n, Settings(("Exposure2012", -1)), DngDecodeOptions.Default)));
+        Assert.Equal((false, false), Modes(DevelopRenderer.Plan(n, DevelopSettings.Empty, new(Exposure: -1))));
+    }
+
+    [GoldenFact]
+    public void Cli_switch_still_forces_the_mode()
+    {
+        Assert.Equal((true, false), Modes(DevelopRenderer.Plan(N, DevelopSettings.Empty, new(LinearNegativeExposure: true))));
+        Assert.Equal((false, true), Modes(DevelopRenderer.Plan(N, DevelopSettings.Empty, new(RecoverHighlights: true))));
+        Assert.Equal((true, true), Modes(DevelopRenderer.Plan(N, Settings(("Exposure2012", 1)),
+            new(ApplyXmpDevelop: true, LinearNegativeExposure: true, RecoverHighlights: true, LookDirectories: []))));
+    }
+
+    [GoldenFact]
+    public void Set_override_exposure_decides_the_mode()
+    {
+        Assert.Equal((true, true), Modes(PlanWithOverrides(Settings(("Exposure2012", 0.7)), ("Exposure2012", "-1"))));
+        Assert.Equal((false, false), Modes(PlanWithOverrides(Settings(("Exposure2012", -0.7)), ("Exposure2012", "1"))));
+    }
+
     [GoldenFact]
     public void Lists_active_sliders_it_does_not_apply_in_known_order() =>
         Assert.Equal(["PerspectiveVertical", "ShadowTint"],
