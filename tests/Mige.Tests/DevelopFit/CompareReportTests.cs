@@ -60,6 +60,41 @@ public sealed class CompareReportTests
         Assert.False(Group([.. rows[..2], rows[2] with { After = 4.001 }], "tone sliders").Pass);
     }
 
+    [Fact]
+    public void Outside_changed_and_dropped_files_are_named()
+    {
+        CompareRow[] rows =
+        [
+            new("tone", 5, 4, true, false),
+            .. Enumerable.Range(10, 25).Select(i => new CompareRow($"f{i}", 4, 4.001, false, false)),
+            new("same", 4, 4, false, false),
+        ];
+        Assert.Equal(Enumerable.Range(10, 25).Select(i => $"f{i}"), Group(rows, "tone sliders").OutsideNames);
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            CompareReport.Write(path, ["set"], "base", "run", rows, ["y", "z"]);
+            string text = File.ReadAllText(path).ReplaceLineEndings("\n");
+
+            Assert.Contains("Compared in both runs: 27 files (aggregated in this run)\n", text);
+            Assert.Contains("Compared in the base but not in this run: 2 files\n\n- y\n- z\n", text);
+            string twenty = string.Join(", ", Enumerable.Range(10, 20).Select(i => $"f{i}"));
+            Assert.Contains($"- tone sliders: {twenty} and 5 more\n", text);
+            Assert.Contains("- no tone sliders: tone\n", text);
+            Assert.DoesNotContain("- all:", text); // nothing is outside "all"
+
+            CompareReport.Write(path, ["set"], "base", "run", [rows[0]], []);
+            text = File.ReadAllText(path);
+            Assert.Contains("Compared in the base but not in this run: 0 files", text);
+            Assert.DoesNotContain("## Changed outside the group", text);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // A tone group whose changes are these, with nothing outside it.
     private static bool Passes(params double[] changes) =>
         Group([.. changes.Select((c, i) => new CompareRow($"f{i}", 4, 4 + c, true, false))], "tone sliders").Pass;

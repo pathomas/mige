@@ -391,11 +391,14 @@ may be `--out` itself. A folder without that file is a usage error, before
 anything is rendered, and so is `--compare` with `--sweep` or `--fit`.
 
 After the run, `compare.md` in `--out` gives the command, both folders, the
-number of files `Compared` in both runs, and one row per group that has such
-files: `all`, `tone sliders`, `no tone sliders`, `HDREditMode` and `no
-HDREditMode`, by this run's settings (as in "Tone report"). Only those files
-count. Excluded files are among them: they are `Compared` in a plain run,
-though `summary.md` leaves them out of its means.
+number of files compared in both runs, the files `Compared` in the earlier run
+but not in this one (their number, then their names), and one row per group
+that has files compared in both: `all`, `tone sliders`, `no tone sliders`, `HDREditMode` and `no
+HDREditMode`, by this run's settings (as in "Tone report"). Only the files
+this run aggregates count, the set of `summary.md` and `tone.md`: excluded
+files are left out, though they are `Compared`. After the table, "Changed
+outside the group" names the files behind each row's `OutsideChanged`, at most
+20 a group.
 
 A file's change is its `MeanDeltaE` in this run minus that in the earlier one
 (below 0 is better).
@@ -423,6 +426,8 @@ in both runs:
 - the files worse by more than 0.5 ΔE are no more than the files better by
   more than 0.5 ΔE;
 - every file outside the group is unchanged (|change| < 0.0001).
+
+Of those files, `compare.md` judges the ones this run aggregates (above).
 
 `compare.md` prints these figures and a `pass`/`fail` line for each group. The
 rule is set before any run, and it decides. A rejected change is reverted in

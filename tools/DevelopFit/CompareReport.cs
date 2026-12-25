@@ -14,7 +14,11 @@ internal sealed record CompareRow(string Name, double Before, double After, bool
 internal sealed record CompareGroup(
     string Name, int Files, double MeanBefore, double MeanAfter, double MeanChange, double MedianChange,
     int Worse, int Better, int Unchanged, string? WorstName, double WorstChange, string? BestName, double BestChange,
-    int OutsideChanged, bool Pass);
+    int OutsideChanged, bool Pass)
+{
+    /// <summary>The files counted in <see cref="OutsideChanged"/>, in the rows' order.</summary>
+    public IReadOnlyList<string> OutsideNames { get; init; } = [];
+}
 
 /// <summary><c>--compare</c>: the per-file changes against an earlier run, and the acceptance rule over them.</summary>
 internal static class CompareReport
@@ -22,6 +26,7 @@ internal static class CompareReport
     private const double MinimumGain = 0.02;
     private const double Notable = 0.5;
     private const double Changed = 0.0001;
+    private const int NamesListed = 20;
 
     /// <summary>The MeanDeltaE of each "Compared" row of <paramref name="folder"/>'s <c>results.csv</c>, by name.</summary>
     /// <exception cref="UsageException">The file lacks a column the comparison reads.</exception>
@@ -95,10 +100,11 @@ internal static class CompareReport
     private static CompareGroup Group(string name, IReadOnlyList<CompareRow> rows, Func<CompareRow, bool> member)
     {
         var members = rows.Where(member).ToList();
-        int outside = rows.Count(r => !member(r) && Math.Abs(Change(r)) >= Changed);
+        var outsideNames = rows.Where(r => !member(r) && Math.Abs(Change(r)) >= Changed).Select(r => r.Name).ToList();
+        int outside = outsideNames.Count;
         if (members.Count == 0)
         {
-            return new(name, 0, double.NaN, double.NaN, double.NaN, double.NaN, 0, 0, 0, null, double.NaN, null, double.NaN, outside, false);
+            return new(name, 0, double.NaN, double.NaN, double.NaN, double.NaN, 0, 0, 0, null, double.NaN, null, double.NaN, outside, false) { OutsideNames = outsideNames };
         }
 
         double[] changes = members.Select(Change).Order().ToArray();
@@ -110,11 +116,18 @@ internal static class CompareReport
         // The spread guard. The mean falls by the mean of the changes; rounded as a change is.
         bool pass = Math.Round(mean, 9) <= -MinimumGain && median <= 0 && worse <= better && outside == 0;
         return new(name, members.Count, members.Average(r => r.Before), members.Average(r => r.After), mean, median,
-            worse, better, changes.Count(c => Math.Abs(c) < Changed), worst.Name, Change(worst), best.Name, Change(best), outside, pass);
+            worse, better, changes.Count(c => Math.Abs(c) < Changed), worst.Name, Change(worst), best.Name, Change(best), outside, pass)
+        {
+            OutsideNames = outsideNames,
+        };
     }
 
-    /// <summary><c>compare.md</c>: a row per group that has files.</summary>
-    public static void Write(string path, IReadOnlyList<string> args, string baseFolder, string runFolder, IReadOnlyList<CompareRow> rows)
+    /// <summary>
+    /// <c>compare.md</c>: a row per group that has files, then the names behind each row's OutsideChanged.
+    /// <paramref name="dropped"/> are the files the base compared and this run did not.
+    /// </summary>
+    public static void Write(string path, IReadOnlyList<string> args, string baseFolder, string runFolder,
+        IReadOnlyList<CompareRow> rows, IReadOnlyList<string> dropped)
     {
         var text = new StringBuilder();
         text.AppendLine("# DevelopFit comparison").AppendLine();
@@ -122,16 +135,28 @@ internal static class CompareReport
         text.AppendLine($"Commit: {Reports.Commit()}");
         text.AppendLine($"Base: {Path.GetFullPath(baseFolder)}");
         text.AppendLine($"Run: {Path.GetFullPath(runFolder)}");
-        text.AppendLine($"Compared in both runs: {rows.Count} files");
+        text.AppendLine($"Compared in both runs: {rows.Count} files (aggregated in this run)");
+        text.AppendLine($"Compared in the base but not in this run: {dropped.Count} files");
+        if (dropped.Count > 0) text.AppendLine();
+        foreach (string name in dropped) text.AppendLine($"- {name}");
         text.AppendLine().AppendLine("| Group | Files | MeanBefore | MeanAfter | MeanChange | MedianChange | Worse | Better | Unchanged "
             + "| WorstName | WorstChange | BestName | BestChange | OutsideChanged | Pass |");
         text.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---:|---:|---|");
-        foreach (var g in Build(rows).Where(g => g.Files > 0))
+        var groups = Build(rows).Where(g => g.Files > 0).ToList();
+        foreach (var g in groups)
         {
             text.AppendLine(string.Create(CultureInfo.InvariantCulture,
                 $"| {g.Name} | {g.Files} | {Reports.Number(g.MeanBefore)} | {Reports.Number(g.MeanAfter)} | {Reports.Number(g.MeanChange)} "
                 + $"| {Reports.Number(g.MedianChange)} | {g.Worse} | {g.Better} | {g.Unchanged} | {g.WorstName} | {Reports.Number(g.WorstChange)} "
                 + $"| {g.BestName} | {Reports.Number(g.BestChange)} | {g.OutsideChanged} | {(g.Pass ? "pass" : "fail")} |"));
+        }
+
+        var outside = groups.Where(g => g.OutsideChanged > 0).ToList();
+        if (outside.Count > 0) text.AppendLine().AppendLine("## Changed outside the group").AppendLine();
+        foreach (var g in outside)
+        {
+            string more = g.OutsideChanged > NamesListed ? $" and {g.OutsideChanged - NamesListed} more" : "";
+            text.AppendLine($"- {g.Name}: {string.Join(", ", g.OutsideNames.Take(NamesListed))}{more}");
         }
 
         File.WriteAllText(path, text.ToString(), Reports.Utf8);

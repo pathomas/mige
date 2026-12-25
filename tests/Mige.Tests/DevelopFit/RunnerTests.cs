@@ -1183,7 +1183,10 @@ public sealed class RunnerTests : IDisposable
         Assert.Equal(0, Run("--compare", folder));
 
         string compare = Text("compare.md");
-        Assert.Contains("Compared in both runs: 2 files", compare);
+        Assert.Contains("Compared in both runs: 2 files (aggregated in this run)", compare);
+        Assert.Contains("Compared in the base but not in this run: 1 files", compare);
+        Assert.Contains("- z", compare);
+        Assert.DoesNotContain("- b", compare); // not Compared in the base
         Assert.Contains("--compare", compare);
         Assert.Contains(Path.GetFullPath(folder), compare);
         Assert.Contains(Path.GetFullPath(Out), compare);
@@ -1195,6 +1198,38 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains("| no tone sliders | 2 |", compare);
         Assert.DoesNotContain("| tone sliders |", compare);
         Assert.EndsWith("| pass |", compare.ReplaceLineEndings("\n").Split('\n').Single(l => l.StartsWith("| all |", StringComparison.Ordinal)));
+    }
+
+    [GoldenFact]
+    public void Compare_leaves_out_files_the_run_does_not_aggregate()
+    {
+        Case("a", Plain);
+        Case("x", Plain);
+        Sidecar("a", "crs:Contrast2012=\"10\"");
+        File.WriteAllText(Path.Combine(Set, "x.xmp"), """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/">
+               <crs:RemoveAreas><rdf:Seq><rdf:li><rdf:Description crs:What="Correction"/></rdf:li></rdf:Seq></crs:RemoveAreas>
+              </rdf:Description>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+        File.WriteAllText(Path.Combine(Set, "f.dng"), "not a dng");
+        File.Copy(Path.Combine(Set, "a.jpg"), Path.Combine(Set, "f.jpg"));
+        // Were x counted, it would be a changed file outside the tone sliders.
+        string folder = BaseFolder("Name,Status,MeanDeltaE", "a,Compared,9", "x,Compared,9", "f,Compared,9");
+
+        Assert.Equal(0, Run("--compare", folder));
+
+        Assert.Equal("Compared", Csv("results.csv").Single(r => r["Name"] == "x")["Status"]);
+        string compare = Text("compare.md").ReplaceLineEndings("\n");
+        Assert.Contains("Compared in both runs: 1 files (aggregated in this run)\n", compare);
+        // f failed in this run; x is compared, though not aggregated.
+        Assert.Contains("Compared in the base but not in this run: 1 files\n\n- f\n", compare);
+        string tone = compare.Split('\n').Single(l => l.StartsWith("| tone sliders |", StringComparison.Ordinal));
+        Assert.EndsWith("| 0 | pass |", tone); // OutsideChanged, Pass
+        Assert.DoesNotContain("## Changed outside the group", compare);
     }
 
     // The base may be --out itself: it is read before this run replaces it.

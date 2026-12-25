@@ -659,17 +659,18 @@ public static class Runner
 
         private static bool IsHdrEdit(DevelopSettings settings) => CameraRawDefaults.IsActive(settings, "HDREditMode");
 
-        // The files both this run and the base compared, grouped by this run's settings.
+        // The files this run aggregates that the base compared too, grouped by this run's settings; and, so that
+        // none goes unseen, the files the base compared that this run did not.
         private void WriteComparison(Dictionary<string, double> before, IReadOnlyList<ResultRow> rows)
         {
             var both = new List<CompareRow>();
+            var dropped = new HashSet<string>(before.Keys, StringComparer.Ordinal);
             foreach (var row in rows)
             {
-                if (row.Status != "Compared" || !double.IsFinite(row.Metrics!.MeanDeltaE)
-                    || !before.TryGetValue(row.Case.Name, out double was))
-                {
-                    continue;
-                }
+                if (row.Status != "Compared" || !double.IsFinite(row.Metrics!.MeanDeltaE)) continue;
+
+                dropped.Remove(row.Case.Name);
+                if (!row.Aggregated || !before.TryGetValue(row.Case.Name, out double was)) continue;
 
                 var settings = EffectiveSettings(row.Case);
                 // The score as results.csv holds it, so that a file that renders as before has not changed.
@@ -677,7 +678,8 @@ public static class Runner
                 both.Add(new CompareRow(row.Case.Name, was, now, HasToneSliders(settings), IsHdrEdit(settings)));
             }
 
-            CompareReport.Write(Out("compare.md"), args, options.Compare!, options.OutFolder, both);
+            CompareReport.Write(Out("compare.md"), args, options.Compare!, options.OutFolder, both,
+                dropped.Order(StringComparer.Ordinal).ToList());
         }
 
         private void WriteToneReport(string scope, IEnumerable<ToneRow> rows) =>
