@@ -1377,8 +1377,9 @@ B4-1). DevelopFit's budget for prepared negatives is fixed at 8 GB
 (`Runner.MemoryBudgetBytes`, no option), and cases that fail the proxy check
 are held at full size: `--limit 48` failed at case 40 of 70 and `--limit 24`
 at case 41 of 46. 16 is the selection M9 and M10 fitted within the budget. It
-gave 37 cases, 2 of them dropped as duplicates (`IMG_9633-HDR-2`,
-`IMG_9645-HDR-2`), so 34 were fitted; 8 are `IMG_09xx-HDR` merges. The fit
+gave 37 cases, 1 of them excluded for local adjustments (`IMG_9569-HDR`) and 2
+dropped as duplicates (`IMG_9633-HDR-2`, `IMG_9645-HDR-2`), so 34 were
+fitted; 8 are `IMG_09xx-HDR` merges. The fit
 objective (mean `MeanDeltaE`) went 5.7608 -> 5.394. The result is therefore
 not a like-for-like comparison with M4's fit.
 
@@ -1401,7 +1402,9 @@ not a like-for-like comparison with M4's fit.
 
 The new defaults are the pass 3 values rounded to 3 significant figures, as
 M4's were. `HighlightsStart` ends next to its upper bound of 0.8, so the
-global Highlights term now acts only on the brightest gamma values.
+Highlights term, global and local (`LocalToneStep` reads the same `Tone.*`
+values), now acts only on the brightest gamma values. The `Local.*` values
+stay as fitted in M9.
 
 ### Acceptance
 

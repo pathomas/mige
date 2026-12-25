@@ -200,6 +200,8 @@ items below are scheduled in
   exposure" and "M11 Part B: tone refit"). Develop renders with a negative
   exposure now use dngSharp's linear mode and highlight recovery, and the
   `Tone.*` values are refitted: ΔE2000 over the set 7.0604 → 6.2662 → 6.0062.
+  The 6.0062 run used the unrounded fitted values; the rounded defaults have
+  not been run on the set.
   Contrast and Whites still fit to about 0 (their `Min` is 0 again).
 - [ ] **M11 Part C: the rest of the tone bias.** To plan.
   - `HDREditMode`: Camera Raw's SDR rendering of an HDR edit (57 of the 75
