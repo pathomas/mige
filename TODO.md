@@ -188,13 +188,21 @@ items below are scheduled in
   zero reverses both (Contrast -0.45, Whites -0.29) and lowers ΔE2000 over the
   set from 7.97 to 7.59, so something else (likely the base render's
   brightness or tone) is probably wrong. Find it, then refit the `Tone.*`
-  coefficients. M11 Part A verdict: **H1**, the base render's tone. Without
-  any tone slider Mige's render is brighter (+4.9 L*) and more contrasty
-  (L* contrast ratio 1.19) than Camera Raw's, mostly in the highlights; not
-  a metric artefact (the coarse ΔE gains as much as the per-pixel one). Next
-  (Part B): where that comes from, the profile tone curve against Camera
-  Raw's default curve, an exposure baseline or the Look (`docs/develop-baseline-2026-12.md`,
-  "M11 Part A: tone bias diagnosis").
+  coefficients. M11 Part A verdict by the plan's rules: **H1**, the base
+  render's tone. Without any tone slider Mige's render is brighter (+4.9 L*)
+  and more contrasty (L* contrast ratio 1.19) than Camera Raw's, mostly in
+  the highlights; not a metric artefact (the coarse ΔE gains as much as the
+  per-pixel one). Separately, the reversed probe's whole net gain comes from
+  18 `IMG_09xx-HDR` files with `Exposure2012` below -2.5 that render about
+  25 L* too bright; on the other 150 tone files it does not help. So most
+  likely the reversal is driven by those files, not by a general base bias.
+  Part B's questions, in order: negative `Exposure2012` on the HDR merges;
+  `HDREditMode` (57 of the 75 no-tone files have SDR references of an HDR
+  edit); then the profile tone curve, baseline exposure and Look
+  (`docs/develop-baseline-2026-12.md`, "M11 Part A: tone bias diagnosis").
+  Part B also sets the ranges of `Tone.ContrastStrength` and
+  `Tone.WhitesStrength` deliberately (their `Min` is -1 for the M11 probe)
+  and drops "(M11 probe)" from their descriptions.
 - [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
   Name=value` overrides, `--look-dir` for Camera Raw profile folders on
   machines without Photoshop. Without `--xmp-develop` the XMP is ignored, so

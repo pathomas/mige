@@ -1017,7 +1017,7 @@ At `Tone.WhitesStrength` -0.286 the Whites term is `x - 0.286 * w * x^7.98`
 lower white point, not a clipped top. Measured with `ToneSliders.Build` on
 each file's own sliders at the DB tuning (a scratch console, not committed):
 on the 160 tone files with `Whites2012` above 0, an input of 1.0 comes out at
-0.8112 to 0.9877 (median 0.8687; 0.81 to 0.83 at `Whites2012` 50). Only the
+0.8112 to 0.9877 (median 0.8687; 0.81 to 0.84 at `Whites2012` 50). Only the
 64 files with `Whites2012` of 44 or more get any flat top, and it starts at an
 input of 0.9817 or higher; the curve is flat above 0.89 only at
 `Whites2012` 100, and the set's highest value is 50. The 6 files with a
@@ -1032,16 +1032,70 @@ The tone files split by `crs:Whites2012`, read from each file's embedded XMP
 | `Whites2012` > 0 (4 to 50, median 39.5) | 160 | 7.7961 → 7.2749 | 0.5212 | 6.8340 → 6.2793 | 0.5547 | 81 |
 | the rest (6 negative, 2 at 0 or absent) | 8 | 6.1931 → 6.4587 | -0.2656 | 5.4479 → 5.7195 | -0.2716 | 0 |
 
-So DB's whole gain is on the files whose white point it lowers, and it comes
-from lowering their brightness and white, not from clipping: on the 160,
-`LumaShift` goes 1.9022 → -0.4177 and `ContrastRatio` 1.1142 → 0.9987. DB
-also reverses Contrast, and no run separates the two sliders, so how much of
-the gain each gives is not known. The gain is uneven: only 81 of the 160
-move closer and 79 move away. Within the 160, the 44 `LensProfileEnable`
+On the 160, `LumaShift` goes 1.9022 → -0.4177 and `ContrastRatio` 1.1142 →
+0.9987. DB also reverses Contrast, and no run separates the two sliders, so
+how much of the gain each gives is not known. The gain is uneven: only 81 of
+the 160 move closer and 79 move away, and the next section shows where it
+comes from. Within the 160, the 44 `LensProfileEnable`
 files get worse (8.8897 → 9.1979) and the other 116 gain 0.8359 (7.3813 →
 6.5454). None of the other 8 tone files gets closer: the 6 with a negative
 `Whites2012` get worse, and `IMG_9570-HDR` and `IMG_9570-HDR-2`, with
 neither Contrast nor Whites, do not change.
+
+### Where DB's gain comes from
+
+DB's net gain on the tone files comes from a small group of files with a
+strongly negative `Exposure2012` that Mige renders far too bright. The 18
+tone files with `Exposure2012` below -2.5 (read from the embedded XMP) are
+all `IMG_09xx-HDR` merges, with `Whites2012` above 0 and neither
+`HDREditMode` nor `LensProfileEnable`. They are the files the M1 section
+already flags as far brighter than the reference ("Reading the numbers",
+`IMG_0926-HDR`). DB brings every one of them closer:
+
+| File | `Exposure2012` | `LumaShift` D0 | MeanDeltaE D0 → DB |
+|---|---:|---:|---|
+| `IMG_0908-HDR` | -3.27 | +27.6347 | 22.3661 → 15.0669 |
+| `IMG_0911-HDR` | -3.29 | +30.6351 | 24.6247 → 20.501 |
+| `IMG_0914-HDR` | -3.28 | +29.8259 | 24.0426 → 19.6858 |
+| `IMG_0917-HDR` | -2.87 | +21.8608 | 18.0525 → 15.8915 |
+| `IMG_0920-HDR` | -2.58 | +15.7195 | 13.4943 → 12.9202 |
+| `IMG_0923-HDR` | -3.33 | +28.2652 | 22.8321 → 13.8287 |
+| `IMG_0926-HDR` | -3.21 | +34.6513 | 27.0365 → 24.9309 |
+| `IMG_0932-HDR` | -3.06 | +17.5900 | 16.249 → 12.4379 |
+| `IMG_0935-HDR` | -3.1 | +20.2522 | 17.6736 → 12.3501 |
+| `IMG_0938-HDR` | -3.29 | +26.5604 | 22.2961 → 16.5797 |
+| `IMG_0941-HDR` | -3.3 | +24.7151 | 21.0256 → 14.9488 |
+| `IMG_0944-HDR` | -3.27 | +25.4287 | 21.3344 → 15.0075 |
+| `IMG_0947-HDR` | -3.3 | +23.8561 | 21.0142 → 15.1209 |
+| `IMG_0950-HDR` | -3.39 | +26.3888 | 22.8422 → 15.8591 |
+| `IMG_0953-HDR` | -3.27 | +24.4989 | 21.3262 → 15.3392 |
+| `IMG_0956-HDR` | -3.21 | +24.6763 | 21.1265 → 15.0206 |
+| `IMG_0959-HDR` | -3.19 | +24.9643 | 21.2086 → 15.5537 |
+| `IMG_0983-HDR` | -2.69 | +22.0549 | 17.3044 → 10.8282 |
+| **the 18** (mean; median `Exposure2012` -3.27) | | +24.9766 | 20.8805 → 15.6595 |
+| **the other 150 tone files** (mean) | | -0.7445 | 6.1405 → 6.2252 |
+
+Summed over the files, DB gains 93.98 in MeanDeltaE on the 18 (5.221 each,
+CoarseDeltaE 5.635 each), against 81.27 over all 168 tone files. On the other
+150 it is net worse: 63 move closer, and the mean change is a loss of 0.0847
+in MeanDeltaE and 0.099 in CoarseDeltaE. On the 105 of those 150 without
+`LensProfileEnable` it is flat (a gain of 0.0093 in MeanDeltaE, a loss of
+0.0098 in CoarseDeltaE), although their `ContrastRatio` at D0 is 1.1338.
+Within the 160 files with `Whites2012` above 0, the 142 other than the 18
+lose 0.0745. Ranked by gain instead, the 18 largest gains sum to 96.47 and
+are 16 of these files plus `IMG_0995-HDR` (`Exposure2012` -2.42) and
+`IMG_8470-HDR` (0.31); the other 150 then lose 0.1013 each on average.
+
+By `Exposure2012`, on the tone files without `LensProfileEnable`, the D0
+`LumaShift` falls with the exposure: +24.98 below -2.5 (18 files), +4.44 from
+-2.5 to -1.5 (12), -3.82 from -1.5 to -0.5 (4), +1.01 from -0.5 to 0.5 (43)
+and +0.47 above 0.5 (46).
+
+So the reversal does not help outside these files. Most likely the fit
+reverses Contrast and Whites because of these 18, where strongly negative
+exposure (or these merges' highlight handling) leaves Mige far too bright,
+not to undo a general base bias. This is from the DB probe; whether M4's own
+fit was driven by the same files needs a fit run.
 
 ### Verdict
 
@@ -1054,7 +1108,8 @@ The rules, in the plan's order:
    `LensProfileEnable`: those 48 files get worse (MeanDeltaE 8.6089 →
    8.8941) while the other 195 gain 0.4869 (6.6792 → 6.1923). On the tone
    files alone the 45 lens-profile files get worse (8.7409 → 9.0450) and the
-   other 123 gain 0.7720 (7.3462 → 6.5742).
+   other 123 gain 0.7720 (7.3462 → 6.5742). On the 150 tone files other
+   than the 18 of the previous section, neither metric gains.
 2. **H1 holds.** On `no tone sliders` at D0, the mean ContrastRatio is
    1.1899, outside 0.97–1.03, and the mean LumaShift is +4.9273 L*, above 1.
    Mige's base render is brighter and more contrasty than Camera Raw's, mostly
@@ -1065,10 +1120,23 @@ The rules, in the plan's order:
    within 0.97–1.03, and they are at 1.1899 (and rule 3 applies only if rule
    2 does not).
 
-Only H1 holds, so it is Part B's lead. Most likely the fit used negative
-Contrast and Whites to undo a brightness and highlight contrast that is
-already in the render without any tone slider: the bias is there on the
-files without tone sliders, and DB reduces it on the tone files.
+Only H1 holds. It is the verdict by the plan's rules, because the files
+without tone sliders are biased. It is a separate finding from the reversal:
+the bias on the no-tone files is not shown to be what drives the fit's
+reversal, which most likely comes from the 18 negative-exposure files above.
+
+The no-tone files split by `crs:HDREditMode` (from the embedded XMP), at D0:
+
+| No-tone files | Files | MeanDeltaE | CoarseDeltaE | LumaShift | ContrastRatio | Q10 | Q50 | Q90 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `HDREditMode` 1 | 57 | 5.288 | 4.8405 | 4.869 | 1.2107 | 0.7877 | 1.1754 | 13.6193 |
+| the rest | 18 | 6.5191 | 4.9257 | 5.1119 | 1.124 | 3.6944 | 2.35 | 10.7278 |
+
+`HDREditMode` is not applied: it is set, and named in the `not applied` part
+of `Reason`, on 139 of the 243 compared files. On those files the reference is Camera Raw's SDR
+rendering of an HDR edit, a tone path Mige does not implement. The 57 carry
+the strongest contrast bias. 16 of the other 18 are the `none` files below,
+whose low `DetailRatio` means they should be used with care.
 
 The lens-profile files go the other way: at D0 they are darker than Camera
 Raw (`LumaShift` -4.465, every decile -3.7 to -5.4 L*), likely Camera Raw's
@@ -1080,16 +1148,22 @@ figures add two opposite shifts. At DB the pooled `LumaShift` -0.1782 and
 `ContrastRatio` 1.0056 are -5.0079 and 0.928 on the 45 lens-profile files
 and +1.5888 and 1.034 on the other 123: the bias is not gone, and Part B
 should not read the pooled DB values as if it were. Without the lens-profile
-files, the tone and no-tone files are close at D0 (`LumaShift` +4.4947 and
-+5.124, `ContrastRatio` 1.1705 and 1.1929 over 123 and 72 files), which
-supports H1 more strongly than the pooled figures do.
+files, the tone and no-tone files look close at D0 (`LumaShift` +4.4947 and
++5.124, `ContrastRatio` 1.1705 and 1.1929 over 123 and 72 files), but that
+is averaging: the tone figure is the 18 files at +24.98 with the other 105
+at +0.98, not a shared bias.
 
-### Next question for Part B
+### Next questions for Part B
 
-Where do the base render's extra brightness and highlight contrast come
-from? The candidates: the camera profile's tone curve against Camera Raw's
-default curve, an exposure baseline (applied by one and not the other, or
-differently), and the Look. On the Look: the 16 files with no sliders and
+In this order:
+
+1. Negative `Exposure2012` on the `IMG_09xx-HDR` merges: why do the 18 files
+   render about 25 L* too bright?
+2. `HDREditMode`: how much of the no-tone files' bias is Camera Raw's SDR
+   rendering of an HDR edit (57 of the 75), rather than Mige's base render?
+3. Then the base render's tone itself: the camera profile's tone curve
+   against Camera Raw's default curve, an exposure baseline (applied by one
+   and not the other, or differently), and the Look. On the Look: the 16 files with no sliders and
 no Look (`none`) show the bias too (`LumaShift` +5.9562, `ContrastRatio`
 1.1336), as do the 59 with only a Look (+4.6483, 1.2051). The `none` files
 have an unusually low `DetailRatio` (0.2142), so use them with care.
