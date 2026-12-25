@@ -130,7 +130,9 @@ public static class DevelopRenderer
         var parametric = ToneCurvePanel.Parametric(settings, options.EffectiveTuning, out string? splitProblem, out bool parametricFlattened);
         var point = ToneCurvePanel.Point(settings, MasterCurve, out string? pointProblem);
         if (pointProblem is not null) notes.Add(pointProblem);
-        var toneCurve = ToneCurvePanel.Compose(sliders, parametric, point);
+        // Last, the SDR rendering of an HDR edit: it works on the edited tones.
+        var hdr = HdrSdrCurve.Build(settings, options.EffectiveTuning);
+        var toneCurve = ToneCurvePanel.Compose(sliders, parametric, point, hdr);
         if (toneCurve is not null || localTone is not null)
         {
             // The curve works on [0, 1], so it would clip an HDR render.
@@ -141,6 +143,7 @@ public static class DevelopRenderer
             {
                 if (ToneSliders.IsActive(settings)) notes.Add($"tone sliders not applied: {declined}");
                 if (parametric is not null || point is not null) notes.Add($"tone curve not applied: {declined}");
+                if (hdr is not null) notes.Add($"HDR edit SDR curve not applied: {declined}");
             }
             else
             {
@@ -150,6 +153,7 @@ public static class DevelopRenderer
                 }
 
                 if (sliders is not null) applied.UnionWith(ToneSliders.Names);
+                if (hdr is not null) applied.Add(HdrSdrCurve.ModeName);
                 if (localTone is not null)
                 {
                     steps.Add(localTone);
@@ -345,6 +349,14 @@ public static class DevelopRenderer
 
         string[] missed = angleMissed ? [.. balanceMissed, "CropAngle"] : balanceMissed;
         var unapplied = Unapplied(settings, options.Overrides, applied, missed);
+        // The SDR sliders shape the SDR rendering of an HDR edit, which the curve does without them. A --set one
+        // is listed already.
+        if (applied.Contains(HdrSdrCurve.ModeName))
+        {
+            unapplied.AddRange(HdrSdrCurve.SdrNames
+                .Where(name => CameraRawDefaults.IsActive(settings, name) && !unapplied.Contains(name)));
+        }
+
         // The camera profile: applied when it is the one rendered (or "Embedded"); its LookTable goes with it.
         if (CameraRawDefaults.IsOtherProfile(settings.GetString("CameraProfile"), negative.Profile?.Name))
         {
@@ -441,17 +453,17 @@ public static class DevelopRenderer
     private static bool IsPre2012(string processVersion) =>
         Version.TryParse(processVersion.Trim(), out var v) && v < new Version(6, 7);
 
-    // Applied (the set Plan builds): Exposure2012, the tone sliders when their curve was built, the parametric
-    // (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
+    // Applied (the set Plan builds): Exposure2012, the tone sliders when their curve was built, HDREditMode when
+    // the HDR edit's SDR curve was, the parametric (with its valid splits), master and per-channel point curve names, Saturation and Vibrance when their
     // look table was, the HSL names that went into theirs (all 24 in grayscale mode), ConvertToGrayscale and the
     // GrayMixer names when the grayscale edit was made, Sharpness and ColorNoiseReduction (their modifiers
     // with their step), the post-crop vignette, grain, colour grading, luminance noise reduction, Dehaze,
     // Clarity and Texture names, and Highlights2012 and Shadows2012 (local tone), when their step was made, the
     // white-balance names that went into the target white, the crop names when HasCrop is True, and CropAngle
     // when the crop was made with it.
-    // Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends CameraProfile
-    // last). A --set name the plan does not apply is listed unless its value is the one that does nothing, so an
-    // explicit override is never dropped silently. The names in missed are listed as well.
+    // Order: KnownSliders, then OtherChecks, then any other --set name, ordinal (Plan appends the SDR sliders of
+    // an applied HDR edit, then CameraProfile). A --set name the plan does not apply is listed unless its value
+    // is the one that does nothing, so an explicit override is never dropped silently. The names in missed are listed as well.
     private static List<string> Unapplied(DevelopSettings settings, IReadOnlyDictionary<string, string>? overrides,
         ISet<string> applied, string[] missed)
     {

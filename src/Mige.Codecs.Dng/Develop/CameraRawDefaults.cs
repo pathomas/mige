@@ -30,8 +30,8 @@ public static class CameraRawDefaults
     /// (versions, file names, digests, profile and lens-profile identification, crop constraints) and
     /// modifiers that only shape another setting which is itself reported when active, or applied (luminance
     /// noise-reduction detail, parametric splits (applied with the parametric curve), grain size, vignette
-    /// shape, defringe hue ranges, colour-grade blending and balance, the B&amp;W mix, the SDR sliders of HDR editing,
-    /// point-colour variance).
+    /// shape, defringe hue ranges, colour-grade blending and balance, the B&amp;W mix, the SDR sliders of HDR editing
+    /// (listed as not applied by the plan while it applies the HDR edit's SDR curve), point-colour variance).
     /// The reference-set closure test fails on any non-default name in none of: applied, reported, this list.
     /// </summary>
     public static IReadOnlySet<string> NoEffect { get; } = new HashSet<string>(StringComparer.Ordinal)

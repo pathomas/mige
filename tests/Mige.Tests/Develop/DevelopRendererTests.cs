@@ -7,6 +7,8 @@ using DngSharp.Dng.Sdk.Imaging.Profile;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Balance;
+using Mige.Codecs.Dng.Develop.Tone;
+using Mige.Tests.Develop.Tone;
 using Mige.Tests.Support;
 
 namespace Mige.Tests.Develop;
@@ -415,5 +417,94 @@ public class DevelopRendererTests
         Assert.All(p.Notes.Where(n => !n.Contains("table not found") && !n.StartsWith("crop")
             // The 96 px sample is too small for the colour noise radius.
             && !n.StartsWith("colour noise reduction:")), n => Assert.Contains("not applied:", n));
+    }
+
+    private static DevelopPlan HdrPlan(PreparedNegative n, DevelopSettings settings, double strength = 0.2,
+        Dictionary<string, string>? overrides = null) =>
+        DevelopRenderer.Plan(n, overrides is null ? settings : settings.With(overrides), new(ApplyXmpDevelop: true,
+            Overrides: overrides, LookDirectories: [], Tuning: DevelopTuning.Defaults.With("Hdr.SdrStrength", strength)));
+
+    [GoldenFact]
+    public void Hdr_curve_applies_and_marks_the_mode_applied()
+    {
+        var p = HdrPlan(N, Settings(("HDREditMode", 1)));
+
+        Assert.NotNull(p.Settings.ProfileOverride);
+        Assert.Empty(p.Unapplied);
+        Assert.Empty(p.Notes);
+    }
+
+    [GoldenFact]
+    public void Hdr_curve_off_at_strength_0()
+    {
+        var p = HdrPlan(N, Settings(("HDREditMode", 1), ("SDRContrast", 20)), strength: 0);
+
+        Assert.Null(p.Settings.ProfileOverride);
+        Assert.Equal(["HDREditMode"], p.Unapplied);
+        Assert.Empty(p.Notes);
+    }
+
+    [GoldenFact]
+    public void Hdr_curve_declined_without_sdr_profile_render()
+    {
+        var hdr = N.Profile!.CopyForEdit();
+        hdr.DynamicRange = ProfileDynamicRange.HighDynamicRange;
+        (PreparedNegative, string)[] cases =
+        [
+            (ProfileToneCurveTests.Relabel(N, hdr, outputReferred: false), "HDR profile"),
+            (ProfileToneCurveTests.Relabel(N, profile: null, outputReferred: false), "no camera profile"),
+        ];
+
+        foreach (var (n, reason) in cases)
+        {
+            var p = HdrPlan(n, Settings(("HDREditMode", 1), ("SDRContrast", 20)));
+
+            Assert.Null(p.Settings.ProfileOverride);
+            Assert.Equal($"HDR edit SDR curve not applied: {reason}", Assert.Single(p.Notes));
+            Assert.Equal(["HDREditMode"], p.Unapplied);
+        }
+    }
+
+    [GoldenFact]
+    public void Set_override_turns_the_hdr_curve_off()
+    {
+        var p = HdrPlan(N, Xmp("""crs:HDREditMode="1" crs:SDRContrast="20" """),
+            overrides: new() { ["HDREditMode"] = "0" });
+
+        Assert.Null(p.Settings.ProfileOverride);
+        Assert.Empty(p.Unapplied);
+        Assert.Empty(p.Notes);
+        Assert.Empty(p.Unrecognised);
+    }
+
+    [GoldenFact]
+    public void Sdr_sliders_are_reported_only_in_hdr_edits()
+    {
+        var edit = HdrPlan(N, Settings(("HDREditMode", 1), ("SDRContrast", 20), ("SDRBlend", 0), ("HDRMaxValue", "+4.00")));
+        Assert.Equal(["SDRContrast"], edit.Unapplied);
+
+        var all = HdrPlan(N, Settings([("HDREditMode", 1), .. HdrSdrCurve.SdrNames.Select(n => (n, (object)5))]));
+        Assert.Equal(["SDRBrightness", "SDRContrast", "SDRClarity", "SDRHighlights", "SDRShadows", "SDRWhites", "SDRBlend"], all.Unapplied);
+
+        var given = HdrPlan(N, Settings(("HDREditMode", 1)), overrides: new() { ["SDRContrast"] = "20" });
+        Assert.Equal(["SDRContrast"], given.Unapplied);
+
+        Assert.Empty(HdrPlan(N, Settings(("HDREditMode", 0), ("SDRContrast", 20))).Unapplied);
+    }
+
+    [GoldenFact]
+    public void Hdr_curve_composes_after_the_tone_sliders()
+    {
+        var settings = Settings(("Contrast2012", 50), ("HDREditMode", 1));
+        var tuning = DevelopTuning.Defaults.With("Hdr.SdrStrength", 0.2).With("Tone.ContrastStrength", 1);
+        var sliders = ToneSliders.Build(settings, tuning, tuning["Local.ToneBlend"])!;
+        var hdr = HdrSdrCurve.Build(settings, tuning)!;
+
+        var p = DevelopRenderer.Plan(N, settings, new(ApplyXmpDevelop: true, LookDirectories: [], Tuning: tuning));
+
+        var expected = ProfileToneCurve.WithGammaCurve(N, new RenderSettings(), x => hdr(sliders(x))).ToneCurve!;
+        var reversed = ProfileToneCurve.WithGammaCurve(N, new RenderSettings(), x => sliders(hdr(x))).ToneCurve!;
+        Assert.NotEqual(expected, reversed); // premise: the order shows in the points
+        Assert.Equal(expected, p.Settings.ProfileOverride!.ToneCurve!);
     }
 }

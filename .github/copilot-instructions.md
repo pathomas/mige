@@ -95,10 +95,12 @@ It plugs into one of four places, the first three of which run on both backends:
    stay native.
 2. A profile override: a copy of the camera profile with a changed tone curve
    or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone curve
-   is one (`Develop/Tone`): `ToneSliders` and `ToneCurvePanel` (parametric and
-   master point curve) are composed in the order sliders, parametric, point
-   into a single `ProfileToneCurve.WithGammaCurve` call, which puts the result
-   after the profile's curve; SDR only, once per plan. Look-table edits go
+   is one (`Develop/Tone`): `ToneSliders`, `ToneCurvePanel` (parametric and
+   master point curve) and `HdrSdrCurve` (the SDR rendering of an HDR edit,
+   `HDREditMode`; while it applies, non-zero `SDR*` sliders are reported) are
+   composed in the order sliders, parametric, point, HDR edit SDR curve into a
+   single `ProfileToneCurve.WithGammaCurve` call, which puts the result after
+   the profile's curve; SDR only, once per plan. Look-table edits go
    through `LookTableBuilder.WithEdit` (built on `LookTableBuilder.Compose`),
    composed after any tone override (`Develop/Color`: `ColorSliders` is
    Saturation and Vibrance, then `HslAdjust` is HSL, then `GrayscaleMix` is

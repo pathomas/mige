@@ -487,6 +487,14 @@ and applies the ones it supports:
   output too; they may decrease. A point curve with invalid points (fewer than
   two, x not increasing, a value outside 0-255) is not applied: it is
   reported, with a note naming it.
+  Also HDR edits (`HDREditMode`), rendered as SDR: one more curve, last in the
+  same tone curve, darkens the upper tones (`Hdr.SdrStrength`, `Hdr.SdrStart`,
+  `Hdr.SdrEnd`). It is **off until fitted** (`Hdr.SdrStrength` is 0), and
+  until then `HDREditMode` is reported as not applied. While the curve applies,
+  the `SDR*` sliders (`SDRBrightness`, `SDRContrast`, `SDRClarity`,
+  `SDRHighlights`, `SDRShadows`, `SDRWhites`, `SDRBlend`) are not applied and
+  are reported when not 0. With an HDR camera profile or without a camera
+  profile the curve is not applied (`HDR edit SDR curve not applied: ...`).
   Also the 24 HSL sliders (`HueAdjustment*`, `SaturationAdjustment*`,
   `LuminanceAdjustment*`), applied, not yet fitted, as hue bands of a profile
   look table, HDR profiles included (`HSL not applied: no camera profile` for
@@ -590,8 +598,8 @@ and applies the ones it supports:
     post-crop one), `AutoLateralCA`, `DefringePurpleAmount`,
     `DefringeGreenAmount`), calibration (`ShadowTint`, `RedHue`,
     `RedSaturation`, `GreenHue`, `GreenSaturation`, `BlueHue`,
-    `BlueSaturation`), HDR editing (`HDREditMode`) and the newer `Glow` and
-    `ReshapeAmount`;
+    `BlueSaturation`), HDR editing (`HDREditMode`, unless its SDR curve is
+    applied; see above) and the newer `Glow` and `ReshapeAmount`;
   - the M9 settings in the cases that cannot be applied: grayscale with no
     camera profile, a post-crop vignette of unknown style, and the tone
     sliders (local share included) on HDR output;
