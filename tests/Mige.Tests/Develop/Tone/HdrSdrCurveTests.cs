@@ -15,8 +15,8 @@ public class HdrSdrCurveTests
 
     // Separate from the behaviour tests: a fit changes this default.
     [Fact]
-    public void Default_strength_is_0() =>
-        Assert.Equal(0, Assert.Single(DevelopTuning.Known, p => p.Name == "Hdr.SdrStrength").Default);
+    public void Default_strength_is_the_fitted_value() =>
+        Assert.Equal(0.17, Assert.Single(DevelopTuning.Known, p => p.Name == "Hdr.SdrStrength").Default);
 
     [Fact]
     public void Null_without_hdr_edit_or_strength()

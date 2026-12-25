@@ -1469,3 +1469,107 @@ does not give the two sliders a positive strength. This fit cannot go below
   cannot change these files.
 - Negative exposure: a mode between native and linear (the 18 are still 5.07
   L* too dark, the other 12 merges 7.54), then a refit of `Tone.*`.
+
+## M11 Part C: HDR edits' SDR rendering
+
+Measured 2026-12-25. An HDR edit (`crs:HDREditMode="1"`) has a plain SDR
+reference, Camera Raw's SDR rendering of the edit, which Mige did not imitate.
+`HdrSdrCurve` is one more curve, last in the tone composition, fitted here.
+Verdict: **accepted** by the rule below. The gain is on the HDR edits without
+tone sliders; the HDR edits with tone sliders are further on average.
+
+### Runs
+
+All from a frozen Release build of commit 6e38dec (`scratchpad\m11c3bin`; the
+runs' reports say "Commit: unknown").
+
+The base run, the defaults with the curve off (`Hdr.SdrStrength` 0):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --compare <scratch>\m11b-a2 --out <scratch>\m11c-b0
+```
+
+Its `compare.md` against `m11b-a2` changes no file (all 243 at 6.0058), as the
+commits before it change no render. The fit:
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m11c-hfit --where HDREditMode=1 --exclude-setting Exposure2012 --exclude-setting Contrast2012 --exclude-setting LensProfileEnable --sdr-only --proxy 4 --memory-budget 16 --tune Hdr.SdrStrength=0.1 --fit Hdr.SdrStrength,Hdr.SdrStart,Hdr.SdrEnd --iterations 3
+```
+
+The whole set at full size with the fitted values:
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m11c-h1 --tune Hdr.SdrStrength=0.169697 --tune Hdr.SdrStart=0.227096 --tune Hdr.SdrEnd=1.8065 --tone-report --compare <scratch>\m11c-b0
+```
+
+### Fit
+
+71 cases were prepared, of which 56 scored (15 have no reference JPEG). The
+objective is the mean `MeanDeltaE`. The names are without `Hdr.`:
+
+| Coefficient | Bounds | Start | Pass 1 | Pass 2 | Pass 3 | New default |
+|---|---|---:|---:|---:|---:|---:|
+| `SdrStrength` | 0 to 0.5 | 0.1 | 0.186918 | 0.176275 | 0.169697 | 0.17 |
+| `SdrStart` | 0 to 0.9 | 0.5 | 0.355609 | 0.277252 | 0.227096 | 0.227 |
+| `SdrEnd` | 1 to 2 | 1.5 | 1.66253 | 1.75078 | 1.8065 | 1.81 |
+| objective | | 4.0783 | 2.9081 | 2.7026 | 2.619 | |
+
+No value is within 1% of a bound. The objective was still falling at pass 3,
+and `SdrStart` and `SdrEnd` were still moving, so more passes might lower it
+further. The new defaults are the pass 3 values rounded to 3 significant
+figures.
+
+### Acceptance
+
+The rule, set before the runs, judges the target group `HDREditMode` of
+`m11c-h1\compare.md`: its mean `MeanDeltaE` falls by at least 0.02, the median
+per-file change is at most 0, no more files are worse by over 0.5 ΔE than are
+better by over 0.5 ΔE, and no file outside the group changes.
+
+| Group | Files | MeanBefore | MeanAfter | MeanChange | MedianChange | Worse | Better | Unchanged | WorstName | WorstChange | BestName | BestChange | OutsideChanged | Pass |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---:|---:|---|
+| all | 243 | 6.0058 | 5.5383 | -0.4675 | 0 | 37 | 83 | 104 | `IMG_8284-HDR` | 4.4646 | `IMG_8719-HDR-Pano` | -4.7285 | 0 | pass |
+| tone sliders | 168 | 6.1943 | 6.4117 | 0.2174 | 0 | 37 | 28 | 86 | `IMG_8284-HDR` | 4.4646 | `IMG_8257-HDR` | -2.7314 | 57 | fail |
+| no tone sliders | 75 | 5.5835 | 3.5819 | -2.0016 | -2.1853 | 0 | 55 | 18 | `IMG_1424-Enhanced-NR` | 0 | `IMG_8719-HDR-Pano` | -4.7285 | 82 | fail |
+| HDREditMode | 139 | 5.0786 | 4.2613 | -0.8173 | -1.0517 | 37 | 83 | 0 | `IMG_8284-HDR` | 4.4646 | `IMG_8719-HDR-Pano` | -4.7285 | 0 | pass |
+| no HDREditMode | 104 | 7.245 | 7.245 | 0 | 0 | 0 | 0 | 104 | `IMG_0767-Enhanced-NR` | 0 | `IMG_0767-Enhanced-NR` | 0 | 139 | fail |
+
+`HDREditMode` passes: the mean falls by 0.8173, the median change is -1.0517,
+37 files are worse and 83 better by over 0.5 ΔE, and no file outside the group
+changes. **Accepted.** The other groups' "Changed outside the group" lines are
+expected: those groups overlap `HDREditMode`, and the outside condition applies
+to the target group only.
+
+The gain is uneven. Splitting the 139 HDR edits (from the two `results.csv`):
+
+| HDR edits | Count | MeanDeltaE | LumaShift | ContrastRatio | Closer | Further |
+|---|---:|---:|---:|---:|---:|---:|
+| without tone sliders | 57 | 5.288 -> 2.6543 | +4.869 -> -0.0277 | 1.2107 -> 0.9902 | 57 | 0 |
+| with tone sliders | 82 | 4.9331 -> 5.3784 | +2.7998 -> -3.0303 | 1.1341 -> 0.8946 | 35 | 47 |
+
+All 37 files worse by over 0.5 ΔE have tone sliders (up to +4.46,
+`IMG_8284-HDR`), and those files now end too dark. The curve was fitted on
+edits without tone sliders, and the `Tone.*` values were fitted without the
+curve, which is the likely reason. The `Tone.*` refit that follows starts from
+this base.
+
+### Tone
+
+From `m11c-b0\tone.md` -> `m11c-h1\tone.md` (L*):
+
+| Files | Count | MeanDeltaE | LumaShift | ContrastRatio | Q50 | Q90 |
+|---|---:|---:|---:|---:|---:|---:|
+| HDREditMode | 139 | 5.0786 -> 4.2613 | +3.6483 -> -1.7991 | 1.1655 -> 0.9338 | +1.2784 -> -2.7122 | +10.1007 -> -2.4504 |
+| no HDREditMode | 104 | 7.245 -> 7.245 | -2.326 -> -2.326 | 0.9838 -> 0.9838 | -2.6731 -> -2.6731 | -1.8606 -> -1.8606 |
+| all | 243 | 6.0058 -> 5.5383 | +1.0914 -> -2.0246 | 1.0878 -> 0.9552 | -0.4128 -> -2.6955 | +4.9815 -> -2.1979 |
+
+The full-size run used the unrounded fitted values; the rounded defaults were
+not run over the set here.
+
+### Limits
+
+- `HDRMaxValue` is +4 in every HDR edit of the set, so other values were not
+  tested; Mige's curve does not read it.
+- The seven `SDR*` sliders are 0 in every file, so they were not tested and are
+  not applied.
+- The curve is one fixed shape for every HDR edit, whatever its content.

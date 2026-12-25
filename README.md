@@ -489,8 +489,8 @@ and applies the ones it supports:
   reported, with a note naming it.
   Also HDR edits (`HDREditMode`), rendered as SDR: one more curve, last in the
   same tone curve, darkens the upper tones (`Hdr.SdrStrength`, `Hdr.SdrStart`,
-  `Hdr.SdrEnd`). It is **off until fitted** (`Hdr.SdrStrength` is 0), and
-  until then `HDREditMode` is reported as not applied. While the curve applies,
+  `Hdr.SdrEnd`). The curve is **fitted** to the reference set's HDR edits
+  (`docs/develop-baseline-2026-12.md`, "M11 Part C"). While the curve applies,
   the `SDR*` sliders (`SDRBrightness`, `SDRContrast`, `SDRClarity`,
   `SDRHighlights`, `SDRShadows`, `SDRWhites`, `SDRBlend`) are not applied and
   are reported when not 0. With an HDR camera profile or without a camera
