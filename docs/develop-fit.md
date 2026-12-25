@@ -136,6 +136,13 @@ Other options:
   Neither of these two flags changes a case whose develop exposure
   (`Exposure2012` plus `--set`) is already negative: those cases already render
   with both modes.
+- `--compare <folder>` (plain run only) compares the run with an earlier one
+  and writes `compare.md` (see "Comparing with an earlier run" below).
+- `--memory-budget <GB>` (default 8) is the most Stage 3 data, in units of
+  2^30 bytes, that a sweep or fit holds for its prepared negatives. A run that
+  needs more stops with a usage error. It changes no score, so it is not part
+  of a fit's identity: a `--resume` may use another. A plain run holds one
+  negative at a time and ignores it.
 - `--strict` exits 1 when a case failed. Without it, a file that cannot be
   rendered is a `Failed` row and the run carries on. Usage errors exit 2.
 
@@ -274,6 +281,7 @@ Everything goes to `--out`, as UTF-8 with invariant-culture numbers.
 | `summary.md` | Command, commit, date, the per-group table, and lists of skipped, failed, excluded and uncompared files, proxy fallbacks, unapplied settings and sidecar notes. Written at the end. |
 | `sweep-<Name>.csv` | Sweep only: one row per value with the means over the cases. |
 | `tone.md` | With `--tone-report` only: the tone metrics per group (see "Tone report"). Written at the end. |
+| `compare.md` | With `--compare` only: the changes against the earlier run (see "Comparing with an earlier run"). Written at the end. |
 | `fit.md` | Fit only: the objective, the duplicates left out, then per pass the values, the objective and the mean `MeanDeltaE`, and the `--tune` arguments that reproduce the result. |
 
 A fit interrupted before its final run leaves `progress.log`, `dashboard.html`,
@@ -365,13 +373,60 @@ with L* from the same sRGB to CIELAB conversion:
 `tone sliders` and `no tone sliders` (any of Exposure2012, Contrast2012,
 Highlights2012, Shadows2012, Whites2012 or Blacks2012 active in the effective
 settings, the `--set` overrides on top), `LensProfileEnable` and `no
-LensProfileEnable` (the same test), and `Hdr` and `not Hdr`. Each row gives the
+LensProfileEnable` (the same test), `Hdr` and `not Hdr` (the render is HDR
+output), and `HDREditMode` and `no HDREditMode` (`crs:HDREditMode`, an HDR
+edit, active by the same test). Each row gives the
 file count and the means of `MeanDeltaE`, `CoarseDeltaE`, `LumaShift`,
 `ContrastRatio` (a flat reference left out) and `Q10` to `Q90`, over the
 compared, non-excluded cases. After a plain run it is of the full-size
 renders. After a sweep it is of the **last value swept**, on the proxies
 (duplicates left out), while `results.csv`'s tone columns, like its other
 metrics, are of the starting values.
+
+## Comparing with an earlier run
+
+`--compare <folder>` reads `<folder>\results.csv` (the columns `Name`,
+`Status` and `MeanDeltaE`, found by name) before the run starts, so `<folder>`
+may be `--out` itself. A folder without that file is a usage error, before
+anything is rendered, and so is `--compare` with `--sweep` or `--fit`.
+
+After the run, `compare.md` in `--out` gives the command, both folders, the
+number of files `Compared` in both runs, and one row per group that has such
+files: `all`, `tone sliders`, `no tone sliders`, `HDREditMode` and `no
+HDREditMode`, by this run's settings (as in "Tone report"). Only those files
+count. Excluded files are among them: they are `Compared` in a plain run,
+though `summary.md` leaves them out of its means.
+
+A file's change is its `MeanDeltaE` in this run minus that in the earlier one
+(below 0 is better).
+
+| Column | Meaning |
+|---|---|
+| `Files` | The group's files. |
+| `MeanBefore`, `MeanAfter` | Their mean `MeanDeltaE` in the earlier run and in this one. |
+| `MeanChange`, `MedianChange` | The mean and median change (an even count: the mean of the middle two). |
+| `Worse`, `Better` | Files that changed by more than 0.5, up or down. |
+| `Unchanged` | Files with an absolute change below 0.0001. |
+| `WorstName`, `WorstChange` | The file with the highest change. |
+| `BestName`, `BestChange` | The file with the lowest change. |
+| `OutsideChanged` | Files **not** in the group with an absolute change of 0.0001 or more. |
+| `Pass` | `pass` or `fail`, by the acceptance rule below. |
+
+### Acceptance rule
+
+The spread guard. A candidate run C is accepted against a base run B on a
+target group when all of the following hold on the files that are `Compared`
+in both runs:
+
+- the group's mean MeanDeltaE falls by at least 0.02;
+- the median per-file change is ≤ 0;
+- the files worse by more than 0.5 ΔE are no more than the files better by
+  more than 0.5 ΔE;
+- every file outside the group is unchanged (|change| < 0.0001).
+
+`compare.md` prints these figures and a `pass`/`fail` line for each group. The
+rule is set before any run, and it decides. A rejected change is reverted in
+its own commit, and the docs record the rejection.
 
 ## Proxies
 
@@ -410,13 +465,14 @@ chosen. `summary.md` lists the `full:` cases under "Proxy fallbacks".
 ## Memory limit
 
 A sweep or fit holds every prepared case in memory and stops with an error at
-8 GB of Stage 3 data (width × height × 3 × 4 bytes of each negative held). A
+8 GB of Stage 3 data (width × height × 3 × 4 bytes of each negative held), or
+at what `--memory-budget` gives. A
 60 MP file is about 45 MB as a proxy at factor 4 and about 720 MB at full
 size, so proxy fallbacks count heavily. If the limit is reached, narrow the
-selection (`--limit`, `--group`, `--files`) or raise `--proxy`. A plain run
-holds one file at a time.
+selection (`--limit`, `--group`, `--files`), raise `--proxy` or raise
+`--memory-budget`. A plain run holds one file at a time.
 
-The 8 GB counts Stage 3 data only, and the process can use far more, because
+The budget counts Stage 3 data only, and the process can use far more, because
 the .NET garbage collector is slow to give memory back: a full-size
 (`--proxy 1`) fit of 16 files reached a 23 GB working set on a 48 GB machine.
 To hold it down, set a heap limit before the run. 10 GB worked for that fit;

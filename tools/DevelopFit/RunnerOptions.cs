@@ -24,7 +24,7 @@ internal sealed class RunnerOptions
                    [--gpu auto|on|off] [--tune Name=value]... [--look-dir <dir>]...
                    [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
                    [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict] [--tone-report]
-                   [--linear-negative-exposure] [--recover-highlights]
+                   [--linear-negative-exposure] [--recover-highlights] [--compare <folder>] [--memory-budget <GB>]
         """;
 
     private const int DefaultProxy = 4;
@@ -65,6 +65,10 @@ internal sealed class RunnerOptions
     public bool LinearNegativeExposure { get; private set; }
     /// <summary><c>--recover-highlights</c>: every case renders with dngSharp's mode of that name.</summary>
     public bool RecoverHighlights { get; private set; }
+    /// <summary><c>--compare</c>: the folder of an earlier run whose <c>results.csv</c> a plain run is compared with.</summary>
+    public string? Compare { get; private set; }
+    /// <summary><c>--memory-budget</c> in GB (2^30 bytes); null leaves <see cref="RunnerSettings.MemoryBudgetBytes"/>.</summary>
+    public double? MemoryBudgetGb { get; private set; }
 
     /// <exception cref="UsageException">The arguments are not valid.</exception>
     public static RunnerOptions Parse(string[] args)
@@ -146,6 +150,15 @@ internal sealed class RunnerOptions
                 case "--tone-report": options.ToneReport = true; break;
                 case "--linear-negative-exposure": options.LinearNegativeExposure = true; break;
                 case "--recover-highlights": options.RecoverHighlights = true; break;
+                case "--compare": options.Compare = Value(); break;
+                case "--memory-budget":
+                {
+                    double gigabytes = Number(arg, Value());
+                    options.MemoryBudgetGb = gigabytes > 0
+                        ? gigabytes
+                        : throw new UsageException($"{arg} expects a positive number, got '{args[i]}'");
+                    break;
+                }
                 default:
                     if (arg.StartsWith('-')) throw new UsageException($"unknown option '{arg}'");
                     if (options.SetFolder.Length > 0) throw new UsageException($"unexpected argument '{arg}'");
@@ -169,6 +182,12 @@ internal sealed class RunnerOptions
         // A fit's renders are proxies of changing candidates, so their tone figures would mislead.
         if (options.ToneReport && options.Fit.Count > 0) throw new UsageException("--tone-report: only a plain run or a sweep can report tone");
         if (options.SaveRenders && options.Sweep is not null) throw new UsageException("--save-renders cannot be used with --sweep");
+        if (options.Compare is { } compare)
+        {
+            if (options.Sweep is not null || options.Fit.Count > 0) throw new UsageException("--compare: only a plain run can be compared");
+            if (!File.Exists(Path.Combine(compare, "results.csv"))) throw new UsageException($"--compare: no results.csv in {compare}");
+        }
+
         return options;
     }
 

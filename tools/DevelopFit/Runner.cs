@@ -53,9 +53,11 @@ public static class Runner
         try
         {
             var options = RunnerOptions.Parse(args);
+            // Read before anything is written: the folder may be --out itself.
+            var baseline = options.Compare is { } folder ? CompareReport.ReadResults(folder) : null;
             var cases = Select(options, output);
             using var gpu = OpenGpu(options.Gpu, error);
-            var session = new Session(args, options, settings ?? new RunnerSettings(), cases, gpu, output, error);
+            var session = new Session(args, options, Limits(options, settings ?? new RunnerSettings()), cases, baseline, gpu, output, error);
             return session.Run();
         }
         catch (UsageException ex)
@@ -71,6 +73,12 @@ public static class Runner
             return 2;
         }
     }
+
+    // The settings of the run, with the limits the command line gives.
+    internal static RunnerSettings Limits(RunnerOptions options, RunnerSettings settings) =>
+        options.MemoryBudgetGb is { } gigabytes
+            ? settings with { MemoryBudgetBytes = (long)(gigabytes * (1L << 30)) }
+            : settings;
 
     /// <summary>The most mean ΔE2000 a detail fit may give up against its starting values.</summary>
     private const double DetailDeltaEAllowance = 0.05;
@@ -332,7 +340,7 @@ public static class Runner
 
     private sealed class Session(
         string[] args, RunnerOptions options, RunnerSettings limits, IReadOnlyList<ReferenceCase> cases,
-        GpuDngRenderBackend? gpu, TextWriter output, TextWriter error)
+        Dictionary<string, double>? baseline, GpuDngRenderBackend? gpu, TextWriter output, TextWriter error)
     {
         private readonly HashSet<string> _renderNotes = new(StringComparer.Ordinal);
         private Progress _progress = null!;
@@ -362,6 +370,8 @@ public static class Runner
                     WriteToneReport("Tone metrics of the full-size renders.",
                         rows.Where(r => r.Aggregated && r.Tone is not null).Select(r => ToneRowOf(r.Case, r.Metrics!, r.Tone!, r.Hdr == true)));
                 }
+
+                if (baseline is not null) WriteComparison(baseline, rows);
 
                 return Finish(rows, orphans, proxy: null);
             }
@@ -491,7 +501,8 @@ public static class Runner
                                 {
                                     throw new UsageException(string.Create(CultureInfo.InvariantCulture,
                                         $"the prepared negatives need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB " +
-                                        $"(reached at case {rows.Count + 1} of {cases.Count}); use --limit or a larger --proxy"));
+                                        $"(reached at case {rows.Count + 1} of {cases.Count}); " +
+                                        $"use --limit, a larger --proxy or --memory-budget"));
                                 }
 
                                 prepared.Add(held);
@@ -636,9 +647,37 @@ public static class Runner
 
         private ToneRow ToneRowOf(ReferenceCase item, ImageComparison metrics, ToneComparison tone, bool hdr)
         {
-            var settings = ReferenceSet.Settings(item.DngPath, _ => { }).With(options.Overrides);
-            return new ToneRow(item.Name, metrics, tone,
-                ToneSliders.Any(n => CameraRawDefaults.IsActive(settings, n)), CameraRawDefaults.IsActive(settings, "LensProfileEnable"), hdr);
+            var settings = EffectiveSettings(item);
+            return new ToneRow(item.Name, metrics, tone, HasToneSliders(settings),
+                CameraRawDefaults.IsActive(settings, "LensProfileEnable"), hdr, IsHdrEdit(settings));
+        }
+
+        private DevelopSettings EffectiveSettings(ReferenceCase item) =>
+            ReferenceSet.Settings(item.DngPath, _ => { }).With(options.Overrides);
+
+        private static bool HasToneSliders(DevelopSettings settings) => ToneSliders.Any(n => CameraRawDefaults.IsActive(settings, n));
+
+        private static bool IsHdrEdit(DevelopSettings settings) => CameraRawDefaults.IsActive(settings, "HDREditMode");
+
+        // The files both this run and the base compared, grouped by this run's settings.
+        private void WriteComparison(Dictionary<string, double> before, IReadOnlyList<ResultRow> rows)
+        {
+            var both = new List<CompareRow>();
+            foreach (var row in rows)
+            {
+                if (row.Status != "Compared" || !double.IsFinite(row.Metrics!.MeanDeltaE)
+                    || !before.TryGetValue(row.Case.Name, out double was))
+                {
+                    continue;
+                }
+
+                var settings = EffectiveSettings(row.Case);
+                // The score as results.csv holds it, so that a file that renders as before has not changed.
+                double now = double.Parse(Reports.Number(row.Metrics.MeanDeltaE), CultureInfo.InvariantCulture);
+                both.Add(new CompareRow(row.Case.Name, was, now, HasToneSliders(settings), IsHdrEdit(settings)));
+            }
+
+            CompareReport.Write(Out("compare.md"), args, options.Compare!, options.OutFolder, both);
         }
 
         private void WriteToneReport(string scope, IEnumerable<ToneRow> rows) =>

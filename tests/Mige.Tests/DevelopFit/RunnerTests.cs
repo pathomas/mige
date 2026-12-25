@@ -1094,8 +1094,9 @@ public sealed class RunnerTests : IDisposable
         var lines = Text("tone.md").ReplaceLineEndings("\n").Split('\n');
         Assert.Contains("| Group | Files | MeanDeltaE | CoarseDeltaE | LumaShift | ContrastRatio | Q10 | Q20 | Q30 | Q40 | Q50 | Q60 "
             + "| Q70 | Q80 | Q90 |", lines);
-        string[] groups = ["all", "tone sliders", "no tone sliders", "LensProfileEnable", "no LensProfileEnable", "Hdr", "not Hdr"];
-        int[] files = [4, 1, 3, 1, 3, 1, 3];
+        string[] groups =
+            ["all", "tone sliders", "no tone sliders", "LensProfileEnable", "no LensProfileEnable", "Hdr", "not Hdr", "no HDREditMode"];
+        int[] files = [4, 1, 3, 1, 3, 1, 3, 4];
         var table = lines.Where(l => l.StartsWith("| ", StringComparison.Ordinal) && !l.StartsWith("| Group ", StringComparison.Ordinal))
             .Select(l => l.Trim('|').Split('|').Select(c => c.Trim()).ToArray())
             .ToList();
@@ -1112,5 +1113,153 @@ public sealed class RunnerTests : IDisposable
         string tone = Text("tone.md");
         Assert.Contains("| tone sliders | 4 |", tone);
         Assert.DoesNotContain("| no tone sliders |", tone);
+    }
+
+    [GoldenFact]
+    public void Tone_report_has_hdr_edit_groups()
+    {
+        Case("a", Plain);
+        Case("b", Plain);
+        Sidecar("b", "crs:HDREditMode=\"1\"");
+
+        Assert.Equal(0, Run("--tone-report"));
+
+        string tone = Text("tone.md");
+        Assert.Contains("| HDREditMode | 1 |", tone);
+        Assert.Contains("| no HDREditMode | 1 |", tone);
+
+        // The --set overrides are on top.
+        Assert.Equal(0, Run("--tone-report", "--set", "HDREditMode=0"));
+        tone = Text("tone.md");
+        Assert.DoesNotContain("| HDREditMode |", tone);
+        Assert.Contains("| no HDREditMode | 2 |", tone);
+    }
+
+    private string BaseFolder(params string[] lines)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(_root, "base")).FullName;
+        if (lines.Length > 0) File.WriteAllLines(Path.Combine(folder, "results.csv"), lines);
+        return folder;
+    }
+
+    [Fact]
+    public void Compare_needs_results_csv()
+    {
+        // Not a DNG: preparing it would fail as a row, and the run would return 0.
+        File.WriteAllText(Path.Combine(Set, "a.dng"), "not a dng");
+        string empty = BaseFolder();
+
+        Assert.Equal(2, Run("--compare", empty));
+
+        Assert.Contains($"error: --compare: no results.csv in {empty}", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [Fact]
+    public void Compare_needs_the_named_columns()
+    {
+        File.WriteAllText(Path.Combine(Set, "a.dng"), "not a dng");
+        string folder = BaseFolder("Name,Status", "a,Compared");
+
+        Assert.Equal(2, Run("--compare", folder));
+
+        Assert.Contains("MeanDeltaE", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
+    public void Compare_uses_files_compared_in_both()
+    {
+        ThreeCases();
+        Sidecar("a", "crs:HDREditMode=\"1\"");
+        // By column name, in another order; a quoted field with commas and quotes; z is not in the run.
+        string folder = BaseFolder(
+            "Reason,MeanDeltaE,Name,Status",
+            "\"not applied: A, B \"\"c\"\"\",9,a,Compared",
+            ",,b,Failed",
+            ",9,c,Compared",
+            ",9,z,Compared");
+
+        Assert.Equal(0, Run("--compare", folder));
+
+        string compare = Text("compare.md");
+        Assert.Contains("Compared in both runs: 2 files", compare);
+        Assert.Contains("--compare", compare);
+        Assert.Contains(Path.GetFullPath(folder), compare);
+        Assert.Contains(Path.GetFullPath(Out), compare);
+        Assert.Contains("| Group | Files | MeanBefore | MeanAfter | MeanChange | MedianChange | Worse | Better | Unchanged "
+            + "| WorstName | WorstChange | BestName | BestChange | OutsideChanged | Pass |", compare);
+        Assert.Contains("| all | 2 | 9 |", compare);
+        Assert.Contains("| HDREditMode | 1 |", compare);
+        Assert.Contains("| no HDREditMode | 1 |", compare);
+        Assert.Contains("| no tone sliders | 2 |", compare);
+        Assert.DoesNotContain("| tone sliders |", compare);
+        Assert.EndsWith("| pass |", compare.ReplaceLineEndings("\n").Split('\n').Single(l => l.StartsWith("| all |", StringComparison.Ordinal)));
+    }
+
+    // The base may be --out itself: it is read before this run replaces it.
+    [GoldenFact]
+    public void Compare_reads_the_base_before_overwriting_it()
+    {
+        Case("a", Plain);
+        Assert.Equal(0, Run());
+        Assert.False(File.Exists(Path.Combine(Out, "compare.md")));
+
+        Assert.Equal(0, Run("--set", "Exposure2012=1", "--compare", Out));
+
+        string all = Text("compare.md").ReplaceLineEndings("\n").Split('\n')
+            .Single(l => l.StartsWith("| all |", StringComparison.Ordinal));
+        Assert.Contains("| 1 | 0 | 0 | a |", all); // Worse, Better, Unchanged
+        Assert.EndsWith("| fail |", all);
+    }
+
+    [Theory]
+    [InlineData("--sweep", "Tone.ContrastStrength=0:1:0.5")]
+    [InlineData("--fit", "Tone.ContrastStrength")]
+    public void Compare_is_refused_with_sweep_or_fit(string option, string value)
+    {
+        Assert.Equal(2, Run("--compare", BaseFolder("Name,Status,MeanDeltaE"), option, value));
+
+        Assert.Contains("error: --compare: only a plain run can be compared", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [Fact]
+    public void Memory_budget_option_reaches_the_runner()
+    {
+        var lowered = new RunnerSettings { MemoryBudgetBytes = 100 };
+        var sixteen = RunnerOptions.Parse(["set", "--out", "o", "--memory-budget", "16"]);
+        Assert.Equal(16, sixteen.MemoryBudgetGb);
+        Assert.Equal(16L << 30, Runner.Limits(sixteen, lowered).MemoryBudgetBytes);
+
+        var none = RunnerOptions.Parse(["set", "--out", "o"]);
+        Assert.Null(none.MemoryBudgetGb);
+        Assert.Equal(100, Runner.Limits(none, lowered).MemoryBudgetBytes);
+        Assert.Equal(8L << 30, Runner.Limits(none, new RunnerSettings()).MemoryBudgetBytes);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("NaN")]
+    [InlineData("lots")]
+    public void Memory_budget_must_be_a_positive_number(string value)
+    {
+        Assert.Equal(2, Run("--memory-budget", value));
+
+        Assert.Contains("error: --memory-budget", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
+    public void Memory_budget_applies_to_a_fit_and_is_named_when_exceeded()
+    {
+        Case("a", Plain);
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--memory-budget", "0.0000001"));
+        Assert.Contains("--memory-budget", _error.ToString().Split('\n')[0]);
+
+        Assert.Equal(0, Run(new RunnerSettings { MemoryBudgetBytes = 100 },
+            "--fit", "Tone.ContrastStrength", "--iterations", "1", "--memory-budget", "1"));
     }
 }

@@ -62,9 +62,10 @@ internal sealed record Aggregate(int Files, double MeanDeltaE, double P99DeltaE,
 
 /// <summary>
 /// One compared case of <c>tone.md</c>, with the groups it belongs to: whether a tone slider or
-/// <c>LensProfileEnable</c> is active in its effective settings, and whether it renders as HDR.
+/// <c>LensProfileEnable</c> is active in its effective settings, whether it renders as HDR, and whether it is
+/// an HDR edit (<c>HDREditMode</c> is active).
 /// </summary>
-internal sealed record ToneRow(string Name, ImageComparison Metrics, ToneComparison Tone, bool ToneSliders, bool LensProfile, bool Hdr);
+internal sealed record ToneRow(string Name, ImageComparison Metrics, ToneComparison Tone, bool ToneSliders, bool LensProfile, bool Hdr, bool HdrEdit);
 
 /// <summary>The files the tool writes: UTF-8 (no BOM), invariant culture.</summary>
 internal static class Reports
@@ -147,6 +148,8 @@ internal static class Reports
             ("no LensProfileEnable", r => !r.LensProfile),
             ("Hdr", r => r.Hdr),
             ("not Hdr", r => !r.Hdr),
+            ("HDREditMode", r => r.HdrEdit),
+            ("no HDREditMode", r => !r.HdrEdit),
         ];
         foreach (var (name, member) in groups)
         {
