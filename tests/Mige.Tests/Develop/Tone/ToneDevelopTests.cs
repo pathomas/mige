@@ -103,6 +103,13 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
 
         var forward = Curve(0.45, 0.286);
         Assert.True(Slope(forward) > 1, $"slope {Slope(forward)}");
+
+        // Contrast alone: Whites by itself moves the slope across 1, which would hide a wrong Contrast sign.
+        Func<double, double> ContrastOnly(double strength) => ToneSliders.Build(Settings(("Contrast2012", "+100")),
+            DevelopTuning.Defaults.With("Tone.ContrastStrength", strength))!;
+        double flatter = Slope(ContrastOnly(-0.45)), steeper = Slope(ContrastOnly(0.45));
+        Assert.True(flatter < 1, $"slope {flatter}");
+        Assert.True(steeper > 1, $"slope {steeper}");
     }
 
     [GoldenFact]
