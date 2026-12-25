@@ -210,26 +210,41 @@ every `DevelopTuning.Known` name with its `Default`, `Min` and `Max` (a
 candidate's key holds only the overrides), the render backend actually used
 (`CPU`, or the GPU device), the build (MVID) of the `DevelopFit`,
 `Mige.Codecs.Dng`, `Mige.Codecs.Dng.Gpu` and DngSharp assemblies, and the
-commit (as in `summary.md`, `-dirty` included). So a resume after any change
-to the code, the defaults or the device is refused, rather than mixing scores. Then come the columns
-`key,objective,meanDeltaE,complete,seconds`, where `key` is the candidate's
-tuning as `Name=value;...`.
+commit (as in `summary.md`, but without `-dirty`: editing a tracked file, such
+as a doc, during a long fit must not refuse its resume, and the MVIDs and the
+registry already change with the code). So a resume after any change to the
+code, the defaults or the device is refused, rather than mixing scores. Each
+of those parts follows on a line of its own, `# part <part>`, so that a
+refused resume can say which differ; the hash alone is the check. Then come
+the columns `key,objective,meanDeltaE,complete,seconds`, where `key` is the
+candidate's tuning as `Name=value;...`.
 
 `--resume <folder>` loads that folder's `scores.csv` before the cases are
 prepared. A candidate found there is not rendered again; the log shows it as
 `cached`. The new `scores.csv` starts with the loaded rows, so a resumed fit
-can be resumed in turn, and `<folder>` may be the same as `--out`. After a
+can be resumed in turn, and `<folder>` may be the same as `--out`; the new
+file is written next to the old one and then moved over it, so a crash
+meanwhile loses nothing. After a
 fit that ran out of memory, run the same command again with `--resume <out>`
 (and, say, a heap limit; see "Memory limit"). `--iterations` may differ: a
 fit with more passes renders only the new candidates.
 
 It is a usage error when the file is missing, and when its identity differs:
-`--resume: <folder> was scored with different cases or options`. The check
-comes before the cases are prepared. `--iterations` is not part of it.
+`--resume: <folder> was scored with different <groups>`, where `<groups>` names
+those whose parts differ, of `cases` (the set folder and the case names),
+`options`, `tuning` (the registry), `assemblies` (the MVIDs and the commit),
+`backend` and `look dirs`; an older `scores.csv` without `# part` lines gives
+`cases or options`. `--iterations` is not part of the identity.
 
-A fit without `--resume` into an `--out` whose `scores.csv` already holds
-scores is a usage error, so that a forgotten flag cannot throw away hours of
-work: add `--resume <out>`, or use another `--out`.
+A fit into an `--out` whose `scores.csv` already holds scores is a usage error
+unless `--resume` names that same folder, so that a forgotten flag cannot throw
+away hours of work: add `--resume <out>`, or use another `--out`. That includes
+`--resume <other> --out <out>`, which would replace `<out>`'s scores with
+`<other>`'s.
+
+These refusals come before the cases are prepared and before anything is
+written: a refused fit leaves every file in `--out`, `progress.log` and
+`dashboard.html` included, as it was.
 
 A crash can cut the last row of `scores.csv` short. `--resume` drops such a
 row and scores that candidate again; a damaged row anywhere else is a usage
@@ -252,8 +267,10 @@ Everything goes to `--out`, as UTF-8 with invariant-culture numbers.
 A fit interrupted before its final run leaves `progress.log`, `dashboard.html`,
 `scores.csv` and `fit.md`, with the passes
 completed so far and no `--tune` line (nothing at all during the first pass):
-no `results.csv` or `summary.md`. Files of an earlier run in the same `--out`
-stay as they were.
+no `results.csv` or `summary.md`. A run that starts replaces `progress.log`
+and `dashboard.html` of an earlier run in the same `--out` (a refused fit does
+not start, see "Resuming a fit"); each other file of the earlier run stays as
+it was until the new run writes that file.
 
 In `results.csv`, `Status` is `Compared`, `Skipped`, `Failed`, `NoReference`
 or, in a sweep, `Excluded`: a sweep does not render excluded cases. A plain

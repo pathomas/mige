@@ -229,6 +229,13 @@ public static class Runner
             .OrderBy(c => c.Name, StringComparer.Ordinal)
             .ToList();
 
+    private static bool SameFolder(string a, string b)
+    {
+        static string Normal(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        return string.Equals(Normal(a), Normal(b), comparison);
+    }
+
     private static bool IsInside(string path, string folder)
     {
         static string Normal(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)) + Path.DirectorySeparatorChar;
@@ -333,6 +340,9 @@ public static class Runner
 
         public int Run()
         {
+            // A fit's refusals (--resume, scores already in --out) come before any file is written, so that a refused
+            // run leaves progress.log and dashboard.html of an earlier one as they were.
+            var scores = options.Fit.Count > 0 ? OpenScores() : null;
             Directory.CreateDirectory(options.OutFolder);
             string mode = options.Sweep is { } swept ? $"sweep {swept.Name}"
                 : options.Fit.Count > 0 ? $"fit {string.Join(", ", options.Fit)} ({options.Objective.ToString().ToLowerInvariant()})"
@@ -343,7 +353,7 @@ public static class Runner
                 var orphans = ReferenceSet.Orphans(options.SetFolder);
 
                 if (options.Sweep is { } sweep) return RunSweep(sweep, orphans);
-                if (options.Fit.Count > 0) return RunFit(orphans);
+                if (scores is not null) return RunFit(scores, orphans);
 
                 var rows = RunFullSize(options.Tuning, proxies: null);
                 return Finish(rows, orphans, proxy: null);
@@ -591,21 +601,34 @@ public static class Runner
             return Finish(rows, orphans, options.Proxy);
         }
 
-        private int RunFit(IReadOnlyList<string> orphans)
+        /// <summary>The identity of a fit's scores and what <c>--resume</c> loaded, for <see cref="RunFit"/>.</summary>
+        private sealed record FitScores(string Identity, IReadOnlyList<string> Parts, Dictionary<string, ScoreEntry> Cache);
+
+        // Checked before the cases are prepared, which can take many minutes, and before anything is written.
+        private FitScores OpenScores()
         {
-            // Checked before the cases are prepared, which can take many minutes.
-            string identity = ScoresFile.Identity(IdentityParts());
+            var parts = IdentityParts().ToList();
+            string identity = ScoresFile.Identity(parts);
             var cache = options.Resume is { } folder
-                ? ScoresFile.Load(folder, identity)
+                ? ScoresFile.Load(folder, identity, parts)
                 : new Dictionary<string, ScoreEntry>(StringComparer.Ordinal);
-            if (options.Resume is null && ScoresFile.HasScores(Out(ScoresFile.FileName)))
+            // Scores in --out are kept unless they are the ones loaded.
+            string existing = Out(ScoresFile.FileName);
+            if (!(options.Resume is { } resume && SameFolder(resume, options.OutFolder)) && ScoresFile.HasScores(existing))
             {
-                throw new UsageException(
-                    $"{Out(ScoresFile.FileName)} already holds scores: add --resume {options.OutFolder} to go on from them, "
-                    + "or use another --out");
+                throw new UsageException(options.Resume is null
+                    ? $"{existing} already holds scores: add --resume {options.OutFolder} to go on from them, or use another --out"
+                    : $"{existing} already holds scores, which --resume {options.Resume} would replace: use another --out, "
+                      + $"or --resume {options.OutFolder}");
             }
 
-            using var scores = ScoresFile.Create(Out(ScoresFile.FileName), identity, cache);
+            return new FitScores(identity, parts, cache);
+        }
+
+        private int RunFit(FitScores loaded, IReadOnlyList<string> orphans)
+        {
+            var cache = loaded.Cache;
+            using var scores = ScoresFile.Create(Out(ScoresFile.FileName), loaded.Identity, loaded.Parts, cache);
 
             var (prepared, baseRows) = PrepareProxies(csv: null);
             if (prepared.Count == 0)
@@ -744,7 +767,9 @@ public static class Runner
 
         // What a fit's scores depend on: a resumed fit must match all of it. The code is named by the commit and by
         // the builds of the assemblies that render (MVIDs; deterministic builds change them only with the code), and
-        // the registry's defaults and ranges, which a candidate's key does not hold, are listed too.
+        // the registry's defaults and ranges, which a candidate's key does not hold, are listed too. The commit leaves
+        // out "-dirty": editing a tracked file (a doc) during a long fit must not refuse its resume, and the MVIDs and
+        // the registry already change with the code. The first word of each part names its group for ScoresFile.
         private IEnumerable<string> IdentityParts()
         {
             yield return $"set {Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.SetFolder))}";
@@ -779,7 +804,7 @@ public static class Runner
                 yield return $"assembly {assembly.GetName().Name} {assembly.ManifestModule.ModuleVersionId}";
             }
 
-            yield return $"commit {Reports.Commit()}";
+            yield return $"commit {Reports.Commit(dirty: false)}";
         }
 
         // The comparisons of the held cases; Complete is false when one failed to render or compare.

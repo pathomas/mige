@@ -11,71 +11,117 @@ internal sealed record ScoreEntry(double Objective, double MeanDeltaE, bool Comp
 
 /// <summary>
 /// <c>scores.csv</c>: the score cache of a fit, kept on disk so that <c>--resume</c> can skip what an
-/// interrupted fit already rendered. The first line is <c># identity &lt;hex&gt;</c>, the second the column
-/// names, then one row per candidate keyed by the candidate's tuning, as the fit describes it.
+/// interrupted fit already rendered. The first line is <c># identity &lt;hex&gt;</c>, then one
+/// <c># part &lt;part&gt;</c> line for each part the hash is over, then the column names, then one row per
+/// candidate keyed by the candidate's tuning, as the fit describes it.
 /// </summary>
 internal static class ScoresFile
 {
     public const string FileName = "scores.csv";
     public const string Columns = "key,objective,meanDeltaE,complete,seconds";
     private const string IdentityPrefix = "# identity ";
+    private const string PartPrefix = "# part ";
+
+    // The groups a refused resume names, in this order, by the first word of a part (see Runner's IdentityParts).
+    private static readonly string[] Groups = ["cases", "options", "tuning", "assemblies", "backend", "look dirs"];
 
     /// <summary>A SHA-256 over the parts, one per line, as lower-case hex.</summary>
     public static string Identity(IEnumerable<string> parts) =>
         Convert.ToHexStringLower(SHA256.HashData(Reports.Utf8.GetBytes(string.Join('\n', parts))));
 
     /// <summary>The scores in <paramref name="folder"/>; a later row of the same key wins.</summary>
+    /// <param name="parts">The parts of <paramref name="identity"/>, to name the groups that differ when it does.</param>
     /// <exception cref="UsageException">There is no file, it does not parse, or it has another identity.</exception>
-    public static Dictionary<string, ScoreEntry> Load(string folder, string identity)
+    public static Dictionary<string, ScoreEntry> Load(string folder, string identity, IReadOnlyList<string> parts)
     {
         string path = Path.Combine(folder, FileName);
         if (!File.Exists(path)) throw new UsageException($"--resume: no {FileName} in {folder}");
 
         string[] lines = File.ReadAllLines(path, Reports.Utf8);
-        if (lines.Length < 2 || !lines[0].StartsWith(IdentityPrefix, StringComparison.Ordinal) || lines[1] != Columns)
+        int columns = 1;
+        while (columns < lines.Length && lines[columns].StartsWith(PartPrefix, StringComparison.Ordinal)) columns++;
+        if (columns >= lines.Length || !lines[0].StartsWith(IdentityPrefix, StringComparison.Ordinal) || lines[columns] != Columns)
         {
             throw new UsageException($"--resume: {path} is not a DevelopFit {FileName}");
         }
 
         if (lines[0][IdentityPrefix.Length..] != identity)
         {
-            throw new UsageException($"--resume: {folder} was scored with different cases or options");
+            var stored = lines[1..columns].Select(line => line[PartPrefix.Length..]).ToList();
+            throw new UsageException($"--resume: {folder} was scored with different {Differences(stored, parts)}");
         }
 
         var scores = new Dictionary<string, ScoreEntry>(StringComparer.Ordinal);
-        for (int i = 2; i < lines.Length; i++)
+        for (int i = columns + 1; i < lines.Length; i++)
         {
             if (lines[i].Length == 0) continue;
             // The key may hold commas; the four numbers after it cannot.
-            string[] parts = lines[i].Split(',');
-            if (parts.Length < 5
-                || !TryNumber(parts[^4], out double objective) || !TryNumber(parts[^3], out double deltaE)
-                || !bool.TryParse(parts[^2], out bool complete) || !TryNumber(parts[^1], out double seconds))
+            string[] fields = lines[i].Split(',');
+            if (fields.Length < 5
+                || !TryNumber(fields[^4], out double objective) || !TryNumber(fields[^3], out double deltaE)
+                || !bool.TryParse(fields[^2], out bool complete) || !TryNumber(fields[^1], out double seconds))
             {
                 // A row cut short by a crash is the last one; any other is damage.
                 if (i == lines.Length - 1) break;
                 throw new UsageException($"--resume: {path} line {i + 1} is not a score row");
             }
 
-            scores[string.Join(',', parts[..^4])] = new ScoreEntry(objective, deltaE, complete, seconds);
+            scores[string.Join(',', fields[..^4])] = new ScoreEntry(objective, deltaE, complete, seconds);
         }
 
         return scores;
     }
 
-    /// <summary>True when <paramref name="path"/> exists and has a score row after its two header lines.</summary>
-    public static bool HasScores(string path) =>
-        File.Exists(path) && File.ReadLines(path, Reports.Utf8).Skip(2).Any(line => line.Length > 0);
-
-    /// <summary>A new <c>scores.csv</c> with its identity, the columns and the carried scores written.</summary>
-    public static StreamWriter Create(string path, string identity, IReadOnlyDictionary<string, ScoreEntry> carried)
+    /// <summary>
+    /// The groups whose parts differ, such as <c>cases, options</c>; <c>cases or options</c> when the file lists no
+    /// parts or none differs.
+    /// </summary>
+    internal static string Differences(IReadOnlyList<string> stored, IReadOnlyList<string> current)
     {
-        var writer = new StreamWriter(path, append: false, Reports.Utf8);
-        writer.WriteLine(IdentityPrefix + identity);
-        writer.WriteLine(Columns);
-        foreach (var (key, entry) in carried) WriteRow(writer, key, entry);
-        writer.Flush();
-        return writer;
+        var differ = stored.Count == 0 ? [] : Groups
+            .Where(group => !stored.Where(p => Group(p) == group).SequenceEqual(current.Where(p => Group(p) == group), StringComparer.Ordinal))
+            .ToList();
+        return differ.Count > 0 ? string.Join(", ", differ) : "cases or options";
+    }
+
+    private static string Group(string part)
+    {
+        int space = part.IndexOf(' ');
+        return (space < 0 ? part : part[..space]) switch
+        {
+            "set" or "case" => "cases",
+            "known" => "tuning",
+            "assembly" or "commit" => "assemblies",
+            "backend" => "backend",
+            "look-dir" => "look dirs",
+            _ => "options",
+        };
+    }
+
+    /// <summary>True when <paramref name="path"/> exists and has a score row after its header lines.</summary>
+    public static bool HasScores(string path) =>
+        File.Exists(path) && File.ReadLines(path, Reports.Utf8).SkipWhile(line => line.StartsWith('#')).Skip(1).Any(line => line.Length > 0);
+
+    /// <summary>
+    /// A new <c>scores.csv</c> with its identity, its parts, the columns and the carried scores written, open for
+    /// appending. The header and the carried rows go to a temporary file that is then moved over
+    /// <paramref name="path"/>, so a crash meanwhile leaves the old file whole, which may be the one they were
+    /// loaded from.
+    /// </summary>
+    public static StreamWriter Create(
+        string path, string identity, IReadOnlyList<string> parts, IReadOnlyDictionary<string, ScoreEntry> carried)
+    {
+        string temporary = path + ".tmp";
+        using (var writer = new StreamWriter(temporary, append: false, Reports.Utf8))
+        {
+            writer.WriteLine(IdentityPrefix + identity);
+            foreach (string part in parts) writer.WriteLine(PartPrefix + part);
+            writer.WriteLine(Columns);
+            foreach (var (key, entry) in carried) WriteRow(writer, key, entry);
+        }
+
+        File.Move(temporary, path, overwrite: true);
+        return new StreamWriter(path, append: true, Reports.Utf8);
     }
 
     /// <summary>Writes one row and flushes it, so an interrupted fit keeps it.</summary>

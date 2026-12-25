@@ -654,8 +654,13 @@ public sealed class RunnerTests : IDisposable
 
     private string[] Log(string folder) => File.ReadAllLines(Path.Combine(folder, "progress.log"));
 
-    // The scores.csv rows, after the identity and the column names.
-    private static string[] ScoreRows(string folder) => File.ReadAllLines(Path.Combine(folder, "scores.csv"))[2..];
+    // The scores.csv rows, after the identity, its parts and the column names.
+    private static string[] ScoreRows(string folder) =>
+        [.. File.ReadAllLines(Path.Combine(folder, "scores.csv")).SkipWhile(line => line.StartsWith('#')).Skip(1)];
+
+    // The "# part" lines of scores.csv's header.
+    private static string[] IdentityParts(string folder) =>
+        [.. File.ReadLines(Path.Combine(folder, "scores.csv")).Skip(1).TakeWhile(line => line.StartsWith("# part ", StringComparison.Ordinal))];
 
     private static string TuneLine(string folder) =>
         File.ReadAllLines(Path.Combine(folder, "fit.md")).Single(l => l.TrimStart().StartsWith("--tune ", StringComparison.Ordinal)).Trim();
@@ -680,6 +685,14 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains(" finished: ", log[^1]);
 
         Assert.StartsWith("# identity ", File.ReadLines(Path.Combine(Out, "scores.csv")).First());
+        var parts = IdentityParts(Out);
+        Assert.Contains("# part case a", parts);
+        Assert.Contains("# part backend CPU", parts);
+        Assert.Contains("# part fit Tone.ContrastStrength", parts);
+        // The commit without "-dirty": an edited doc must not refuse a resume; the assemblies' MVIDs name the code.
+        Assert.DoesNotContain("-dirty", Assert.Single(parts, p => p.StartsWith("# part commit ", StringComparison.Ordinal)));
+        Assert.Contains(parts, p => p.StartsWith("# part assembly Mige.Codecs.Dng ", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(Out, "scores.csv.tmp")));
         var rows = ScoreRows(Out);
         Assert.Equal(scored.Count, rows.Length);
         Assert.Equal(rows.Length, rows.Select(r => r.Split(',')[0]).Distinct().Count());
@@ -738,11 +751,11 @@ public sealed class RunnerTests : IDisposable
     }
 
     [GoldenTheory]
-    [InlineData("--proxy", "2")]
-    [InlineData("--files", "a*")]
-    [InlineData("--tune", "Tone.ContrastStrength=0.5")]
-    [InlineData("--keep-duplicates", null)]
-    public void Resume_with_other_options_is_a_usage_error(string option, string? value)
+    [InlineData("--proxy", "2", "options")]
+    [InlineData("--files", "a*", "cases")]
+    [InlineData("--tune", "Tone.ContrastStrength=0.5", "options")]
+    [InlineData("--keep-duplicates", null, "options")]
+    public void Resume_with_other_options_is_a_usage_error(string option, string? value, string differs)
     {
         ThreeCases();
         Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
@@ -751,8 +764,8 @@ public sealed class RunnerTests : IDisposable
 
         Assert.Equal(2, Run(["--fit", "Tone.ContrastStrength", "--resume", first, option, .. value is null ? Array.Empty<string>() : [value]]));
 
-        Assert.Contains($"error: --resume: {first} was scored with different cases or options", _error.ToString());
-        Assert.DoesNotContain(Log(Out), l => l.Contains(" prepared ", StringComparison.Ordinal)); // refused before preparing
+        Assert.Contains($"error: --resume: {first} was scored with different {differs}{Environment.NewLine}", _error.ToString());
+        Assert.False(Directory.Exists(Out)); // refused before preparing, and before writing anything
     }
 
     // A candidate's key holds only the overrides: scores made under other defaults or ranges must not be reused.
@@ -771,8 +784,18 @@ public sealed class RunnerTests : IDisposable
 
         Assert.Equal(2, Run(new RunnerSettings { IdentityTuning = changed }, "--fit", "Tone.ContrastStrength", "--resume", first));
 
-        Assert.Contains($"error: --resume: {first} was scored with different cases or options", _error.ToString());
+        Assert.Contains($"error: --resume: {first} was scored with different tuning{Environment.NewLine}", _error.ToString());
     }
+
+    [Theory]
+    [InlineData(new[] { "case a", "proxy 4" }, new[] { "case b", "proxy 2" }, "cases, options")]
+    [InlineData(new[] { "known A default 1", "backend CPU" }, new[] { "known A default 2", "backend GPU" }, "tuning, backend")]
+    [InlineData(new[] { "assembly X 1", "commit abc" }, new[] { "assembly X 1", "commit abd" }, "assemblies")]
+    [InlineData(new[] { "look-dir C:\\a" }, new string[0], "look dirs")]
+    [InlineData(new string[0], new[] { "case a" }, "cases or options")] // a file that lists no parts
+    [InlineData(new[] { "case a" }, new[] { "case a" }, "cases or options")] // the hash differs, the parts do not
+    public void A_refused_resume_names_the_groups_that_differ(string[] stored, string[] current, string expected) =>
+        Assert.Equal(expected, ScoresFile.Differences(stored, current));
 
     [GoldenFact]
     public void Fit_into_a_folder_with_scores_needs_resume()
@@ -780,10 +803,33 @@ public sealed class RunnerTests : IDisposable
         Case("a", Plain);
         Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
         string[] scores = File.ReadAllLines(Path.Combine(Out, "scores.csv"));
+        string[] log = Log(Out);
+        string dashboard = Text("dashboard.html");
 
         Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
 
         Assert.Contains($"already holds scores: add --resume {Out}", _error.ToString());
+        Assert.Equal(scores, File.ReadAllLines(Path.Combine(Out, "scores.csv")));
+        Assert.Equal(log, Log(Out)); // refused before progress.log and dashboard.html are replaced
+        Assert.Equal(dashboard, Text("dashboard.html"));
+    }
+
+    [GoldenFact]
+    public void Resume_from_another_folder_into_one_with_scores_is_refused()
+    {
+        Case("a", Plain);
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string[] scores = File.ReadAllLines(Path.Combine(Out, "scores.csv"));
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", first));
+
+        Assert.Contains($"{Path.Combine(Out, "scores.csv")} already holds scores, which --resume {first} would replace", _error.ToString());
+        Assert.Equal(scores, File.ReadAllLines(Path.Combine(Out, "scores.csv")));
+        // The same folder spelled another way is a resume into it, not a replacement.
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", Out + Path.DirectorySeparatorChar));
         Assert.Equal(scores, File.ReadAllLines(Path.Combine(Out, "scores.csv")));
     }
 

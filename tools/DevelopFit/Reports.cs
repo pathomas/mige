@@ -178,13 +178,14 @@ internal static class Reports
     internal static string CommandLine(IReadOnlyList<string> args) =>
         string.Join(' ', args.Select(a => a.Length == 0 || a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a));
 
-    // The commit of the code that is running, marked "-dirty" with uncommitted changes: git is asked
-    // from the tool's own folder, never from the current one, which could be the reference set's checkout.
-    internal static string Commit()
+    // The commit of the code that is running, marked "-dirty" with uncommitted changes unless dirty is false: git
+    // is asked from the tool's own folder, never from the current one, which could be the reference set's checkout.
+    internal static string Commit(bool dirty = true)
     {
         try
         {
-            var start = new ProcessStartInfo("git", ["describe", "--always", "--dirty", "--exclude=*"])
+            string[] arguments = dirty ? ["describe", "--always", "--dirty", "--exclude=*"] : ["describe", "--always", "--exclude=*"];
+            var start = new ProcessStartInfo("git", arguments)
             {
                 WorkingDirectory = AppContext.BaseDirectory,
                 RedirectStandardOutput = true,
