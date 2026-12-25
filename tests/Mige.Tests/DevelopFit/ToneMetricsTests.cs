@@ -22,7 +22,7 @@ public sealed class ToneMetricsTests
         return new DecodedImage(width, height, pixels);
     }
 
-    // Vertical grey stripes 4 px wide, codes 70 and 180, moved right by shift (the uncovered columns as unshifted).
+    // Vertical grey stripes 3 px wide (period 6), codes 70 and 180, moved right by shift (the uncovered columns as unshifted).
     private static DecodedImage Stripes(int width, int height, int shift)
     {
         var pixels = new byte[width * height * 3];
@@ -31,7 +31,7 @@ public sealed class ToneMetricsTests
             for (int x = 0; x < width; x++)
             {
                 int source = x >= shift ? x - shift : x;
-                pixels.AsSpan((y * width + x) * 3, 3).Fill(source / 4 % 2 == 0 ? (byte)70 : (byte)180);
+                pixels.AsSpan((y * width + x) * 3, 3).Fill(source / 3 % 2 == 0 ? (byte)70 : (byte)180);
             }
         }
 
@@ -60,8 +60,10 @@ public sealed class ToneMetricsTests
 
         var tone = ToneMetrics.Compare(render, reference);
 
+        // A 6 px block holds exactly one period wherever the stripes start: only the filled columns differ.
         Assert.Equal(6, tone.BlockFactor);
-        Assert.True(ColorMetrics.Compare(render, reference).MeanDeltaE > 3 * tone.CoarseDeltaE);
+        double meanDeltaE = ColorMetrics.Compare(render, reference).MeanDeltaE;
+        Assert.True(meanDeltaE > 10 * tone.CoarseDeltaE, $"MeanDeltaE {meanDeltaE}, CoarseDeltaE {tone.CoarseDeltaE}");
         Assert.All(tone.QuantileShift, q => Assert.True(Math.Abs(q) < 0.5, $"quantile shift {q}"));
     }
 
