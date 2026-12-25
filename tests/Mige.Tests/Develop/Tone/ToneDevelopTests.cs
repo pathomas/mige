@@ -80,37 +80,11 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.NotEqual(plain, tuned);
     }
 
-    [Fact]
-    public void Negative_strengths_reverse_contrast_and_whites()
-    {
-        var settings = Settings(("Contrast2012", "+100"), ("Whites2012", "+100"));
-        double pivot = DevelopTuning.Defaults["Tone.ContrastPivot"], step = 1.0 / 1024;
-        Func<double, double> Curve(double contrast, double whites) => ToneSliders.Build(settings,
-            DevelopTuning.Defaults.With("Tone.ContrastStrength", contrast).With("Tone.WhitesStrength", whites))!;
-        double Slope(Func<double, double> f) => (f(pivot + step) - f(pivot - step)) / (2 * step);
-
-        var reversed = Curve(-0.45, -0.286);
-
-        Assert.True(Slope(reversed) < 1, $"slope {Slope(reversed)}");
-        Assert.True(reversed(1.0) < 1.0, $"white {reversed(1.0)}");
-        double previous = 0;
-        for (int i = 0; i <= 1024; i++)
-        {
-            double y = reversed(i * step);
-            Assert.InRange(y, previous, 1); // also fails on NaN
-            previous = y;
-        }
-
-        var forward = Curve(0.45, 0.286);
-        Assert.True(Slope(forward) > 1, $"slope {Slope(forward)}");
-
-        // Contrast alone: Whites by itself moves the slope across 1, which would hide a wrong Contrast sign.
-        Func<double, double> ContrastOnly(double strength) => ToneSliders.Build(Settings(("Contrast2012", "+100")),
-            DevelopTuning.Defaults.With("Tone.ContrastStrength", strength))!;
-        double flatter = Slope(ContrastOnly(-0.45)), steeper = Slope(ContrastOnly(0.45));
-        Assert.True(flatter < 1, $"slope {flatter}");
-        Assert.True(steeper > 1, $"slope {steeper}");
-    }
+    [Theory]
+    [InlineData("Tone.ContrastStrength")]
+    [InlineData("Tone.WhitesStrength")]
+    public void Negative_strengths_are_rejected(string name) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => DevelopTuning.Defaults.With(name, -0.1));
 
     [GoldenFact]
     public void All_zero_gives_no_override()

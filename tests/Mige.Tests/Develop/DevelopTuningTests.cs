@@ -33,7 +33,7 @@ public sealed class DevelopTuningTests
     }
 
     [Theory]
-    [InlineData(-1.001)]
+    [InlineData(-0.001)]
     [InlineData(2.001)]
     [InlineData(double.NaN)]
     public void Out_of_range_throws(double value) =>

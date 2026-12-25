@@ -17,7 +17,7 @@ public sealed class DevelopTuning
     /// <summary>Every coefficient there is. A new one is added to this list.</summary>
     public static IReadOnlyList<TuningParameter> Known { get; } = Array.AsReadOnly<TuningParameter>(
     [
-        new("Tone.WhitesStrength", 0.00311, -1, 1, "How far Whites2012 at 100 moves white. Negative reverses the slider (M11 probe)."),
+        new("Tone.WhitesStrength", 0.00311, 0, 1, "How far Whites2012 at 100 moves white."),
         new("Tone.WhitesPower", 7.98, 1, 8, "How tightly Whites2012 stays at the bright end."),
         new("Tone.BlacksStrength", 0.122, 0, 1, "How far Blacks2012 at 100 moves black."),
         new("Tone.BlacksPower", 1.02, 1, 8, "How tightly Blacks2012 stays at the dark end."),
@@ -25,7 +25,7 @@ public sealed class DevelopTuning
         new("Tone.ShadowsEnd", 0.613, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
         new("Tone.HighlightsStrength", 0.193, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted with the local share, M9)."),
         new("Tone.HighlightsStart", 0.567, 0, 0.8, "Gamma value below which Highlights2012 changes nothing."),
-        new("Tone.ContrastStrength", 0.00621, -1, 2, "Stops of curve exponent for Contrast2012 at 100. Negative reverses the slider (M11 probe)."),
+        new("Tone.ContrastStrength", 0.00621, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
         new("Color.SaturationStrength", 1.0, 0, 2, "How far Saturation at 100 scales saturation."),
         new("Color.VibranceStrength", 1.8, 0, 3, "How far Vibrance at 100 scales the saturation of a grey."),
