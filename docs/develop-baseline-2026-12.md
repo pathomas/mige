@@ -5,7 +5,8 @@ These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
 are in the M3 section, and M4's result is in the section after it.
 
 The current distance to Camera Raw (ΔE2000, mean over the compared files) is
-4.6719, after "M11 Part D: unprocessed files" at the end.
+4.5784 on 242 files, after "M11 Part D: tone refit" at the end
+(`IMG_8734-HDR` no longer decodes and is left out).
 
 ## Method
 
@@ -1787,3 +1788,152 @@ no longer offsets the darker rest.
 - A user's own changed Camera Raw defaults are not read.
 - Without Camera Raw installed (or `--look-dir`), the Adobe Color look's table
   and tone curve are not found, and a note says so.
+
+## M11 Part D: negative exposure
+
+Measured 2026-12-26. A develop render with a negative exposure was either all
+linear (with highlight recovery) or all native. It is now split: the share
+`Tone.NegativeExposureLinearShare` is a uniform Stage 3 gain and the rest a
+native render exposure. Verdict: **accepted**, default 0.65 (commit 5c0fa94).
+
+### Sweep
+
+For the one parameter a sweep replaced the golden-section fit (ruling D-1).
+`m11d-sw4`, a frozen Release build of commit e05a896, `--proxy 4`, on the
+`Exposure2012` group (158 files):
+
+| Share | Mean `MeanDeltaE` |
+|---:|---:|
+| 0.30 | 6.0983 |
+| 0.35 | 5.8623 |
+| 0.40 | 5.6561 |
+| 0.45 | 5.4956 |
+| 0.50 | 5.3859 |
+| 0.55 | 5.3257 |
+| 0.60 | 5.3031 |
+| 0.65 | 5.3010 |
+| 0.70 | 5.3126 |
+| 0.75 | 5.3287 |
+| 0.80 | 5.3459 |
+| 0.85 | 5.3639 |
+| 0.90 | 5.3818 |
+| 0.95 | 5.3944 |
+| 1.00 | 5.3949 |
+
+### Full-size check
+
+The whole set at full size: `m11d-d1` (share 1) against `m11d-d2`
+(`--tune Tone.NegativeExposureLinearShare=0.65 --tone-report`). All files (243)
+go 4.6719 -> 4.6123. 52 files change, all with a negative exposure: mean change
+-0.2785, 36 better and 16 worse; worst +0.13 (`IMG_0926-HDR`,
+`IMG_0983-HDR`), best -0.96 (`IMG_0947-HDR`). The 30 `IMG_09xx` merges improve
+by 0.486 on average and their `LumaShift` goes -1.49 -> -1.07. No file with an
+exposure of 0 or more changes.
+
+## M11 Part D: tone refit
+
+Measured 2026-12-26, on the split negative exposure of the section above. The
+ten `Tone.*` coefficients were refitted on the whole Contrast2012 group instead
+of Part C's `--limit 16` selection (commit ae39549). Verdict: **accepted**.
+
+### Fit
+
+From a frozen Release build of commit 5c0fa94 (the run's report says "Commit:
+unknown"):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m11d-tfit --group-contains Contrast2012 --sdr-only --exclude-setting LensProfileEnable --proxy 4 --memory-budget 16 --fit Tone.ContrastStrength,Tone.ContrastPivot,Tone.HighlightsStrength,Tone.HighlightsStart,Tone.ShadowsStrength,Tone.ShadowsEnd,Tone.WhitesStrength,Tone.WhitesPower,Tone.BlacksStrength,Tone.BlacksPower --iterations 3
+```
+
+This is Part C's command without `--limit 16`. Of 125 cases, 9 were excluded (3
+for local adjustments and 6 as duplicates) and 1 skipped for its size, so 115
+were fitted. The fit objective (mean `MeanDeltaE`) went 4.436 -> 4.4079. The
+run took about 8.6 h.
+
+`fit.md`'s passes (values to 6 figures, as written; the names are without
+`Tone.`):
+
+| Coefficient | Bounds | Start | Pass 1 | Pass 2 | Pass 3 | New default |
+|---|---|---:|---:|---:|---:|---:|
+| `ContrastStrength` | 0 to 2 | 0.207 | 0.34058 | 0.472136 | 0.642426 | 0.642 |
+| `ContrastPivot` | 0.2 to 0.8 | 0.798 | 0.798137 | 0.798137 | 0.798137 | 0.798 |
+| `HighlightsStrength` | 0 to 0.5 | 0.0664 | 0.0516628 | 0.0582406 | 0.0597934 | 0.0598 |
+| `HighlightsStart` | 0 to 0.95 | 0.864 | 0.864 | 0.864339 | 0.861388 | 0.861 |
+| `ShadowsStrength` | 0 to 0.5 | 0.129 | 0.123059 | 0.118034 | 0.113009 | 0.113 |
+| `ShadowsEnd` | 0.2 to 1 | 0.896 | 0.889786 | 0.879262 | 0.874293 | 0.874 |
+| `WhitesStrength` | 0 to 1 | 0.154 | 0.167184 | 0.172209 | 0.177234 | 0.177 |
+| `WhitesPower` | 1 to 8 | 1.33 | 1.21935 | 1.12726 | 1.02174 | 1.02 |
+| `BlacksStrength` | 0 to 1 | 0.164 | 0.155948 | 0.147817 | 0.137767 | 0.138 |
+| `BlacksPower` | 1 to 8 | 1.02 | 1.02 | 1.02 | 1.02 | 1.02 |
+| objective | | 4.436 | 4.4244 | 4.4139 | 4.4079 | |
+
+The new defaults are the pass 3 values rounded to 3 significant figures. Within
+1% of a bound's range: `ContrastPivot` (upper bound 0.8), `WhitesPower` and
+`BlacksPower` (lower bound 1).
+
+**Not converged.** `ContrastStrength` rose in every pass (0.207, 0.341, 0.472,
+0.642) and the objective still fell by 0.006 in pass 3. No fourth pass was run
+(ruling D-5).
+
+### Acceptance
+
+`m11d-t1`: the whole set at full size with the pass 3 values as `--tune`,
+`--tone-report --compare <scratch>\m11d-d2`. The rule is the one of Part C, with
+the target group `tone sliders`: its mean `MeanDeltaE` falls by at least 0.02,
+the median per-file change is at most 0, no more files are worse by over 0.5 ΔE
+than are better by over 0.5 ΔE, and no file outside the group changes.
+
+| Group | Files | MeanBefore | MeanAfter | MeanChange | MedianChange | Worse | Better | Unchanged | WorstName | WorstChange | BestName | BestChange | OutsideChanged | Pass |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---:|---:|---|
+| all | 242 | 4.6164 | 4.5784 | -0.038 | 0 | 2 | 3 | 74 | `IMG_8959-HDR` | 0.7185 | `IMG_8257-HDR` | -1.0001 | 0 | pass |
+| tone sliders | 168 | 5.3949 | 5.3402 | -0.0547 | -0.0484 | 2 | 3 | 0 | `IMG_8959-HDR` | 0.7185 | `IMG_8257-HDR` | -1.0001 | 0 | pass |
+| no tone sliders | 74 | 2.8491 | 2.8491 | 0 | 0 | 0 | 0 | 74 | `IMG_1424-Enhanced-NR` | 0 | `IMG_1424-Enhanced-NR` | 0 | 168 | fail |
+| HDREditMode | 154 | 3.5008 | 3.4875 | -0.0132 | 0 | 2 | 2 | 72 | `IMG_8959-HDR` | 0.7185 | `IMG_8257-HDR` | -1.0001 | 86 | fail |
+| no HDREditMode | 88 | 6.5688 | 6.4875 | -0.0813 | -0.0523 | 0 | 1 | 2 | `IMG_1986-2-HDR` | 0.1941 | `IMG_0965-HDR` | -0.5009 | 82 | fail |
+
+`tone sliders` passes: the mean falls by 0.0547, the median change is -0.0484,
+2 files are worse and 3 better by over 0.5 ΔE, and no file outside the group
+changes. **Accepted.** The outside condition applies to the target group only.
+All 242 files go 4.6164 -> 4.5784.
+
+The rounded defaults were run over the set afterwards from a frozen build of
+ae39549 (`m11d-f1`, no `--tune`, `--tone-report --compare <scratch>\m11d-t1`).
+All 242 files give 4.5784, the same as unrounded, and no file moves by more
+than 0.0063 (`IMG_0950-HDR`; best -0.0045, `IMG_8959-HDR`). Over Part D, all
+files go 4.8951 (the end of Part C, 243 files) -> 4.6719 (unprocessed
+defaults) -> 4.6123 (share 0.65) -> 4.5784 (tone refit, 242 files).
+
+### Tone
+
+From `m11d-d2\tone.md` (243 files, with `IMG_8734-HDR`) -> `m11d-f1\tone.md`
+(242 files, without it) (L*):
+
+| Files | Count | MeanDeltaE | LumaShift | ContrastRatio | Q10 | Q50 | Q90 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| tone sliders | 168 | 5.3949 -> 5.3401 | -0.8009 -> -0.7488 | 1.0563 -> 1.0549 | -2.7012 -> -2.4536 | -0.7405 -> -0.8637 | +1.1411 -> +1.3286 |
+| no tone sliders | 75 -> 74 | 2.8593 -> 2.8491 | -0.0896 -> -0.0878 | 0.9884 -> 0.9889 | +0.8533 -> +0.8689 | -0.8787 -> -0.9122 | +0.2627 -> +0.3081 |
+| HDREditMode | 155 -> 154 | 3.5016 -> 3.4873 | -0.0887 -> -0.0657 | 1.0155 -> 1.013 | -0.389 -> -0.1981 | -0.5335 -> -0.6422 | +0.6335 -> +0.7065 |
+| no HDREditMode | 88 | 6.5688 -> 6.4876 | -1.4492 -> -1.3883 | 1.0703 -> 1.0727 | -3.7443 -> -3.6068 | -1.2227 -> -1.292 | +1.2864 -> +1.5591 |
+| all | 243 -> 242 | 4.6123 -> 4.5784 | -0.5814 -> -0.5466 | 1.0353 -> 1.0347 | -1.6041 -> -1.4376 | -0.7831 -> -0.8785 | +0.87 -> +1.0165 |
+
+(`tone.md`'s MeanDeltaE differs from `compare.md`'s by 0.0002 at most here.)
+
+### Files that stopped decoding
+
+`IMG_8734-HDR` and `IMG_8776-HDR` now fail with `Dng decoder: Unexpected
+JxlDecoderStatus Error (1) during ProcessInput`, in `m11d-t1` and `m11d-f1`,
+with every frozen build and with the `mige` CLI. `IMG_8734-HDR` decoded in
+`m11d-d1` and `m11d-d2` earlier the same day (`MeanDeltaE` 3.6197);
+`IMG_8776-HDR` has no reference JPEG. The DNG SDK's JXL samples (`01` to `03`,
+`*_jxl_*`) decode, the file dates are unchanged (2026-12-18), reads are
+repeatable and the disks healthy. The cause is unknown, so the last runs
+compare 242 files, not 243 (ruling D-4).
+
+### Left for later
+
+- `IMG_0908` at share 0.75 is 0.3 L* darker than at share 1.
+- The split's black offset is approximate in the toe and can lift true black by
+  about 1 code when share × |exposure| > 1.
+- Every develop render with a negative exposure pays one extra Stage 3 copy.
+- `ContrastStrength` has not converged: a later refit with more passes.
+- Why `IMG_8734-HDR` and `IMG_8776-HDR` no longer decode.
