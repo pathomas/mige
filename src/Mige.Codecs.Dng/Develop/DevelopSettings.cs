@@ -146,6 +146,22 @@ public sealed class DevelopSettings
         foreach (var (name, value) in overrides) values[name] = value;
         return new DevelopSettings(values, _structured, Packet, HasCameraRawContent || overrides.Count > 0);
     }
+
+    /// <summary>
+    /// These settings on top of <paramref name="defaults"/>: the defaults' scalar and structured values with this
+    /// one's in their place where both have one. The packet (which carries the look) is this one's when it has a
+    /// <c>crs:Look</c>, else the defaults'. <see cref="HasCameraRawContent"/> is true.
+    /// </summary>
+    public DevelopSettings Under(DevelopSettings defaults)
+    {
+        ArgumentNullException.ThrowIfNull(defaults);
+        var values = new Dictionary<string, string>(defaults._values, StringComparer.Ordinal);
+        foreach (var (name, value) in _values) values[name] = value;
+        var structured = new Dictionary<string, StructuredSetting>(defaults._structured, StringComparer.Ordinal);
+        foreach (var (name, value) in _structured) structured[name] = value;
+        bool ownLook = _structured.ContainsKey("Look") || _values.ContainsKey("Look");
+        return new DevelopSettings(values, structured, ownLook ? Packet : defaults.Packet, hasCameraRawContent: true);
+    }
 }
 
 /// <summary>A structured <c>crs:</c> property: its list items and its named fields.</summary>

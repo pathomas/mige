@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Mige.Codecs.Dng.Develop;
 using Mige.DevelopFit;
 using Mige.Tests.Support;
 using ReferenceSet = Mige.DevelopFit.ReferenceSet;
@@ -33,7 +34,7 @@ public sealed class ReferenceSetScanTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, name + ".xmp"), $"""
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {crsAttributes}>
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4" {crsAttributes}>
                {crsElements}
               </rdf:Description>
              </rdf:RDF>
@@ -125,11 +126,27 @@ public sealed class ReferenceSetScanTests : IDisposable
     public void No_sliders_is_group_none()
     {
         Dng("a");
+        Sidecar("a", ""); // processed by Camera Raw, nothing changed
 
         var found = Single();
 
         Assert.Equal("none", found.Group);
         Assert.Null(found.ExcludeReason);
+        Assert.Null(found.SidecarNote);
+    }
+
+    [GoldenFact]
+    public void An_unprocessed_file_gets_the_defaults_look()
+    {
+        // No settings at all, so Camera Raw's defaults: its Adobe Color look, and Sharpness and colour noise
+        // reduction, which name no group.
+        Dng("a");
+
+        var found = Single();
+
+        Assert.Equal("Look", found.Group);
+        Assert.Null(found.ExcludeReason);
+        Assert.Equal(CameraRawDefaults.UnprocessedNote(hdr: false), found.SidecarNote);
     }
 
     [GoldenTheory]
@@ -194,7 +211,7 @@ public sealed class ReferenceSetScanTests : IDisposable
 
         var found = Single();
 
-        Assert.Equal("none", found.Group);
+        Assert.Equal("Look", found.Group); // no settings, so Camera Raw's defaults
         Assert.Null(found.ExcludeReason);
     }
 

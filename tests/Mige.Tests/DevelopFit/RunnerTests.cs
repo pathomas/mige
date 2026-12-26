@@ -36,11 +36,25 @@ public sealed class RunnerTests : IDisposable
 
     private string Out => Path.Combine(_root, "out");
 
+    // A copy of a sample with a sidecar holding only a ProcessVersion: a file Camera Raw processed with nothing
+    // changed, so it gets no Camera Raw defaults and its group is "none".
+    private static void Processed(string sample, string dng)
+    {
+        File.Copy(GoldenData.SamplePath(sample), dng);
+        File.WriteAllText(Path.ChangeExtension(dng, ".xmp"), """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4"/>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+    }
+
     // A sample and, as its "Camera Raw JPEG", its own plain render, so the expected errors are small.
     private void Case(string name, string sample)
     {
         string dng = Path.Combine(Set, name + ".dng");
-        File.Copy(GoldenData.SamplePath(sample), dng);
+        Processed(sample, dng);
         using var stream = File.OpenRead(dng);
         var decoder = new DngImageDecoder(null, options: new DngDecodeOptions(ApplyXmpDevelop: true));
         var image = decoder.Decode(stream, new DecodeContext(dng));
@@ -78,6 +92,7 @@ public sealed class RunnerTests : IDisposable
     {
         ThreeCases();
         File.Copy(Path.Combine(Set, "a.dng"), Path.Combine(Set, "unpaired.dng"));
+        File.Copy(Path.Combine(Set, "a.xmp"), Path.Combine(Set, "unpaired.xmp"));
         File.Copy(Path.Combine(Set, "a.jpg"), Path.Combine(Set, "lonely.jpg"));
 
         Assert.Equal(0, Run("--save-renders"));
@@ -115,7 +130,7 @@ public sealed class RunnerTests : IDisposable
         File.WriteAllText(Path.Combine(Set, "b.xmp"), """
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4">
                <crs:RemoveAreas><rdf:Seq><rdf:li><rdf:Description crs:What="Correction"/></rdf:li></rdf:Seq></crs:RemoveAreas>
               </rdf:Description>
              </rdf:RDF>
@@ -141,7 +156,7 @@ public sealed class RunnerTests : IDisposable
         File.WriteAllText(Path.Combine(Set, "b.xmp"), """
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4"
                crs:LensProfileEnable="1" crs:NoSuchSlider="3"/>
              </rdf:RDF>
             </x:xmpmeta>
@@ -341,7 +356,7 @@ public sealed class RunnerTests : IDisposable
         File.WriteAllText(Path.Combine(Set, "a.xmp"), """
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4"
                crs:HasCrop="True" crs:CropTop="0.11" crs:CropLeft="0.13" crs:CropBottom="0.87" crs:CropRight="0.9"/>
              </rdf:RDF>
             </x:xmpmeta>
@@ -539,7 +554,7 @@ public sealed class RunnerTests : IDisposable
     {
         foreach (string name in new[] { "e", "a", "c", "b", "d" })
         {
-            File.Copy(GoldenData.SamplePath(Plain), Path.Combine(Set, name + ".dng"));
+            Processed(Plain, Path.Combine(Set, name + ".dng"));
         }
 
         Assert.Equal(0, Run("--limit", "2"));
@@ -567,14 +582,14 @@ public sealed class RunnerTests : IDisposable
         File.WriteAllText(Path.Combine(Set, name + ".xmp"), $"""
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {attributes}/>
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4" {attributes}/>
              </rdf:RDF>
             </x:xmpmeta>
             """);
 
     private void Copies(params string[] names)
     {
-        foreach (string name in names) File.Copy(GoldenData.SamplePath(Plain), Path.Combine(Set, name + ".dng"));
+        foreach (string name in names) Processed(Plain, Path.Combine(Set, name + ".dng"));
     }
 
     private IEnumerable<string> Names() => Csv("results.csv").Select(r => r["Name"]);
@@ -1321,6 +1336,7 @@ public sealed class RunnerTests : IDisposable
     {
         Case("a", Plain);
         File.Copy(Path.Combine(Set, "a.dng"), Path.Combine(Set, "unpaired.dng"));
+        File.Copy(Path.Combine(Set, "a.xmp"), Path.Combine(Set, "unpaired.xmp"));
 
         Assert.Equal(0, Run("--tone-report"));
 
@@ -1471,7 +1487,7 @@ public sealed class RunnerTests : IDisposable
         File.WriteAllText(Path.Combine(Set, "x.xmp"), """
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4">
                <crs:RemoveAreas><rdf:Seq><rdf:li><rdf:Description crs:What="Correction"/></rdf:li></rdf:Seq></crs:RemoveAreas>
               </rdf:Description>
              </rdf:RDF>

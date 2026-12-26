@@ -179,9 +179,16 @@ its own note. The reference-set test `CameraRawClosureTests` fails when any
 applied, reported or `NoEffect`, or when the catch-all reports anything there;
 extend one of those lists when it does. When a slider becomes applied, remove it from
 the reported checks in the same change. Source order: `--set` >
-sidecar `<name>.xmp` > embedded XMP; a broken sidecar falls back to the
-embedded XMP with a note and never fails the conversion, and so does a sidecar
-with no `crs:` content at all. Every decoder note names the file
+sidecar `<name>.xmp` > embedded XMP > Camera Raw defaults; a broken sidecar
+falls back to the embedded XMP with a note and never fails the conversion, and
+so does a sidecar with no `crs:` content at all. Settings with no
+`crs:ProcessVersion` (a file Camera Raw never processed, or no XMP at all) get
+`CameraRawDefaults.Unprocessed` underneath (`DevelopSettings.Under`, applied
+last in `XmpSidecar.ReadSettings`): Adobe Standard with the Adobe Color look
+(its table from the look directories), Sharpness 40, colour noise reduction 25
+and every other slider at 0, plus HDR editing (`HDREditMode` 1, `HDRMaxValue`
++4) for a floating-point DNG (`DngSource.IsFloatingPoint`), with the note
+`no Camera Raw settings: Camera Raw defaults applied (...)`. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
 the README come from `CameraRawDefaults.KnownSliders` plus the crop,
 white-balance, detail-modifier, parametric-split, grayscale, B&W-mix and M9

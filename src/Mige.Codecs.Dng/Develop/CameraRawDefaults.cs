@@ -56,6 +56,151 @@ public static class CameraRawDefaults
         "GrayMixerPurple", "GrayMixerMagenta",
     };
 
+    // Camera Raw's "Adobe" raw defaults (process 15.4), as it writes them for a file it opens for the first time:
+    // the Adobe Color look (named by its name, UUID and table digest only; the table comes from the look
+    // directories), Adobe Standard, the detail defaults, and every other slider at 0. {0} holds the HDR editing
+    // default of a floating-point file.
+    private const string UnprocessedPacket = """
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+         <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <rdf:Description rdf:about=""
+            xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+           crs:ProcessVersion="15.4"
+           crs:WhiteBalance="As Shot"
+           crs:Exposure2012="0.00"
+           crs:Contrast2012="0"
+           crs:Highlights2012="0"
+           crs:Shadows2012="0"
+           crs:Whites2012="0"
+           crs:Blacks2012="0"
+           crs:Texture="0"
+           crs:Clarity2012="0"
+           crs:Dehaze="0"
+           crs:Vibrance="0"
+           crs:Saturation="0"
+           crs:ParametricShadows="0"
+           crs:ParametricDarks="0"
+           crs:ParametricLights="0"
+           crs:ParametricHighlights="0"
+           crs:Sharpness="40"
+           crs:SharpenRadius="+1.0"
+           crs:SharpenDetail="25"
+           crs:SharpenEdgeMasking="0"
+           crs:LuminanceSmoothing="0"
+           crs:ColorNoiseReduction="25"
+           crs:ColorNoiseReductionDetail="50"
+           crs:ColorNoiseReductionSmoothness="50"
+           crs:HueAdjustmentRed="0"
+           crs:HueAdjustmentOrange="0"
+           crs:HueAdjustmentYellow="0"
+           crs:HueAdjustmentGreen="0"
+           crs:HueAdjustmentAqua="0"
+           crs:HueAdjustmentBlue="0"
+           crs:HueAdjustmentPurple="0"
+           crs:HueAdjustmentMagenta="0"
+           crs:SaturationAdjustmentRed="0"
+           crs:SaturationAdjustmentOrange="0"
+           crs:SaturationAdjustmentYellow="0"
+           crs:SaturationAdjustmentGreen="0"
+           crs:SaturationAdjustmentAqua="0"
+           crs:SaturationAdjustmentBlue="0"
+           crs:SaturationAdjustmentPurple="0"
+           crs:SaturationAdjustmentMagenta="0"
+           crs:LuminanceAdjustmentRed="0"
+           crs:LuminanceAdjustmentOrange="0"
+           crs:LuminanceAdjustmentYellow="0"
+           crs:LuminanceAdjustmentGreen="0"
+           crs:LuminanceAdjustmentAqua="0"
+           crs:LuminanceAdjustmentBlue="0"
+           crs:LuminanceAdjustmentPurple="0"
+           crs:LuminanceAdjustmentMagenta="0"
+           crs:SplitToningShadowHue="0"
+           crs:SplitToningShadowSaturation="0"
+           crs:SplitToningHighlightHue="0"
+           crs:SplitToningHighlightSaturation="0"
+           crs:ColorGradeMidtoneHue="0"
+           crs:ColorGradeMidtoneSat="0"
+           crs:ColorGradeShadowLum="0"
+           crs:ColorGradeMidtoneLum="0"
+           crs:ColorGradeHighlightLum="0"
+           crs:ColorGradeGlobalHue="0"
+           crs:ColorGradeGlobalSat="0"
+           crs:ColorGradeGlobalLum="0"
+           crs:AutoLateralCA="0"
+           crs:LensProfileEnable="0"
+           crs:LensManualDistortionAmount="0"
+           crs:VignetteAmount="0"
+           crs:DefringePurpleAmount="0"
+           crs:DefringeGreenAmount="0"
+           crs:PerspectiveUpright="0"
+           crs:PerspectiveVertical="0"
+           crs:PerspectiveHorizontal="0"
+           crs:PerspectiveRotate="0.0"
+           crs:PerspectiveAspect="0"
+           crs:PerspectiveScale="100"
+           crs:PerspectiveX="0.00"
+           crs:PerspectiveY="0.00"
+           crs:ReshapeAmount="0"
+           crs:GrainAmount="0"
+           crs:Glow="0"
+           crs:PostCropVignetteAmount="0"
+           crs:ShadowTint="0"
+           crs:RedHue="0"
+           crs:RedSaturation="0"
+           crs:GreenHue="0"
+           crs:GreenSaturation="0"
+           crs:BlueHue="0"
+           crs:BlueSaturation="0"{0}
+           crs:ToneCurveName2012="Linear"
+           crs:CameraProfile="Adobe Standard">
+           <crs:Look>
+            <rdf:Description
+             crs:Name="Adobe Color"
+             crs:Amount="1"
+             crs:UUID="B952C231111CD8E0ECCF14B86BAA7077"
+             crs:SupportsAmount="false"
+             crs:SupportsMonochrome="false"
+             crs:SupportsOutputReferred="false">
+            <crs:Parameters>
+             <rdf:Description
+              crs:ProcessVersion="15.4"
+              crs:ConvertToGrayscale="False"
+              crs:CameraProfile="Adobe Standard"
+              crs:LookTable="E1095149FDB39D7A057BAB208837E2E1"/>
+            </crs:Parameters>
+            </rdf:Description>
+           </crs:Look>
+          </rdf:Description>
+         </rdf:RDF>
+        </x:xmpmeta>
+        """;
+
+    private const string HdrEditing = """
+
+           crs:HDREditMode="1"
+           crs:HDRMaxValue="+4.00"
+        """;
+
+    private static readonly Lazy<DevelopSettings> s_unprocessed = new(() => BuildUnprocessed(hdr: false));
+    private static readonly Lazy<DevelopSettings> s_unprocessedHdr = new(() => BuildUnprocessed(hdr: true));
+
+    /// <summary>
+    /// Camera Raw's default settings for a file it never processed (one whose settings have no
+    /// <c>crs:ProcessVersion</c>): process 15.4, As Shot, Adobe Standard with the Adobe Color look, Sharpness 40
+    /// (radius 1.0, detail 25, masking 0), colour noise reduction 25 (detail 50, smoothness 50), a linear point
+    /// curve and every other slider at 0; with <paramref name="hdr"/> (a floating-point DNG) also HDR editing,
+    /// <c>HDREditMode</c> 1 with <c>HDRMaxValue</c> +4. A parsed packet, so the look is in it; built once per value.
+    /// </summary>
+    public static DevelopSettings Unprocessed(bool hdr) => hdr ? s_unprocessedHdr.Value : s_unprocessed.Value;
+
+    /// <summary>The note for a file that gets <see cref="Unprocessed"/> (the decoder adds the file name).</summary>
+    public static string UnprocessedNote(bool hdr) =>
+        $"no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25{(hdr ? ", HDR editing" : "")})";
+
+    private static DevelopSettings BuildUnprocessed(bool hdr) =>
+        DevelopSettings.Parse(System.Text.Encoding.UTF8.GetBytes(
+            UnprocessedPacket.Replace("{0}", hdr ? HdrEditing.TrimEnd() : "", StringComparison.Ordinal)));
+
     // A hue does nothing while its saturation is zero, so a hue-only setting is not active.
     private static readonly Dictionary<string, string> HueSaturation = new(StringComparer.Ordinal)
     {

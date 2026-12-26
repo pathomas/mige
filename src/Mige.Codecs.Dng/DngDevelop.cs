@@ -11,8 +11,9 @@ namespace Mige.Codecs.Dng;
 /// <summary>
 /// The DNG decoder's develop path as an API: <see cref="Prepare"/> reads a file once, and
 /// <see cref="Render"/> renders the prepared negative with given Camera Raw settings, any number of
-/// times. <see cref="DngImageDecoder"/> is <see cref="Prepare"/> plus settings selection (sidecar or
-/// embedded XMP) plus <see cref="Render"/>, which applies <see cref="DngDecodeOptions.Overrides"/>.
+/// times. <see cref="DngImageDecoder"/> is <see cref="Prepare"/> plus settings selection
+/// (<see cref="XmpSidecar.ReadSettings"/>: sidecar or embedded XMP, with Camera Raw's defaults underneath
+/// for a file it never processed) plus <see cref="Render"/>, which applies <see cref="DngDecodeOptions.Overrides"/>.
 /// </summary>
 public static class DngDevelop
 {

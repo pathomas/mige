@@ -227,10 +227,16 @@ public sealed class ToneDevelopTests(ITestOutputHelper output) : IDisposable
             return decoder.Decode(stream, new DecodeContext(path));
         }
 
+        // A file Camera Raw processed with nothing changed, so it gets no defaults.
+        File.WriteAllText(Path.ChangeExtension(path, ".xmp"), """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4"/>
+            </rdf:RDF></x:xmpmeta>
+            """);
         var without = Decode();
         File.WriteAllText(Path.ChangeExtension(path, ".xmp"), """
             <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Shadows2012="+50"/>
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4" crs:Shadows2012="+50"/>
             </rdf:RDF></x:xmpmeta>
             """);
 

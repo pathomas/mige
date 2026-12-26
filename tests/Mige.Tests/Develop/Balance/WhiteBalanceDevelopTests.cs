@@ -312,7 +312,7 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
         File.WriteAllText(Path.ChangeExtension(path, ".xmp"), $"""
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {crsAttributes}/>
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4" {crsAttributes}/>
              </rdf:RDF>
             </x:xmpmeta>
             """);

@@ -434,7 +434,15 @@ and unregistered output formats.
 By default a DNG renders as Adobe's native `dng_validate` does (within 1 code
 on the golden samples, 4 on one synthetic sample). With
 `--xmp-develop`, Mige also reads the Camera Raw (`crs:`) settings of the file
-and applies the ones it supports:
+(the `<name>.xmp` sidecar, else the XMP in the file) and applies the ones it
+supports. A file Camera Raw never processed (settings with no
+`crs:ProcessVersion`, or none at all) is rendered as Camera Raw opens it, with
+its defaults underneath whatever the file holds (a crop, for example): Adobe
+Standard with the Adobe Color look, Sharpness 40, colour noise reduction 25,
+every other slider at 0, and for a floating-point (HDR merge) DNG HDR editing
+on (`HDREditMode` 1, `HDRMaxValue` +4), with the note
+`no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25)`
+(`, HDR editing` added for an HDR file). `--set` still beats both. In detail:
 
 - **Applied:** the camera profile Mige renders with (the DNG's embedded
   profile) when `CameraProfile` is absent, `Embedded` or names that profile;

@@ -19,7 +19,7 @@ public sealed class DngDevelopTests
         var viaDecoder = DecodeWith(new DngImageDecoder(null, _ => { }, options), sample);
         using var s = File.OpenRead(GoldenData.SamplePath(sample));
         var n = DngDevelop.Prepare(s);
-        var viaApi = DngDevelop.Render(n, DevelopSettings.Parse(n.Xmp.Span), options, null, _ => { });
+        var viaApi = DngDevelop.Render(n, XmpSidecar.ReadSettings(GoldenData.SamplePath(sample), n.Xmp, _ => { }), options, null, _ => { });
         Assert.Equal(viaDecoder.Width, viaApi.Width);
         Assert.Equal(viaDecoder.Pixels, viaApi.Pixels);
     }
@@ -34,13 +34,13 @@ public sealed class DngDevelopTests
         using var s = File.OpenRead(GoldenData.SamplePath(sample));
         var n = DngDevelop.Prepare(s);
 
-        var viaApi = DngDevelop.Render(n, DevelopSettings.Parse(n.Xmp.Span), options, null, _ => { });
+        var viaApi = DngDevelop.Render(n, XmpSidecar.ReadSettings(GoldenData.SamplePath(sample), n.Xmp, _ => { }), options, null, _ => { });
 
         Assert.Equal(viaDecoder.Width, viaApi.Width);
         Assert.Equal(viaDecoder.Pixels, viaApi.Pixels);
         // Both sides could drop the overrides alike, so they must also change the render.
         var without = DngDevelop.Render(
-            n, DevelopSettings.Parse(n.Xmp.Span), options with { Overrides = new Dictionary<string, string>() }, null, _ => { });
+            n, XmpSidecar.ReadSettings(GoldenData.SamplePath(sample), n.Xmp, _ => { }), options with { Overrides = new Dictionary<string, string>() }, null, _ => { });
         Assert.NotEqual(without.Pixels, viaApi.Pixels);
     }
 

@@ -51,7 +51,7 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
         File.WriteAllText(Path.ChangeExtension(path, ".xmp"), $"""
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {crsAttributes}/>
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4" {crsAttributes}/>
              </rdf:RDF>
             </x:xmpmeta>
             """);
@@ -222,8 +222,11 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         var named = FromStream("first.dng");
 
-        // The grain is seeded as for a file of that name, not with the seed of no name.
-        Assert.Equal(Decode(WithName(null), Copy("", "first")).Pixels, named.Pixels);
+        // The grain is seeded as for a file of that name, not with the seed of no name. Without its sidecar the
+        // copy gets Camera Raw's defaults, as the stream (no path, so no sidecar) does.
+        string first = Copy("", "first");
+        File.Delete(Path.ChangeExtension(first, ".xmp"));
+        Assert.Equal(Decode(WithName(null), first).Pixels, named.Pixels);
         Assert.NotEqual(FromStream(null).Pixels, named.Pixels);
     }
 
@@ -710,7 +713,7 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
     public void Set_ConvertToGrayscale_False_beats_the_look()
     {
         string path = Copy("");
-        File.WriteAllText(Path.ChangeExtension(path, ".xmp"), GrayscaleMixTests.LookPacket("", LookGrayscale));
+        File.WriteAllText(Path.ChangeExtension(path, ".xmp"), GrayscaleMixTests.LookPacket("""crs:ProcessVersion="15.4" """, LookGrayscale));
         var overrides = new Dictionary<string, string> { ["ConvertToGrayscale"] = "False" };
         var notes = new List<string>();
         var decoder = new DngImageDecoder(null, notes.Add, new(ApplyXmpDevelop: true, Overrides: overrides, LookDirectories: []));

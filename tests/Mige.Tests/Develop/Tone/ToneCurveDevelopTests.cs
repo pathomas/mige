@@ -30,7 +30,7 @@ public sealed class ToneCurveDevelopTests(ITestOutputHelper output) : IDisposabl
 
     private static string Packet(string attributes, string[]? points) => $"""
         <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-        <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {attributes}>
+        <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4" {attributes}>
         {(points is null ? "" : $"<crs:{Master}><rdf:Seq>{string.Concat(points.Select(p => $"<rdf:li>{p}</rdf:li>"))}</rdf:Seq></crs:{Master}>")}
         </rdf:Description></rdf:RDF></x:xmpmeta>
         """;

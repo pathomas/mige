@@ -31,10 +31,18 @@ public sealed class DevelopDecodeTests : IDisposable
         File.WriteAllText(Path.ChangeExtension(dngPath, ".xmp"), $"""
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" {crsAttributes}/>
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4" {crsAttributes}/>
              </rdf:RDF>
             </x:xmpmeta>
             """);
+
+    // A sidecar holding exactly Camera Raw's defaults for a file it never processed. It has a ProcessVersion, so
+    // nothing is added under it: a render with it is what an unprocessed file should give.
+    private static void DefaultsSidecar(string dngPath, bool hdr = false) =>
+        File.WriteAllBytes(Path.ChangeExtension(dngPath, ".xmp"), CameraRawDefaults.Unprocessed(hdr).Packet.ToArray());
+
+    private static string DefaultsNote(string dngPath, bool hdr = false) =>
+        $"Dng decoder: {Path.GetFileName(dngPath)}: {CameraRawDefaults.UnprocessedNote(hdr)}";
 
     private static DngImageDecoder Dec(DngDecodeOptions options, List<string>? notes = null) =>
         new(acceleratedBackend: null, notes is null ? null : notes.Add, options);
@@ -78,14 +86,19 @@ public sealed class DevelopDecodeTests : IDisposable
     }
 
     [GoldenFact]
-    public void Corrupt_sidecar_falls_back_with_one_note()
+    public void Corrupt_sidecar_falls_back_then_gets_the_defaults()
     {
-        string p = Copy("21_orientation_1");
+        // 21_orientation_1 embeds no XMP, so the fallback has no ProcessVersion and gets Camera Raw's defaults.
+        string p = Copy("21_orientation_1"), d = Copy("21_orientation_1");
         File.WriteAllText(Path.ChangeExtension(p, ".xmp"), "<x:xmpmeta><rdf:RDF");
+        DefaultsSidecar(d);
         var notes = new List<string>();
         var img = Run(Dec(new(ApplyXmpDevelop: true), notes), p);
-        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, img.Pixels);
-        Assert.StartsWith("Dng decoder: 21_orientation_1.dng: sidecar '21_orientation_1.xmp' ignored, using the XMP in the file: ", Assert.Single(notes));
+        var expected = new List<string>();
+        Assert.Equal(Run(Dec(new(ApplyXmpDevelop: true), expected), d).Pixels, img.Pixels);
+        Assert.NotEqual(Run(Dec(DngDecodeOptions.Default), p).Pixels, img.Pixels);
+        Assert.StartsWith("Dng decoder: 21_orientation_1.dng: sidecar '21_orientation_1.xmp' ignored, using the XMP in the file: ", notes[0]);
+        Assert.Equal(expected.Prepend(DefaultsNote(p)), notes.Skip(1));
     }
 
     [GoldenFact]
@@ -122,21 +135,29 @@ public sealed class DevelopDecodeTests : IDisposable
 
         var notes = new List<string>();
         var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), p);
-        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, img.Pixels);
+        // With its settings ignored the file has no ProcessVersion, so it gets Camera Raw's defaults.
+        string d = Copy("01_jxl_linear_raw_integer");
+        DefaultsSidecar(d);
+        var expected = new List<string>();
+        Assert.Equal(Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), expected), d).Pixels, img.Pixels);
         Assert.StartsWith("Dng decoder: 01_jxl_linear_raw_integer.dng: the XMP in the file is not valid, Camera Raw settings ignored: ",
-            Assert.Single(notes));
+            notes[0]);
+        Assert.Equal(expected.Prepend(DefaultsNote(p)), notes.Skip(1));
     }
 
     [GoldenFact]
     public void Overrides_without_xmp_develop_still_apply()
     {
         // DngDecodeOptions.DevelopEnabled: supplying overrides enables develop processing, as --set implies --xmp-develop.
+        // 21_orientation_1 has no settings, so the overrides go on top of Camera Raw's defaults.
         string a = Copy("21_orientation_1"), b = Copy("21_orientation_1");
+        DefaultsSidecar(b);
         var overrides = new Dictionary<string, string> { ["Exposure2012"] = "0.5" };
         var img = Run(Dec(new(Overrides: overrides)), a);
-        Assert.Equal(Run(Dec(new(Exposure: 0.5)), b).Pixels, img.Pixels);
+        Assert.Equal(Run(Dec(new(ApplyXmpDevelop: true, Exposure: 0.5)), b).Pixels, img.Pixels);
         Assert.NotEqual(Run(Dec(DngDecodeOptions.Default), b).Pixels, img.Pixels);
-        Assert.Equal(Run(Dec(DngDecodeOptions.Default), b).Pixels, Run(Dec(new(Overrides: new Dictionary<string, string>())), a).Pixels);
+        // No overrides still enables develop, so the file gets the defaults alone.
+        Assert.Equal(Run(Dec(new(ApplyXmpDevelop: true)), b).Pixels, Run(Dec(new(Overrides: new Dictionary<string, string>())), a).Pixels);
     }
 
     [GoldenFact]
@@ -185,24 +206,42 @@ public sealed class DevelopDecodeTests : IDisposable
         Assert.False(Prepare("05_PGTM2_unsigned8").Xmp.IsEmpty);
     }
 
-    [GoldenFact]
-    public void Embedded_xmp_without_camera_raw_settings_renders_as_without_the_flag()
+    // 05_PGTM2_unsigned8 has an XMP packet (cr_validate history) with no crs: settings;
+    // 16_synthetic_rgbtables_background has no XMP at all. Camera Raw never processed either, so both get its defaults.
+    [GoldenTheory]
+    [InlineData("05_PGTM2_unsigned8")]
+    [InlineData("16_synthetic_rgbtables_background")]
+    public void A_file_without_camera_raw_settings_gets_the_defaults(string sample)
     {
-        // 05_PGTM2_unsigned8 has an XMP packet (cr_validate history) with no crs: settings.
-        string p = Copy("05_PGTM2_unsigned8");
+        string p = Copy(sample), d = Copy(sample);
+        DefaultsSidecar(d);
         var notes = new List<string>();
-        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, Run(Dec(new(ApplyXmpDevelop: true), notes), p).Pixels);
-        Assert.Empty(notes);
+        var expected = new List<string>();
+        var img = Run(Dec(new(ApplyXmpDevelop: true), notes), p);
+        Assert.Equal(Run(Dec(new(ApplyXmpDevelop: true), expected), d).Pixels, img.Pixels);
+        Assert.NotEqual(Run(Dec(DngDecodeOptions.Default), p).Pixels, img.Pixels);
+        Assert.Equal(expected.Prepend(DefaultsNote(p)), notes);
     }
 
     [GoldenFact]
-    public void No_xmp_at_all_renders_as_without_the_flag()
+    public void A_floating_point_dng_without_settings_also_gets_hdr_editing()
     {
-        // The plan named 05_PGTM2_unsigned8, but it carries an XMP packet; this sample has none.
-        string p = Copy("16_synthetic_rgbtables_background");
+        string p = Copy("02_jxl_linear_raw_float"), d = Copy("02_jxl_linear_raw_float");
+        // A sidecar with only a crop and no ProcessVersion, as the unprocessed HDR merges of the reference set hold.
+        File.WriteAllText(Path.ChangeExtension(p, ".xmp"), """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+             crs:HasCrop="True" crs:CropTop="0" crs:CropLeft="0" crs:CropBottom="0.5" crs:CropRight="0.5"/>
+            </rdf:RDF></x:xmpmeta>
+            """);
         var notes = new List<string>();
-        Assert.Equal(Run(Dec(DngDecodeOptions.Default), p).Pixels, Run(Dec(new(ApplyXmpDevelop: true), notes), p).Pixels);
-        Assert.Empty(notes);
+        var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), p);
+        Assert.Contains(DefaultsNote(p, hdr: true), notes);
+        DefaultsSidecar(d, hdr: true);
+        var whole = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: [])), d);
+        // The file's own crop, on top of the defaults (half of each side, give or take the rounding).
+        Assert.InRange(img.Width, whole.Width / 2, whole.Width / 2 + 1);
+        Assert.InRange(img.Height, whole.Height / 2, whole.Height / 2 + 1);
     }
 
     [GoldenFact]
