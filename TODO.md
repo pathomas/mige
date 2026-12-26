@@ -81,10 +81,10 @@ items), which the 266-file reference set does not have.
     expanded into one reused Float32 image (not counted by the budget). A
     proxy averages 15.3 MB instead of 26.6 MB. Identical results on the
     7-case fit; on the group 45 of 100 proxy scores moved, by at most 0.0003.
-- [ ] **Memory follow-ups from M13:** lend `GrainStep`'s noise and delta
-  planes from `PlaneScratch` too; a `--resume` refusal test for a changed
-  `proxy-stage3` part; assert that `PlaneScratch` scopes are disposed in
-  order (last in, first out).
+- [x] **Memory follow-ups from M13:** `GrainStep`'s noise and delta planes are
+  lent from `PlaneScratch` too, bit-identical; a `--resume` refusal test for a
+  changed `proxy-stage3` part; disposing a `PlaneScratch` scope out of order
+  (last in, first out) throws.
 - [ ] **Measure the batch-mode peak with `PlaneScratch`:** CLI batch mode runs
   ProcessorCount/2 conversions at once, and each one's scope keeps up to about
   5 planes alive through its post chain (about 480 MB at 24 MP, about 1.2 GB at

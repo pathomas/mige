@@ -1,6 +1,8 @@
+using System.Runtime.ExceptionServices;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Detail;
+using Mige.Codecs.Dng.Develop.Effects;
 using Mige.Codecs.Dng.Develop.Local;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
@@ -65,6 +67,86 @@ public sealed class PlaneScratchTests(ITestOutputHelper output)
         PlaneScratch.Return(inOuter);
         Assert.Same(inOuter, PlaneScratch.Rent(12));
     }
+
+    // Runs the test body on a thread of its own, so that a scope a failed test leaves open ends with the thread.
+    private static void OnOwnThread(Action body)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() => failure = Record.Exception(body));
+        thread.Start();
+        thread.Join();
+        if (failure is not null) ExceptionDispatchInfo.Throw(failure);
+    }
+
+    // Rents and returns an array: the same one each time while one open scope is current, a new one without a scope.
+    private static float[] Lend()
+    {
+        float[] array = PlaneScratch.Rent(10);
+        PlaneScratch.Return(array);
+        return array;
+    }
+
+    [Fact]
+    public void Disposing_in_order_restores_each_outer_scope() => OnOwnThread(() =>
+    {
+        var outer = PlaneScratch.Enter();
+        float[] inOuter = Lend();
+        var inner = PlaneScratch.Enter();
+        Assert.NotSame(inOuter, Lend());
+
+        inner.Dispose();
+        Assert.Same(inOuter, Lend());
+
+        outer.Dispose();
+        Assert.NotSame(Lend(), Lend()); // no scope
+    });
+
+    [Fact]
+    public void Disposing_out_of_order_throws_and_changes_nothing() => OnOwnThread(() =>
+    {
+        var outer = PlaneScratch.Enter();
+        float[] inOuter = Lend();
+        var inner = PlaneScratch.Enter();
+        float[] inInner = Lend();
+
+        Assert.Throws<InvalidOperationException>(outer.Dispose);
+        Assert.Same(inInner, Lend());
+
+        // In order, both still close.
+        inner.Dispose();
+        Assert.Same(inOuter, Lend());
+        outer.Dispose();
+        Assert.NotSame(Lend(), Lend());
+    });
+
+    [Fact]
+    public void Disposing_on_another_thread_throws() => OnOwnThread(() =>
+    {
+        var scope = PlaneScratch.Enter();
+        float[] array = Lend();
+
+        OnOwnThread(() => Assert.Throws<InvalidOperationException>(scope.Dispose));
+
+        Assert.Same(array, Lend());
+        scope.Dispose();
+    });
+
+    [Fact]
+    public void Disposing_twice_is_harmless() => OnOwnThread(() =>
+    {
+        var outer = PlaneScratch.Enter();
+        float[] inOuter = Lend();
+        var inner = PlaneScratch.Enter();
+        inner.Dispose();
+
+        inner.Dispose(); // the outer scope is current now
+        Assert.Same(inOuter, Lend());
+
+        outer.Dispose();
+        outer.Dispose();
+        inner.Dispose();
+        Assert.NotSame(Lend(), Lend());
+    });
 
     [Fact]
     public void A_rent_on_another_thread_allocates()
@@ -135,6 +217,7 @@ public sealed class PlaneScratchTests(ITestOutputHelper output)
             crs:ColorNoiseReduction="50" crs:LuminanceSmoothing="50" crs:Dehaze="+50"
             crs:Clarity2012="+50" crs:Texture="+50" crs:Highlights2012="-50" crs:Shadows2012="+50"
             crs:Sharpness="60" crs:SharpenRadius="1.5" crs:SharpenEdgeMasking="30"
+            crs:GrainAmount="50"
             """);
         var tuning = DevelopTuning.Defaults.With("Local.ToneBlend", 1);
         IPostRenderStep?[] steps =
@@ -145,6 +228,7 @@ public sealed class PlaneScratchTests(ITestOutputHelper output)
             LocalContrastStep.TryCreate(settings, tuning, []),
             LocalToneStep.TryCreate(settings, tuning),
             SharpenStep.TryCreate(settings, tuning, _ => { }),
+            GrainStep.TryCreate(settings, tuning, "a.dng", []),
         ];
         Assert.All(steps, s => Assert.NotNull(s));
         return steps!;

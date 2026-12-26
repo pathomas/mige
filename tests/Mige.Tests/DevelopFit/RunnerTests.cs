@@ -1142,6 +1142,21 @@ public sealed class RunnerTests : IDisposable
     }
 
     [GoldenFact]
+    public void Resume_refuses_a_different_proxy_stage3()
+    {
+        ThreeCases();
+        Assert.Equal(0, Run(new RunnerSettings { HalfProxyStage3 = false }, "--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", first));
+
+        Assert.Contains("# part proxy-stage3 float", IdentityParts(first));
+        Assert.Contains($"error: --resume: {first} was scored with different options{Environment.NewLine}", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
     public void Fit_into_a_folder_with_scores_needs_resume()
     {
         Case("a", Plain);

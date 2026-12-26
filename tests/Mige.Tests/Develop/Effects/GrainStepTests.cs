@@ -1,5 +1,6 @@
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Effects;
+using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 using Mige.Tests.Develop.Post;
 
@@ -72,6 +73,47 @@ public sealed class GrainStepTests
 
         Assert.Equal(first.Pixels, Apply(crs, image, "a.dng").Pixels);
         Assert.NotEqual(first.Pixels, Apply(crs, image, "b.dng").Pixels);
+    }
+
+    // Gives the current scope arrays full of NaN: more than the step and its blurs hold at once.
+    private static float[][] HoldNaN(int length)
+    {
+        var held = Enumerable.Range(0, 8).Select(_ => PlaneScratch.Rent(length)).ToArray();
+        foreach (float[] array in held)
+        {
+            Array.Fill(array, float.NaN);
+            PlaneScratch.Return(array);
+        }
+
+        return held;
+    }
+
+    // A lent plane read before it is written would carry a NaN into the output.
+    [Fact]
+    public void Lent_planes_that_hold_nan_change_nothing()
+    {
+        const string crs = """crs:GrainAmount="80" crs:GrainSize="60" crs:GrainFrequency="40" """;
+        var image = TestImages.Solid(320, 200, 90, 128, 160);
+        byte[] unscoped = Apply(crs, image).Pixels;
+
+        using var scratch = PlaneScratch.Enter();
+        float[][] held = HoldNaN(320 * 200);
+
+        Assert.Equal(unscoped, Apply(crs, image).Pixels);
+        // The noise, and the source and the rows of the blur while it is lent.
+        Assert.Equal(3, held.Count(a => !a.Any(float.IsNaN)));
+    }
+
+    [Fact]
+    public void The_delta_plane_is_lent()
+    {
+        using var scratch = PlaneScratch.Enter();
+        HoldNaN(64 * 48);
+
+        Apply("""crs:GrainAmount="50" """, TestImages.Solid(64, 48, 0, 0, 0));
+
+        // The delta is the last plane returned, so the next one rented; on black it is 0 everywhere.
+        Assert.All(PlaneScratch.Rent(64 * 48), d => Assert.Equal(0f, d));
     }
 
     [Fact]

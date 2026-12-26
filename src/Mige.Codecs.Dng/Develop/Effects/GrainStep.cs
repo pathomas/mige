@@ -77,7 +77,8 @@ public sealed class GrainStep : IPostRenderStep
         float[] luma = PostPixels.Luma(image);
         float[] grain = Field(width, height);
 
-        var delta = GC.AllocateUninitializedArray<float>(luma.Length);
+        // delta stays here, so it is lent; every element is written before it is read.
+        var delta = PlaneScratch.Rent(luma.Length);
         double strength = _strength * _amount, power = _midtonePower;
         // Pow(x, 1) is x exactly, and the default power is 1.
         bool unit = power == 1;
@@ -89,13 +90,16 @@ public sealed class GrainStep : IPostRenderStep
                 delta[n] = (float)(strength * grain[n] * (unit ? midtone : Math.Pow(midtone, power)));
             }
         });
-        return PostPixels.WithLuma(image, delta);
+        var result = PostPixels.WithLuma(image, delta);
+        PlaneScratch.Return(delta);
+        return result;
     }
 
     // The grain of an image of this size, with a standard deviation of 1.
     private float[] Field(int width, int height)
     {
-        var noise = GC.AllocateUninitializedArray<float>(width * height);
+        // noise stays here, so it is lent; every element is written before it is read.
+        var noise = PlaneScratch.Rent(width * height);
         ulong start = (ulong)_seed << 32;
         Parallel.For(0, height, row =>
         {
@@ -105,6 +109,7 @@ public sealed class GrainStep : IPostRenderStep
         double sigma = Math.Max(MinSigma, _sigmaAt6000 * Math.Max(width, height) / PostPixels.NominalLongEdge);
         float[] grain = GaussianBlur.Apply(noise, width, height, sigma);
         float[] fine = GaussianBlur.Apply(noise, width, height, sigma * _roughRatio);
+        PlaneScratch.Return(noise);
 
         // Summed by row and then in order, so that the result does not depend on the threads.
         var sums = new double[height];

@@ -16,6 +16,7 @@ internal sealed class PlaneScratch : IDisposable
     [ThreadStatic] private static PlaneScratch? t_current;
 
     private readonly PlaneScratch? _outer;
+    private bool _disposed;
     // The returned arrays, by length, and the same arrays as a set, to catch a second return.
     private readonly Dictionary<int, Stack<float[]>> _free = [];
     private readonly HashSet<float[]> _held = new(ReferenceEqualityComparer.Instance);
@@ -50,11 +51,21 @@ internal sealed class PlaneScratch : IDisposable
         stack.Push(array);
     }
 
-    /// <summary>Drops the arrays the scope holds and restores the scope it replaced.</summary>
+    /// <summary>
+    /// Drops the arrays the scope holds and restores the scope it replaced. Scopes close last in, first out, on
+    /// the thread that opened them; a second call does nothing.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The scope is open but is not the current thread's current one. It stays open, and nothing changes.
+    /// </exception>
     public void Dispose()
     {
+        if (_disposed) return;
+        if (t_current != this) throw new InvalidOperationException("the scope was disposed out of order");
+
+        _disposed = true;
         _free.Clear();
         _held.Clear();
-        if (t_current == this) t_current = _outer;
+        t_current = _outer;
     }
 }

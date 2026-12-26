@@ -536,7 +536,7 @@ cases, 21 of them streamed) as a one-value sweep within the default 8 GB, in
 The process needs more than the budget: each render allocates short-lived
 buffers (before M13, about 2.2 GB for a 24 MP full-size render and 0.15 GB for
 a proxy). Since M13 the post steps reuse their scratch planes within a render
-(`PlaneScratch`: `GuidedFilter`, `GaussianBlur`, Clarity/Texture and Dehaze
+(`PlaneScratch`: `GuidedFilter`, `GaussianBlur`, Clarity/Texture, Dehaze and grain
 lend their temporaries to the steps after them), which takes a six-step chain
 from 246.9 to 139.4 MB of allocations at 1200×800 with bit-identical output;
 the scope keeps a few planes alive until the render ends. DevelopFit's
