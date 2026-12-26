@@ -1026,6 +1026,32 @@ public sealed class RunnerTests : IDisposable
             SweepWithSharpness("Tone.ContrastStrength=0.5:0.5:1", "0"));
     }
 
+    // The file's own Sharpness, with no --set: only the proxy's settings can take it out.
+    private string[] SweepWithSidecarSharpness(string sharpness)
+    {
+        File.WriteAllText(Path.Combine(Set, "a.xmp"), $"""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+               crs:ProcessVersion="11.0" crs:Sharpness="{sharpness}"/>
+             </rdf:RDF>
+            </x:xmpmeta>
+            """);
+        Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
+        var row = Assert.Single(Csv("results.csv"));
+        Assert.Equal("exact", row["Proxy"]);
+        Assert.Equal("", row["Reason"]); // the sidecar was read
+        return [.. Csv("sweep-Tone.ContrastStrength.csv").Select(r => r["MeanDeltaE"])];
+    }
+
+    [GoldenFact]
+    public void A_proxy_ignores_the_files_sharpness_outside_detail_runs()
+    {
+        Case("a", Plain);
+
+        Assert.Equal(SweepWithSidecarSharpness("150"), SweepWithSidecarSharpness("0"));
+    }
+
     [GoldenFact]
     public void A_proxy_sharpens_in_detail_runs()
     {
