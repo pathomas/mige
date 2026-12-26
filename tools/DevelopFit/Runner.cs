@@ -20,7 +20,9 @@ public sealed record RunnerSettings
     /// <summary>
     /// The largest mean ΔE2000 between a proxy's render and the downscaled full render (both with no
     /// tuning) for which a sweep or fit uses the proxy. Ordinary files measure up to about 0.65 at a
-    /// factor of 8; a proxy that goes wrong (hard-edged masks) measures several units.
+    /// factor of 8; a proxy that goes wrong (hard-edged masks) measures several units. Outside a detail run
+    /// (<see cref="Runner.ProxiesSharpen"/>) the proxy renders without sharpening and the full render with it:
+    /// the box average all but cancels sharpening, which a sharpened proxy would keep.
     /// </summary>
     public const double DefaultProxyErrorLimit = 1.0;
 
@@ -240,6 +242,18 @@ public static class Runner
         return DngDevelop.Prepare(stream);
     }
 
+    /// <summary>
+    /// True when the proxies of a run keep sharpening: a run that sweeps or fits a <c>Detail.*</c> coefficient, or
+    /// fits for the detail objective. Other runs render their proxies with <c>Sharpness</c> 0, since a proxy is a box
+    /// average of the full image and the average all but cancels sharpening.
+    /// </summary>
+    internal static bool ProxiesSharpen(RunnerOptions options) =>
+        options.Objective == FitObjective.Detail
+        || options.Fit.Any(IsDetail)
+        || (options.Sweep is { } sweep && IsDetail(sweep.Name));
+
+    private static bool IsDetail(string name) => name.StartsWith("Detail.", StringComparison.Ordinal);
+
     internal static long ImageBytes(SimpleImage image) =>
         (long)image.Bounds.W * image.Bounds.H * image.Planes * image.Buffer.PixelSize;
 
@@ -374,6 +388,9 @@ public static class Runner
     {
         /// <summary>True when the crop was taken out of <see cref="Settings"/>, to be cut from the render.</summary>
         public bool Uncropped { get; init; }
+
+        /// <summary>True when <see cref="Settings"/> have <c>Sharpness</c> 0: a proxy outside a detail run.</summary>
+        public bool Unsharpened { get; init; }
 
         /// <summary>The bytes of a streamed case's reference JPEG; null for a case held whole.</summary>
         public byte[]? ReferenceJpeg { get; init; }
@@ -589,7 +606,10 @@ public static class Runner
                 int width = (int)negative.Stage3.Bounds.W, height = (int)negative.Stage3.Bounds.H;
                 if (negative.Orientation is >= 5 and <= 8) (width, height) = (height, width); // turned upright
                 var (x0, y0, x1, y1) = (0, 0, width, height);
-                var uncropped = settings;
+                // Outside a detail run a proxy renders without sharpening (see ProxiesSharpen); the check below
+                // still compares it with the downscaled sharpened full render.
+                bool unsharpened = !ProxiesSharpen(options);
+                var uncropped = unsharpened ? settings.With(new Dictionary<string, string> { ["Sharpness"] = "0" }) : settings;
                 var crop = DevelopRenderer.Plan(negative, settings, baseline).PostSteps.OfType<CropStep>().SingleOrDefault();
                 // Cutting the proxy straight would drop the angle.
                 if (crop is { AngleDegrees: not 0 }) return (fullSize, "full:angled crop");
@@ -598,7 +618,7 @@ public static class Runner
                     var rect = crop.PixelRect(width, height);
                     // A crop smaller than a pixel is ignored, as CropStep ignores it.
                     if (rect.X1 > rect.X0 && rect.Y1 > rect.Y0) (x0, y0, x1, y1) = rect;
-                    uncropped = settings.With(new Dictionary<string, string> { ["HasCrop"] = "False" });
+                    uncropped = uncropped.With(new Dictionary<string, string> { ["HasCrop"] = "False" });
                 }
 
                 var area = new PixelArea((x0 + factor - 1) / factor, (y0 + factor - 1) / factor, x1 / factor, y1 / factor);
@@ -606,7 +626,11 @@ public static class Runner
 
                 int offsetX = area.Left * factor - x0, offsetY = area.Top * factor - y0;
                 var proxy = new Prepared(item, ProxyNegative.Downscale(negative, factor), uncropped,
-                    ProxyNegative.DownscaleReference(reference, factor, offsetX, offsetY), area) { Uncropped = crop is not null };
+                    ProxyNegative.DownscaleReference(reference, factor, offsetX, offsetY), area)
+                {
+                    Uncropped = crop is not null,
+                    Unsharpened = unsharpened,
+                };
                 var check = ColorMetrics.Compare(RenderHeld(proxy, baseline).Image, ProxyNegative.DownscaleReference(full, factor, offsetX, offsetY));
                 if (check.Status != "Compared") return (fullSize, $"full:proxy {check.Reason}");
 
@@ -626,10 +650,14 @@ public static class Runner
         // from its files again, so one that cannot be read now fails here, as a case.
         private (DecodedImage Image, DecodedImage Reference) RenderHeld(Prepared held, DngDecodeOptions render)
         {
-            // The render applies the overrides again, so a crop given with --set has to be taken out of them too.
-            if (held.Uncropped && render.Overrides is { } overrides)
+            // The render applies the overrides again, so a crop or a Sharpness given with --set has to be taken out of
+            // them too.
+            if ((held.Uncropped || held.Unsharpened) && render.Overrides is { } overrides)
             {
-                render = render with { Overrides = new Dictionary<string, string>(overrides, StringComparer.Ordinal) { ["HasCrop"] = "False" } };
+                var taken = new Dictionary<string, string>(overrides, StringComparer.Ordinal);
+                if (held.Uncropped) taken["HasCrop"] = "False";
+                if (held.Unsharpened) taken["Sharpness"] = "0";
+                render = render with { Overrides = taken };
             }
 
             if (held.ReferenceJpeg is { } jpeg)
@@ -917,6 +945,7 @@ public static class Runner
             yield return $"set {Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.SetFolder))}";
             foreach (var item in cases) yield return $"case {item.Name}";
             yield return $"proxy {options.Proxy}";
+            yield return $"proxy-sharpening {(ProxiesSharpen(options) ? "on" : "off")}";
             yield return $"objective {options.Objective}";
             yield return $"fit {string.Join(',', options.Fit)}";
             foreach (var (name, value) in options.Tuning.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal))

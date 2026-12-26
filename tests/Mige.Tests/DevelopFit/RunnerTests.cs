@@ -999,6 +999,67 @@ public sealed class RunnerTests : IDisposable
     public void A_refused_resume_names_the_groups_that_differ(string[] stored, string[] current, string expected) =>
         Assert.Equal(expected, ScoresFile.Differences(stored, current));
 
+    [Theory]
+    [InlineData("--fit Tone.ContrastStrength", false)]
+    [InlineData("--sweep Tone.ContrastStrength=0.5:0.5:1", false)]
+    [InlineData("--fit Detail.SharpenGain", true)]
+    [InlineData("--sweep Detail.HaloKnee=0.03:0.04:0.01", true)]
+    [InlineData("--objective detail --fit Tone.ContrastStrength", true)]
+    public void Proxies_sharpen_only_for_detail_runs(string arguments, bool sharpen) =>
+        Assert.Equal(sharpen, Runner.ProxiesSharpen(RunnerOptions.Parse(["set", "--out", "o", .. arguments.Split(' ')])));
+
+    // The MeanDeltaE column of a one-value sweep on the one-case set, with Sharpness set to `sharpness`.
+    private string[] SweepWithSharpness(string sweep, string sharpness, RunnerSettings? settings = null)
+    {
+        Assert.Equal(0, Run(settings, "--sweep", sweep, "--set", $"Sharpness={sharpness}"));
+        Assert.Equal("exact", Assert.Single(Csv("results.csv"))["Proxy"]);
+        return [.. Csv($"sweep-{sweep[..sweep.IndexOf('=')]}.csv").Select(r => r["MeanDeltaE"])];
+    }
+
+    [GoldenFact]
+    public void A_proxy_ignores_sharpness_outside_detail_runs()
+    {
+        Case("a", Plain);
+
+        Assert.Equal(
+            SweepWithSharpness("Tone.ContrastStrength=0.5:0.5:1", "150"),
+            SweepWithSharpness("Tone.ContrastStrength=0.5:0.5:1", "0"));
+    }
+
+    [GoldenFact]
+    public void A_proxy_sharpens_in_detail_runs()
+    {
+        Case("a", Plain);
+        // A sharpened proxy fails the check against the downscaled full render (about 5 at Sharpness 150), so the
+        // limit is raised to keep the case a proxy in both runs: else the difference would be the full-size render's.
+        var lenient = new RunnerSettings { ProxyErrorLimit = 100 };
+
+        Assert.NotEqual(
+            SweepWithSharpness("Detail.SharpenGain=2:2:4", "150", lenient),
+            SweepWithSharpness("Detail.SharpenGain=2:2:4", "0", lenient));
+    }
+
+    [GoldenFact]
+    public void Resume_refuses_scores_from_before_proxy_sharpening()
+    {
+        ThreeCases();
+        Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
+        Assert.Contains("# part proxy-sharpening off", IdentityParts(Out));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+        // As a build without the part wrote it: its parts without it, and the identity over those.
+        string path = Path.Combine(first, "scores.csv");
+        var lines = File.ReadAllLines(path).Where(l => l != "# part proxy-sharpening off").ToList();
+        var parts = lines.Skip(1).TakeWhile(l => l.StartsWith("# part ", StringComparison.Ordinal)).Select(l => l["# part ".Length..]);
+        lines[0] = "# identity " + ScoresFile.Identity(parts);
+        File.WriteAllLines(path, lines);
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", first));
+
+        Assert.Contains($"error: --resume: {first} was scored with different options{Environment.NewLine}", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
     [GoldenFact]
     public void Fit_into_a_folder_with_scores_needs_resume()
     {
