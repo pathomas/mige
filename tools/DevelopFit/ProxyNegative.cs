@@ -54,7 +54,7 @@ public static class ProxyNegative
 
     private static double HardBlockShare(SimpleImage mask, int factor)
     {
-        SimpleImage samples = BoxAverage(mask, 1, 0, 0);    // as Float32, 0..1
+        SimpleImage samples = BoxAverage(mask, 1, 0, 0, PixelType.Float32);    // 0..1
         ReadOnlySpan<float> values = samples.Buffer.AsTypedSpan<float>();
         int width = (int)samples.Bounds.W, height = (int)samples.Bounds.H;
         long blocks = 0, hard = 0;
@@ -79,7 +79,7 @@ public static class ProxyNegative
 
     /// <summary>
     /// The negative box-averaged by <paramref name="factor"/>: the Stage 3 image at origin (0, 0), the
-    /// transparency mask with it, and the frame that gain maps and semantic masks are positioned over
+    /// transparency mask with it as UInt16, and the frame that gain maps and semantic masks are positioned over
     /// (<see cref="PreparedNegative.UncroppedBounds"/>, the crop offsets, the Stage 3 origin and the
     /// semantic masks) scaled to match. The left-over rows and columns are dropped from the sensor edges
     /// that <see cref="PreparedNegative.Orientation"/> turns into the upright bottom and right, so that
@@ -102,13 +102,13 @@ public static class ProxyNegative
         // 2, 3, 7 and 8 do the same with its left.
         int trimTop = n.Orientation is 3 or 4 or 6 or 7 ? sourceHeight % factor : 0;
         int trimLeft = n.Orientation is 2 or 3 or 7 or 8 ? sourceWidth % factor : 0;
-        SimpleImage stage3 = BoxAverage(source, factor, trimTop, trimLeft);
+        SimpleImage stage3 = BoxAverage(source, factor, trimTop, trimLeft, PixelType.Float32);
 
         // The renderer composites a mask only when it is the size of Stage 3; any other stays as it is.
         SimpleImage? mask = n.Mask;
         if (mask is not null && mask.Bounds.W == source.Bounds.W && mask.Bounds.H == source.Bounds.H)
         {
-            mask = BoxAverage(mask, factor, trimTop, trimLeft);
+            mask = BoxAverage(mask, factor, trimTop, trimLeft, PixelType.UInt16);
         }
 
         // The renderer puts a Stage 3 pixel at (bounds + crop offset + origin - frame origin) in the frame.
@@ -150,10 +150,14 @@ public static class ProxyNegative
     // Integer division rounding toward negative infinity (C# division truncates toward zero).
     private static int FloorDiv(int a, int k) => a >= 0 ? a / k : -((-a + k - 1) / k);
 
-    // The box average as a Float32 image at (0, 0), starting trimTop rows and trimLeft columns into the
-    // source. Integer samples (masks) are scaled to 0..1, as dngSharp reads them.
-    private static SimpleImage BoxAverage(SimpleImage source, int factor, int trimTop, int trimLeft)
+    // The box average as an image of type target at (0, 0), starting trimTop rows and trimLeft columns into
+    // the source. Integer samples (masks) are scaled to 0..1, as dngSharp reads them. A Float32 target
+    // holds the mean; a UInt16 target holds round(mean * 65535), clamped to 0..65535.
+    internal static SimpleImage BoxAverage(
+        SimpleImage source, int factor, int trimTop, int trimLeft, PixelType target)
     {
+        if (target is not (PixelType.Float32 or PixelType.UInt16))
+            throw new NotSupportedException($"A proxy cannot hold {target} samples.");
         PixelType type = source.PixelType;
         double white = type switch
         {
@@ -165,14 +169,14 @@ public static class ProxyNegative
 
         int width = (int)source.Bounds.W / factor;
         int height = (int)source.Bounds.H / factor;
-        var target = new SimpleImage(new DngRect(0, 0, height, width), source.Planes, PixelType.Float32);
+        var result = new SimpleImage(new DngRect(0, 0, height, width), source.Planes, target);
         int top = source.Bounds.T + trimTop, left = source.Bounds.L + trimLeft;
         double divisor = white * factor * factor;
 
         Parallel.For(0, height, row =>
         {
             ReadOnlySpan<byte> from = source.Buffer.AsByteSpan();
-            Span<float> to = target.Buffer.AsTypedSpan<float>();
+            Span<byte> to = result.Buffer.AsByteSpan();
             for (uint plane = 0; plane < source.Planes; plane++)
             for (int col = 0; col < width; col++)
             {
@@ -189,11 +193,21 @@ public static class ProxyNegative
                     };
                 }
 
-                to[(int)(target.Buffer.OffsetBytes(row, col, plane) / sizeof(float))] = (float)(sum / divisor);
+                int into = (int)result.Buffer.OffsetBytes(row, col, plane);
+                double mean = sum / divisor;
+                if (target == PixelType.Float32)
+                {
+                    MemoryMarshal.Write(to[into..], (float)mean);
+                }
+                else
+                {
+                    double scaled = Math.Round(mean * ushort.MaxValue, MidpointRounding.AwayFromZero);
+                    MemoryMarshal.Write(to[into..], (ushort)Math.Clamp(scaled, 0, ushort.MaxValue));
+                }
             }
         });
 
-        return target;
+        return result;
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ using DngSharp.Dng.Sdk.Render;
 using DngSharp.Dng.Sdk.Pixels;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
 using Mige.DevelopFit;
 using Mige.Tests.Support;
@@ -169,9 +170,77 @@ public sealed class ProxyNegativeTests
         SimpleImage result = ProxyNegative.Downscale(n, 2).Mask!;
 
         Assert.Equal(new DngRect(0, 0, 1, 2), result.Bounds);
-        Assert.Equal(PixelType.Float32, result.PixelType);
-        Assert.Equal(new float[] { 1f, 0.25f }, result.Buffer.AsTypedSpan<float>().ToArray());
+        Assert.Equal(PixelType.UInt16, result.PixelType);
+        Assert.Equal(new ushort[] { 65535, 16384 }, result.Buffer.AsTypedSpan<ushort>().ToArray()); // 16383.75 for the quarter
         Assert.Null(ProxyNegative.Unsupported(n, 4));
+    }
+
+    [Fact]
+    public void A_proxy_mask_is_uint16()
+    {
+        // Two 4x4 blocks: the left one half 255 and half 0, the right one 0 but for one sample.
+        var bounds = new DngRect(0, 0, 4, 8);
+        var mask = new SimpleImage(bounds, 1, PixelType.UInt8);
+        Span<byte> samples = mask.Buffer.AsByteSpan();
+        samples.Clear();
+        for (int row = 0; row < 4; row++) samples.Slice(row * 8, 2).Fill(255);
+        samples[4] = 1;
+
+        SimpleImage result = ProxyNegative.Downscale(Negative(bounds, mask: mask), 4).Mask!;
+
+        Assert.Equal(PixelType.UInt16, result.PixelType);
+        Assert.Equal(new DngRect(0, 0, 1, 2), result.Bounds);
+        // 0.5 * 65535 = 32767.5, rounded away from zero; 65535 / 255 / 16 = 16.06.
+        Assert.Equal(new ushort[] { 32768, 16 }, result.Buffer.AsTypedSpan<ushort>().ToArray());
+    }
+
+    [Fact]
+    public void A_uint16_mask_renders_as_the_float_mask()
+    {
+        var (proxy, floatProxy) = MaskedProxies();
+
+        DecodedImage result = Render(proxy);
+
+        DiffStats stats = ImageDiff.Compare(result, Render(floatProxy));
+        Assert.True(stats.Max <= 1, $"UInt16 vs Float32 mask: max {stats.Max}, mean {stats.Mean:0.000}");
+        // The mask takes part, so the comparison above says something about it.
+        Assert.True(ImageDiff.Compare(result, Render(PreparedNegatives.WithMask(proxy, null))).Max > 50);
+    }
+
+    [GpuFact]
+    public void A_uint16_mask_renders_on_the_gpu()
+    {
+        var (proxy, _) = MaskedProxies();
+        using var gpu = new GpuDngRenderBackend();
+        Assert.True(gpu.IsAvailable, "GPU backend reports no device");
+        var plan = DevelopRenderer.Plan(proxy, DevelopSettings.Empty, new DngDecodeOptions());
+        Assert.True(gpu.CanRender(plan.Negative, plan.Settings), "GPU backend declines the masked proxy");
+
+        var notes = new List<string>();
+        DecodedImage onGpu = DngDevelop.Render(proxy, DevelopSettings.Empty, new DngDecodeOptions(), gpu, notes.Add);
+
+        Assert.DoesNotContain(notes, n => n.Contains(DngDevelop.GpuFallbackMarker));
+        DiffStats stats = ImageDiff.Compare(onGpu, Render(proxy));
+        Assert.True(stats.Max <= 1, $"GPU vs CPU: max {stats.Max}, mean {stats.Mean:0.000}");
+    }
+
+    // A factor 4 proxy of a dark image under an 8-bit mask that takes every alpha, and the same proxy
+    // with the mask averaged to Float32, as proxies held it before.
+    private static (PreparedNegative Proxy, PreparedNegative FloatProxy) MaskedProxies()
+    {
+        var bounds = new DngRect(0, 0, 64, 96);
+        var stage3 = new SimpleImage(bounds, 3, PixelType.Float32);
+        Span<float> samples = stage3.Buffer.AsTypedSpan<float>();
+        for (int i = 0; i < samples.Length; i++) samples[i] = i % 89 / 400f;
+        var mask = new SimpleImage(bounds, 1, PixelType.UInt8);
+        Span<byte> alpha = mask.Buffer.AsByteSpan();
+        for (int i = 0; i < alpha.Length; i++) alpha[i] = (byte)(i / 96 * 4 + i % 7);
+        var n = new PreparedNegative { Stage3 = stage3, Shared = new DngShared(), UncroppedBounds = bounds, Mask = mask };
+
+        PreparedNegative proxy = ProxyNegative.Downscale(n, 4);
+        SimpleImage floatMask = ProxyNegative.BoxAverage(mask, 4, 0, 0, PixelType.Float32);
+        Assert.Equal(PixelType.UInt16, proxy.Mask!.PixelType);
+        return (proxy, PreparedNegatives.WithMask(proxy, floatMask));
     }
 
     [Fact]
