@@ -165,12 +165,18 @@ public static class ColorMetrics
     /// Decodes a JPEG to RGB24 with its code values untouched. <paramref name="colorSpace"/>
     /// is "sRGB" for no ICC profile or an sRGB one, else the profile's description.
     /// </summary>
-    public static DecodedImage LoadJpeg(string path, out string colorSpace)
+    public static DecodedImage LoadJpeg(string path, out string colorSpace) =>
+        DecodeJpeg(File.ReadAllBytes(path), Path.GetFileName(path), out colorSpace);
+
+    /// <summary>
+    /// <see cref="LoadJpeg"/> of a JPEG already read; <paramref name="name"/> names it in error messages.
+    /// </summary>
+    public static DecodedImage DecodeJpeg(byte[] file, string name, out string colorSpace)
     {
-        byte[] file = File.ReadAllBytes(path);
+        ArgumentNullException.ThrowIfNull(file);
         using var data = SKData.CreateCopy(file);
         using SKCodec codec = SKCodec.Create(data)
-            ?? throw new InvalidDataException($"{Path.GetFileName(path)}: not a readable JPEG");
+            ?? throw new InvalidDataException($"{name}: not a readable JPEG");
 
         // A null target colour space tells Skia not to convert.
         var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Opaque, null);
@@ -178,7 +184,7 @@ public static class ColorMetrics
         SKCodecResult result = codec.GetPixels(info, bitmap.GetPixels());
         if (result != SKCodecResult.Success)
         {
-            throw new InvalidDataException($"{Path.GetFileName(path)}: JPEG decode failed ({result})");
+            throw new InvalidDataException($"{name}: JPEG decode failed ({result})");
         }
 
         var pixels = new byte[info.Width * info.Height * 3];

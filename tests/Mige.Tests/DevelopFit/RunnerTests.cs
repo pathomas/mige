@@ -406,11 +406,94 @@ public sealed class RunnerTests : IDisposable
     {
         Case("a", Plain);
         var bounds = Prepare(Plain).Stage3.Bounds;
-        var settings = new RunnerSettings { MemoryBudgetBytes = (long)bounds.W * bounds.H * 3 * sizeof(float) + 1 };
+        var settings = new RunnerSettings
+        {
+            MemoryBudgetBytes = (long)bounds.W * bounds.H * 3 * sizeof(float) + 1,
+            StreamFullSize = false, // a streamed case would hold only its JPEG
+        };
 
         Assert.Equal(2, Run(settings, "--proxy", "1", "--fit", "Tone.ContrastStrength", "--iterations", "1"));
 
         Assert.Contains("the prepared cases need more than", _error.ToString());
+    }
+
+    [GoldenFact]
+    public void Held_bytes_count_semantic_masks()
+    {
+        var negative = Prepare(Masked);
+        var reference = new DecodedImage(10, 10, new byte[300]);
+        Assert.NotEmpty(negative.SemanticMasks);
+
+        long masks = (negative.Mask is { } mask ? Runner.ImageBytes(mask) : 0)
+            + negative.SemanticMasks.Sum(m => Runner.ImageBytes(m.Image));
+        Assert.Equal(Runner.ImageBytes(negative.Stage3) + masks + 300, Runner.HeldBytes(negative, reference));
+    }
+
+    // The one-case set of Proxy_failing_the_check_renders_full_size_and_is_reported: the case falls back to full size.
+    private static RunnerSettings FullSize(bool stream, Action<string>? beforeEvaluate = null) =>
+        new() { ProxyErrorLimit = 0.01, StreamFullSize = stream, BeforeEvaluate = beforeEvaluate };
+
+    private int RunInto(string folder, RunnerSettings settings, params string[] extra) =>
+        Runner.Run([Set, "--out", folder, "--gpu", "off", .. extra], _output, _error, settings);
+
+    // The lines of a report that do not name its out folder (the command line).
+    private static string[] Comparable(string folder, string file) =>
+        [.. File.ReadAllLines(Path.Combine(folder, file)).Where(line => !line.Contains(folder, StringComparison.OrdinalIgnoreCase))];
+
+    [GoldenFact]
+    public void Streamed_cases_score_as_held_ones()
+    {
+        Case("c", Masked);
+        string streamed = Path.Combine(_root, "streamed"), held = Path.Combine(_root, "held");
+        int renders = 0;
+        string[] sweep = ["--sweep", "Tone.ContrastStrength=0.5:1:0.5", "--tone-report"]; // two values
+
+        Assert.Equal(0, RunInto(streamed, FullSize(stream: true, _ => renders++), sweep));
+        Assert.Equal(0, RunInto(held, FullSize(stream: false), sweep));
+
+        Assert.StartsWith("full:proxy mean dE 0.", Assert.Single(Csv("../streamed/results.csv"))["Proxy"]);
+        foreach (string file in new[] { "sweep-Tone.ContrastStrength.csv", "results.csv", "tone.md" })
+        {
+            Assert.Equal(Comparable(held, file), Comparable(streamed, file));
+        }
+
+        Assert.Equal(2, renders); // once per value
+    }
+
+    [GoldenFact]
+    public void A_streamed_case_is_budgeted_by_its_jpeg()
+    {
+        Case("c", Masked);
+        var negative = Prepare(Masked);
+        var reference = ColorMetrics.LoadJpeg(Path.Combine(Set, "c.jpg"), out _);
+        long budget = Runner.HeldBytes(negative, reference) - 1;
+        string[] sweep = ["--sweep", "Tone.ContrastStrength=0.5:0.5:1"];
+
+        Assert.Equal(0, Run(FullSize(stream: true) with { MemoryBudgetBytes = budget }, sweep));
+        Assert.Equal(2, Run(FullSize(stream: false) with { MemoryBudgetBytes = budget }, sweep));
+        Assert.Contains("the prepared cases need more than", _error.ToString());
+    }
+
+    [GoldenFact]
+    public void A_streamed_case_that_cannot_be_read_fails_its_candidate()
+    {
+        Case("c", Masked);
+        string dng = Path.Combine(Set, "c.dng");
+        var settings = FullSize(stream: true, _ => File.Delete(dng)); // the file is gone in the middle of the fit
+
+        // The fit goes on and finishes: a case failure is not the run's.
+        Assert.Equal(0, Run(settings, "--fit", "Tone.ContrastStrength", "--iterations", "1"));
+
+        Assert.Contains("c failed with ", _error.ToString());
+        Assert.NotEmpty(ScoreRows(Out));
+        Assert.All(ScoreRows(Out), row =>
+        {
+            string[] cells = row.Split(',');
+            Assert.Equal("False", cells[3]); // complete
+            Assert.Equal("Infinity", cells[1]); // objective
+        });
+        // The closing full-size run cannot read the file either: the case is a Failed row.
+        Assert.Equal("Failed", Assert.Single(Csv("results.csv"))["Status"]);
     }
 
     [GoldenFact]

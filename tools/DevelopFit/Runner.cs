@@ -28,9 +28,17 @@ public sealed record RunnerSettings
 
     /// <summary>
     /// The most prepared data a sweep or fit holds in memory: for each case kept, the bytes of its negative's
-    /// Stage 3 image and masks and of its decoded reference (<see cref="Runner.HeldBytes"/>).
+    /// Stage 3 image and masks and of its decoded reference (<see cref="Runner.HeldBytes"/>), or for a streamed
+    /// case its JPEG's bytes (<see cref="StreamFullSize"/>).
     /// </summary>
     public long MemoryBudgetBytes { get; init; } = 8L << 30;
+
+    /// <summary>
+    /// True to hold a case kept at full size (a proxy fallback, or every case at <c>--proxy 1</c>) as its JPEG's
+    /// bytes alone, and to prepare and decode it again for each render; its budget is those bytes. False holds it
+    /// whole, as a proxy is held. A test seam: the scores are the same either way.
+    /// </summary>
+    internal bool StreamFullSize { get; init; } = true;
 
     /// <summary>
     /// Called with a case's name before a sweep or a fit renders it to score a value or a candidate. A test throws
@@ -220,11 +228,16 @@ public static class Runner
     // The negative and the settings the decoder would use for the case, the --set overrides on top.
     private static (PreparedNegative, DevelopSettings) Load(ReferenceCase item, DngDecodeOptions render)
     {
-        using var stream = File.OpenRead(item.DngPath);
-        var negative = DngDevelop.Prepare(stream);
+        var negative = PrepareNegative(item.DngPath);
         // The sidecar notes are already on the case.
         var settings = XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { });
         return (negative, render.Overrides is { } overrides ? settings.With(overrides) : settings);
+    }
+
+    private static PreparedNegative PrepareNegative(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return DngDevelop.Prepare(stream);
     }
 
     internal static long ImageBytes(SimpleImage image) =>
@@ -350,14 +363,20 @@ public static class Runner
         return (values, best);
     }
 
-    /// <summary>A case held for a sweep or fit: its proxy (or full negative) and the reference of the same size.</summary>
+    /// <summary>
+    /// A case held for a sweep or fit: its proxy (or full negative) and the reference of the same size. A streamed
+    /// case (<see cref="RunnerSettings.StreamFullSize"/>) has neither, only <see cref="ReferenceJpeg"/>.
+    /// </summary>
     /// <param name="Settings">For a proxy of a cropped file, without the crop: see <paramref name="Crop"/>.</param>
     /// <param name="Crop">What to keep of the render, in its pixels, or null for all of it.</param>
     private sealed record Prepared(
-        ReferenceCase Case, PreparedNegative Negative, DevelopSettings Settings, DecodedImage Reference, PixelArea? Crop)
+        ReferenceCase Case, PreparedNegative? Negative, DevelopSettings Settings, DecodedImage? Reference, PixelArea? Crop)
     {
         /// <summary>True when the crop was taken out of <see cref="Settings"/>, to be cut from the render.</summary>
         public bool Uncropped { get; init; }
+
+        /// <summary>The bytes of a streamed case's reference JPEG; null for a case held whole.</summary>
+        public byte[]? ReferenceJpeg { get; init; }
     }
 
     private readonly record struct PixelArea(int Left, int Top, int Right, int Bottom);
@@ -496,40 +515,19 @@ public static class Runner
                 {
                     try
                     {
-                        var (negative, settings) = Load(item, baseline);
-                        var reference = ColorMetrics.LoadJpeg(item.JpegPath, out string colorSpace);
-                        var full = Render(item, negative, settings, baseline);
-                        row = Planned(new ResultRow(item, "Skipped") { RefColorSpace = colorSpace }, negative, settings, start);
-
-                        var atFullSize = ColorMetrics.Compare(full, reference);
-                        if (atFullSize.Status != "Compared")
+                        (row, var held, long size) = PrepareCase(item, item.JpegPath, baseline, start);
+                        if (held is not null)
                         {
-                            row = Compared(row with { Width = full.Width, Height = full.Height }, atFullSize);
-                        }
-                        else
-                        {
-                            var (held, decision) = ChooseProxy(item, negative, settings, reference, full, baseline);
-                            var image = RenderHeld(held, start);
-                            var metrics = ColorMetrics.Compare(image, held.Reference);
-                            row = Compared(row, metrics) with { Proxy = decision };
-                            if (options.ToneReport && metrics.Status == "Compared")
+                            bytes += size;
+                            if (bytes > limits.MemoryBudgetBytes)
                             {
-                                row = row with { Tone = ToneMetrics.Compare(image, held.Reference) };
+                                throw new UsageException(string.Create(CultureInfo.InvariantCulture,
+                                    $"the prepared cases need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB " +
+                                    $"(reached at case {rows.Count + 1} of {cases.Count}); " +
+                                    $"use --limit, a larger --proxy or --memory-budget"));
                             }
 
-                            if (metrics.Status == "Compared")
-                            {
-                                bytes += HeldBytes(held.Negative, held.Reference);
-                                if (bytes > limits.MemoryBudgetBytes)
-                                {
-                                    throw new UsageException(string.Create(CultureInfo.InvariantCulture,
-                                        $"the prepared cases need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB " +
-                                        $"(reached at case {rows.Count + 1} of {cases.Count}); " +
-                                        $"use --limit, a larger --proxy or --memory-budget"));
-                                }
-
-                                prepared.Add(held);
-                            }
+                            prepared.Add(held);
                         }
                     }
                     catch (Exception ex) when (IsCaseFailure(ex) && ex is not UsageException)
@@ -543,6 +541,33 @@ public static class Runner
 
             Compact(); // preparing leaves the full-size negatives and renders behind
             return (prepared, rows);
+        }
+
+        // One case of PrepareProxies: its row, what to hold (null when it is not compared) and the bytes that holds.
+        // A method of its own, so that nothing roots the full negative, reference and render once it returns.
+        private (ResultRow Row, Prepared? Held, long Bytes) PrepareCase(
+            ReferenceCase item, string jpegPath, DngDecodeOptions baseline, DngDecodeOptions start)
+        {
+            var (negative, settings) = Load(item, baseline);
+            byte[] jpeg = File.ReadAllBytes(jpegPath);
+            var reference = ColorMetrics.DecodeJpeg(jpeg, Path.GetFileName(jpegPath), out string colorSpace);
+            var full = Render(item, negative, settings, baseline);
+            var row = Planned(new ResultRow(item, "Skipped") { RefColorSpace = colorSpace }, negative, settings, start);
+
+            var atFullSize = ColorMetrics.Compare(full, reference);
+            if (atFullSize.Status != "Compared") return (Compared(row with { Width = full.Width, Height = full.Height }, atFullSize), null, 0);
+
+            var (held, decision) = ChooseProxy(item, negative, settings, reference, full, baseline);
+            var (image, heldReference) = RenderHeld(held, start);
+            var metrics = ColorMetrics.Compare(image, heldReference);
+            row = Compared(row, metrics) with { Proxy = decision };
+            if (metrics.Status != "Compared") return (row, null, 0);
+
+            if (options.ToneReport) row = row with { Tone = ToneMetrics.Compare(image, heldReference) };
+            // A full-size case is prepared again for each render; Prepare is deterministic, so it scores the same.
+            return ReferenceEquals(held.Negative, negative) && limits.StreamFullSize
+                ? (row, new Prepared(item, null, settings, null, null) { ReferenceJpeg = jpeg }, jpeg.Length)
+                : (row, held, HeldBytes(held.Negative!, held.Reference!));
         }
 
         // What to hold for a case: its proxy, when that renders close enough to the downscaled full
@@ -582,7 +607,7 @@ public static class Runner
                 int offsetX = area.Left * factor - x0, offsetY = area.Top * factor - y0;
                 var proxy = new Prepared(item, ProxyNegative.Downscale(negative, factor), uncropped,
                     ProxyNegative.DownscaleReference(reference, factor, offsetX, offsetY), area) { Uncropped = crop is not null };
-                var check = ColorMetrics.Compare(RenderHeld(proxy, baseline), ProxyNegative.DownscaleReference(full, factor, offsetX, offsetY));
+                var check = ColorMetrics.Compare(RenderHeld(proxy, baseline).Image, ProxyNegative.DownscaleReference(full, factor, offsetX, offsetY));
                 if (check.Status != "Compared") return (fullSize, $"full:proxy {check.Reason}");
 
                 // Written so that NaN (nothing left to compare) fails too.
@@ -597,7 +622,9 @@ public static class Runner
             }
         }
 
-        private DecodedImage RenderHeld(Prepared held, DngDecodeOptions render)
+        // The render of a held case and the reference to compare it with. A streamed case is prepared and decoded
+        // from its files again, so one that cannot be read now fails here, as a case.
+        private (DecodedImage Image, DecodedImage Reference) RenderHeld(Prepared held, DngDecodeOptions render)
         {
             // The render applies the overrides again, so a crop given with --set has to be taken out of them too.
             if (held.Uncropped && render.Overrides is { } overrides)
@@ -605,8 +632,14 @@ public static class Runner
                 render = render with { Overrides = new Dictionary<string, string>(overrides, StringComparer.Ordinal) { ["HasCrop"] = "False" } };
             }
 
-            var image = Render(held.Case, held.Negative, held.Settings, render);
-            return held.Crop is { } area ? Cut(image, area) : image;
+            if (held.ReferenceJpeg is { } jpeg)
+            {
+                var reference = ColorMetrics.DecodeJpeg(jpeg, Path.GetFileName(held.Case.JpegPath!), out _);
+                return (Render(held.Case, PrepareNegative(held.Case.DngPath), held.Settings, render), reference);
+            }
+
+            var image = Render(held.Case, held.Negative!, held.Settings, render);
+            return (held.Crop is { } area ? Cut(image, area) : image, held.Reference!);
         }
 
         private static DecodedImage Cut(DecodedImage image, PixelArea area)
@@ -931,12 +964,12 @@ public static class Runner
                 try
                 {
                     limits.BeforeEvaluate?.Invoke(held.Case.Name);
-                    var image = RenderHeld(held, render);
-                    var metrics = ColorMetrics.Compare(image, held.Reference);
+                    var (image, reference) = RenderHeld(held, render);
+                    var metrics = ColorMetrics.Compare(image, reference);
                     if (metrics.Status == "Compared")
                     {
                         comparisons.Add(metrics);
-                        onTone?.Invoke(held, metrics, ToneMetrics.Compare(image, held.Reference));
+                        onTone?.Invoke(held, metrics, ToneMetrics.Compare(image, reference));
                     }
                 }
                 catch (Exception ex) when (IsCaseFailure(ex))
