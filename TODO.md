@@ -181,7 +181,7 @@ ignore").
 
 | Camera Raw setting (`crs:`) | Where it plugs in | GPU | Status |
 |---|---|---|---|
-| Exposure2012 | `RenderSettings` | yes | exact (native exposure) |
+| Exposure2012 | `RenderSettings` (+ Stage 3 gain) | yes | negative split: a 0.65 linear Stage 3 gain plus a native remainder (M11 Part D) |
 | Look / profile, Look `Amount` | `RenderSettings` | yes | done (M5) |
 | Temperature, Tint, `WhiteBalance` presets | Stage 3 gains | yes | applied (M7); presets not fitted |
 | Contrast, Highlights, Shadows, Whites, Blacks (2012) | profile tone curve | yes | fitted (M4, M11) |

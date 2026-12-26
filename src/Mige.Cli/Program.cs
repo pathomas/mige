@@ -585,6 +585,8 @@ internal static class Program
         Console.Error.WriteLine("  --xmp-develop    apply the Camera Raw settings Mige supports (exposure, look,");
         Console.Error.WriteLine("                   straight crop) from the sidecar <name>.xmp or the DNG's XMP;");
         Console.Error.WriteLine("                   settings it cannot apply yet are reported as a note.");
+        Console.Error.WriteLine("                   A file Camera Raw never processed gets its defaults (Adobe");
+        Console.Error.WriteLine("                   Color, Sharpness 40, colour NR 25).");
         Console.Error.WriteLine("                   A negative exposure is then split: a share (0.65 by");
         Console.Error.WriteLine("                   default) darkens linearly, the rest natively, with");
         Console.Error.WriteLine("                   highlight recovery.");

@@ -651,15 +651,20 @@ Where the settings come from, highest priority first:
 2. a sidecar `<name>.xmp` next to the input file (it replaces the embedded
    XMP entirely; a sidecar that is not valid XML, is larger than 4 MB or has no
    `crs:` settings at all is ignored with a note, and the embedded XMP is used);
-3. the XMP embedded in the DNG.
+3. the XMP embedded in the DNG;
+4. Camera Raw's defaults (the Adobe Color look, Sharpness 40, colour noise
+   reduction 25, every other slider at 0; HDR editing for a floating-point
+   DNG), underneath whatever the file holds, when its settings have no
+   `crs:ProcessVersion` (a file Camera Raw never processed, or no XMP at all).
 
 Under develop (`--xmp-develop`, `--look-dir` or `--set`), a negative develop
 exposure (`--exposure` plus `Exposure2012`) is split, even when the file has no
 XMP: by default a share of 0.65 is a linear gain and the rest a native render
 exposure, with highlight recovery on; `--linear-negative-exposure` (or a share
 of 1, or an HDR profile, where dngSharp does not recover highlights) renders
-all of it linearly. A render without develop stays native.
-Otherwise a DNG with no XMP renders as without the flag. Numbers may be written
+all of it linearly. A render without develop stays native. A DNG with no XMP
+gets Camera Raw's defaults (item 4 above), so under develop it renders with the
+Adobe Color look, sharpening and colour noise reduction. Numbers may be written
 with a leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 
 | Option | Effect |
