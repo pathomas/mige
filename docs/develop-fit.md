@@ -138,9 +138,11 @@ Other options:
   for every case.
 - `--recover-highlights` turns on the dngSharp mode of the same name for every
   case.
-  Neither of these two flags changes a case whose develop exposure
-  (`Exposure2012` plus `--set`) is already negative: those cases already render
-  with both modes.
+  For a case whose develop exposure (`Exposure2012` plus `--set`) is already
+  negative, `--recover-highlights` changes nothing (recovery is already on), but
+  `--linear-negative-exposure` does: it renders the whole exposure linearly, as
+  `--tune Tone.NegativeExposureLinearShare=1` does, instead of the default split
+  (0.65 of it as a linear gain, the rest native).
 - `--compare <folder>` (plain run only) compares the run with an earlier one
   and writes `compare.md` (see "Comparing with an earlier run" below).
 - `--memory-budget <GB>` (default 8) is the most prepared data, in units of

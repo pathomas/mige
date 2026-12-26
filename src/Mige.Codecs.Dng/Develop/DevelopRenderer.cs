@@ -60,12 +60,12 @@ public static class DevelopRenderer
         bool develop = options.DevelopEnabled;
         double exposure = options.Exposure + (develop ? settings.GetDouble("Exposure2012", 0) : 0);
         // dngSharp's native render keeps white at white under a negative exposure; Camera Raw appears to move the
-        // white point and bring highlights back. A develop render that darkens uses both of dngSharp's modes, the
-        // closest 0.2.2 offers; they overcorrect (docs/develop-baseline-2026-12.md, M11 Part B).
+        // white point and bring highlights back. dngSharp's linear mode (with recovery) overcorrects
+        // (docs/develop-baseline-2026-12.md, M11 Part B), so a develop render that darkens splits the exposure: the
+        // share Tone.NegativeExposureLinearShare (0.65 by default, fitted in M11 Part D) is a uniform Stage 3 gain,
+        // which darkens linearly, values above white included, and the rest renders natively, with recovery on.
         bool developDarkens = develop && exposure < 0;
-        // Below share 1, the share Tone.NegativeExposureLinearShare of the darkening is a uniform Stage 3 gain
-        // instead, which darkens linearly, values above white included, and the rest renders natively (with
-        // recovery). Share 1 keeps dngSharp's linear mode exactly: the gain path differs from it by up to 24 codes
+        // Share 1 keeps dngSharp's linear mode exactly: the gain path differs from it by up to 24 codes
         // on the golden samples at -2 (its shadow ramp, highlight recovery and gain-map tables work on the scaled
         // values). The --linear-negative-exposure switch keeps the whole of it in the linear mode, and so does a
         // Stage 3 that is not Float32, which Prepare never gives.
@@ -385,9 +385,8 @@ public static class DevelopRenderer
         // exposure is negative): scaled first, a blown pixel would sit below the camera-white clip and recovery's
         // thresholds and render with the camera's cast (IMG_0908-HDR at share 0.75: MeanDeltaE 6.18 at share 1,
         // 17.25 without the rebuild). Channels below the saturation band are unchanged; saturated ones,
-        // values above 1 included, are rebuilt as the render does at either end. After the gain, the render's own
-        // rebuild sees the result again. It is nearly
-        // idempotent: it touches only channels still above recovery's start (0.9) after the gain, and moves them
+        // values above 1 included, are rebuilt as the render's recovery does at shares 0 and 1. After the gain,
+        // the render's own rebuild sees the result again. It is nearly idempotent: it touches only channels still above recovery's start (0.9) after the gain, and moves them
         // towards the same mean of the unsaturated channels the first rebuild used, which a rebuilt channel already
         // reaches; a rebuilt blown pixel moves at most 1 - gain towards white, neutrally (a test checks share 0.02).
         // The render's shadow ramp subtracts its black point after the gain, where it would weigh 1/gain as much as

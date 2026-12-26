@@ -89,14 +89,14 @@ A new slider is added by extending `Plan`, never by editing the decoder or CLI.
 It plugs into one of four places, the first three of which run on both backends:
 
 1. `RenderSettings` (`Exposure`, `Look`, `RecoverHighlights`, ...). In a
-   develop render a negative exposure (`--exposure` plus `Exposure2012`)
-   renders linearly (`LinearNegativeExposure`), as Camera Raw's Exposure does,
-   and with highlight recovery (`RecoverHighlights`); renders without develop
-   stay native. Below `Tone.NegativeExposureLinearShare` 1 (its default is
-   0.65, fitted on the reference set in M11 Part D) the exposure is split:
-   that share is a uniform Stage 3 gain (with the white-balance gains, after a
-   highlight rebuild and with a black-point offset) and the rest a native
-   render exposure, linear mode off. At 1 it is dngSharp's linear mode.
+   develop render a negative exposure (`--exposure` plus `Exposure2012`) is
+   split, with highlight recovery (`RecoverHighlights`) on: the share
+   `Tone.NegativeExposureLinearShare` (default 0.65, fitted on the reference
+   set in M11 Part D) is a uniform Stage 3 gain (with the white-balance gains,
+   after a highlight rebuild and with a black-point offset) and the rest a
+   native render exposure, `LinearNegativeExposure` off. At share 1, or with
+   `--linear-negative-exposure`, the whole exposure renders in dngSharp's
+   linear mode instead. Renders without develop stay native.
 2. A profile override: a copy of the camera profile with a changed tone curve
    or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone curve
    is one (`Develop/Tone`): `ToneSliders`, `ToneCurvePanel` (parametric and

@@ -24,24 +24,36 @@ public class GpuParityTests
         Assert.True(stats.Max <= 2, $"{name}: GPU vs CPU max {stats.Max}, mean {stats.Mean:0.000}");
     }
 
-    [GpuFact]
-    public void Gpu_linear_negative_exposure_matches_cpu()
+    // A negative develop exposure on the GPU, in the linear mode in full (share 1) and split at the default share
+    // (a Stage 3 gain plus a native exposure, linear mode off).
+    [GpuTheory]
+    [InlineData(1.0)]
+    [InlineData(null)]
+    public void Gpu_negative_exposure_matches_cpu(double? share)
     {
         using var file = File.OpenRead(GoldenData.SamplePath("21_orientation_6"));
         var n = DngDevelop.Prepare(file);
         var settings = DevelopSettings.Empty.With(new Dictionary<string, string> { ["Exposure2012"] = "-1" });
-        // The linear mode in full (share 1; the default splits the exposure).
         var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: [],
-            Tuning: DevelopTuning.Defaults.With("Tone.NegativeExposureLinearShare", 1));
+            Tuning: share is { } s ? DevelopTuning.Defaults.With("Tone.NegativeExposureLinearShare", s) : null);
         using var gpu = new GpuDngRenderBackend();
         Assert.True(gpu.IsAvailable, "GPU backend reports no device");
 
-        // The GPU must accept a plan in the linear mode, or the comparison below would not test it.
+        // The GPU must accept the plan, or the comparison below would not test it.
         var plan = DevelopRenderer.Plan(n, settings, options);
-        Assert.True(plan.Settings.LinearNegativeExposure);
         Assert.True(plan.Settings.RecoverHighlights);
-        Assert.True(n.Shared.BaselineExposure + (n.Profile?.BaselineExposureOffset ?? 0) + plan.Settings.Exposure < 0, "dngSharp renders linearly only under a negative total exposure");
-        Assert.True(gpu.CanRender(n, plan.Settings), "GPU backend declines the plan");
+        if (share == 1)
+        {
+            Assert.True(plan.Settings.LinearNegativeExposure);
+            Assert.True(n.Shared.BaselineExposure + (n.Profile?.BaselineExposureOffset ?? 0) + plan.Settings.Exposure < 0, "dngSharp renders linearly only under a negative total exposure");
+        }
+        else
+        {
+            Assert.False(plan.Settings.LinearNegativeExposure);
+            Assert.NotSame(n.Stage3, plan.Negative.Stage3);
+        }
+
+        Assert.True(gpu.CanRender(plan.Negative, plan.Settings), "GPU backend declines the plan");
 
         static void Note(string note)
         {
