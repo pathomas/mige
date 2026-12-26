@@ -1,4 +1,5 @@
 using System.Numerics;
+using Mige.Codecs.Dng.Develop.Post;
 
 namespace Mige.Codecs.Dng.Develop.Detail;
 
@@ -19,9 +20,21 @@ public static class GuidedFilter
         Check(guide.Length, input.Length, width, height, radius, epsilon);
         if (radius == 0 || input.Length == 0) return input.ToArray();
         // The same memory: the guide's mean and variance are those of the input, so 2 of the 6 box filters go.
-        return guide == input
-            ? FilterSelf(guide.ToArray(), width, height, radius, epsilon)
-            : Filter(guide.ToArray(), [input.ToArray()], width, height, radius, epsilon)[0];
+        if (guide == input) return FilterSelf(guide.ToArray(), width, height, radius, epsilon);
+
+        // Filter returns neither copy (its result is a buffer of its own), so both are lent.
+        float[] i = Lend(guide), p = Lend(input);
+        float[] result = Filter(i, [p], width, height, radius, epsilon)[0];
+        PlaneScratch.Return(i);
+        PlaneScratch.Return(p);
+        return result;
+    }
+
+    private static float[] Lend(ReadOnlySpan<float> plane)
+    {
+        float[] copy = PlaneScratch.Rent(plane.Length);
+        plane.CopyTo(copy);
+        return copy;
     }
 
     // Apply to two inputs with one guide, whose mean and variance are then computed once. Nothing is copied,
@@ -55,9 +68,11 @@ public static class GuidedFilter
         // A wider window than the image covers nothing more, and this keeps x + radius from overflowing.
         radius = Math.Min(radius, Math.Max(width, height));
 
-        var temp = GC.AllocateUninitializedArray<float>(i.Length);
-        var meanI = (float[])i.Clone();
-        var corrI = GC.AllocateUninitializedArray<float>(i.Length);
+        // temp, meanI and corrI stay here, so they are lent; corrIp becomes a result.
+        var temp = PlaneScratch.Rent(i.Length);
+        var meanI = PlaneScratch.Rent(i.Length);
+        Array.Copy(i, meanI, i.Length);
+        var corrI = PlaneScratch.Rent(i.Length);
         Parallel.For(0, height, y =>
         {
             for (int n = y * width, end = n + width; n < end; n++) corrI[n] = i[n] * i[n];
@@ -104,6 +119,9 @@ public static class GuidedFilter
             results[k] = a;
         }
 
+        PlaneScratch.Return(temp);
+        PlaneScratch.Return(meanI);
+        PlaneScratch.Return(corrI);
         return results;
     }
 
@@ -113,9 +131,10 @@ public static class GuidedFilter
     {
         radius = Math.Min(radius, Math.Max(width, height));
 
-        var temp = GC.AllocateUninitializedArray<float>(i.Length);
-        var meanI = GC.AllocateUninitializedArray<float>(i.Length);
-        var corrI = GC.AllocateUninitializedArray<float>(i.Length);
+        // Lent: the result is i itself, and a and b, in corr_I's and mean_I's buffers, are last read below.
+        var temp = PlaneScratch.Rent(i.Length);
+        var meanI = PlaneScratch.Rent(i.Length);
+        var corrI = PlaneScratch.Rent(i.Length);
         Parallel.For(0, height, y =>
         {
             for (int n = y * width, end = n + width; n < end; n++)
@@ -149,6 +168,9 @@ public static class GuidedFilter
         {
             for (int n = y * width, end = n + width; n < end; n++) i[n] = a[n] * i[n] + b[n];
         });
+        PlaneScratch.Return(temp);
+        PlaneScratch.Return(meanI);
+        PlaneScratch.Return(corrI);
         return i;
     }
 

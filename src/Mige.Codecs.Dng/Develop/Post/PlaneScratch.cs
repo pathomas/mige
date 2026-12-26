@@ -1,0 +1,60 @@
+namespace Mige.Codecs.Dng.Develop.Post;
+
+/// <summary>
+/// Float planes lent within one render, so that the post steps' temporaries are allocated once rather than
+/// once per step. A scope belongs to the thread that opened it; a rent with no scope on the current thread
+/// (a <see cref="Parallel"/> worker, or no render) simply allocates, and its return does nothing.
+/// </summary>
+/// <remarks>
+/// Only a temporary that never leaves its method may be lent: never one that is returned, kept in a result or
+/// captured by a lambda that outlives the method, since the next rent would overwrite it. A rented array holds
+/// whatever its last user left, so every element must be written before it is read; that is what keeps the
+/// renders the same to the bit.
+/// </remarks>
+internal sealed class PlaneScratch : IDisposable
+{
+    [ThreadStatic] private static PlaneScratch? t_current;
+
+    private readonly PlaneScratch? _outer;
+    // The returned arrays, by length, and the same arrays as a set, to catch a second return.
+    private readonly Dictionary<int, Stack<float[]>> _free = [];
+    private readonly HashSet<float[]> _held = new(ReferenceEqualityComparer.Instance);
+
+    private PlaneScratch(PlaneScratch? outer) => _outer = outer;
+
+    /// <summary>Opens a scope on the current thread; it replaces any open one until it is disposed.</summary>
+    public static PlaneScratch Enter() => t_current = new PlaneScratch(t_current);
+
+    /// <summary>An array of exactly <paramref name="length"/>, with undefined contents.</summary>
+    public static float[] Rent(int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        if (t_current is { } scope && scope._free.TryGetValue(length, out var stack) && stack.TryPop(out var array))
+        {
+            scope._held.Remove(array);
+            return array;
+        }
+
+        return GC.AllocateUninitializedArray<float>(length);
+    }
+
+    /// <summary>Gives <paramref name="array"/> to the current thread's scope; with none, does nothing.</summary>
+    /// <exception cref="InvalidOperationException">The scope already holds it.</exception>
+    public static void Return(float[] array)
+    {
+        ArgumentNullException.ThrowIfNull(array);
+        if (t_current is not { } scope) return;
+        if (!scope._held.Add(array)) throw new InvalidOperationException("the array was returned twice");
+
+        if (!scope._free.TryGetValue(array.Length, out var stack)) scope._free[array.Length] = stack = new Stack<float[]>();
+        stack.Push(array);
+    }
+
+    /// <summary>Drops the arrays the scope holds and restores the scope it replaced.</summary>
+    public void Dispose()
+    {
+        _free.Clear();
+        _held.Clear();
+        if (t_current == this) t_current = _outer;
+    }
+}

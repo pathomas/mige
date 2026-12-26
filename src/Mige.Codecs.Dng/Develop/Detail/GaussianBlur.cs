@@ -1,4 +1,5 @@
 using System.Numerics;
+using Mige.Codecs.Dng.Develop.Post;
 
 namespace Mige.Codecs.Dng.Develop.Detail;
 
@@ -21,11 +22,13 @@ public static class GaussianBlur
 
         float[] kernel = Kernel(sigma);
         int half = kernel.Length / 2;
-        float[] source = input.ToArray();
+        // source and rows stay here, so they are lent; every element of each is written before it is read.
+        float[] source = PlaneScratch.Rent(input.Length);
+        input.CopyTo(source);
         // Both passes work on a vector of neighbouring pixels at a time, with the same float operations in the
         // same order as one pixel at a time. That keeps a Debug build within the time budget too.
         int lanes = Vector<float>.Count;
-        var rows = GC.AllocateUninitializedArray<float>(source.Length);
+        var rows = PlaneScratch.Rent(source.Length);
         Parallel.For(0, height, y =>
         {
             int row = y * width;
@@ -73,6 +76,8 @@ public static class GaussianBlur
                 for (; n < end; n++, from++) result[n] += weight * rows[from];
             }
         });
+        PlaneScratch.Return(source);
+        PlaneScratch.Return(rows);
         return result;
     }
 

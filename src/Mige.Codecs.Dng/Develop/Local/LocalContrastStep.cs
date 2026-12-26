@@ -54,11 +54,15 @@ public sealed class LocalContrastStep : IPostRenderStep
         float[] luma = PostPixels.Luma(image);
         ClarityRadiusPx = PostPixels.ScaledRadius(_clarityRadius, width, height);
 
-        var delta = new float[luma.Length];
+        // delta is only read by WithLuma, so it is lent, and cleared since the steps add to it.
+        var delta = PlaneScratch.Rent(luma.Length);
+        Array.Clear(delta);
         if (_texture != 0) AddTexture(luma, delta, width, height);
         if (_clarity != 0) AddClarity(luma, delta, width, height);
 
-        return PostPixels.WithLuma(image, delta);
+        DecodedImage result = PostPixels.WithLuma(image, delta);
+        PlaneScratch.Return(delta);
+        return result;
     }
 
     // Adds Texture's luma change to delta.
@@ -76,12 +80,13 @@ public sealed class LocalContrastStep : IPostRenderStep
         float floor = _textureFloor;
         if (_texture > 0 && floor > 0)
         {
-            var square = GC.AllocateUninitializedArray<float>(detail.Length);
+            var square = PlaneScratch.Rent(detail.Length);
             Parallel.For(0, height, row =>
             {
                 for (int n = row * width, end = n + width; n < end; n++) square[n] = detail[n] * detail[n];
             });
             meanSquare = GaussianBlur.Apply(square, width, height, radius);
+            PlaneScratch.Return(square);
         }
 
         float gain = (float)Math.Max(_textureStrength * _texture, -1);
@@ -105,7 +110,7 @@ public sealed class LocalContrastStep : IPostRenderStep
     // Adds Clarity's luma change, worked out on the luma that already holds delta.
     private void AddClarity(float[] luma, float[] delta, int width, int height)
     {
-        var textured = GC.AllocateUninitializedArray<float>(luma.Length);
+        var textured = PlaneScratch.Rent(luma.Length);
         Parallel.For(0, height, row =>
         {
             for (int n = row * width, end = n + width; n < end; n++) textured[n] = luma[n] + delta[n];
@@ -125,5 +130,6 @@ public sealed class LocalContrastStep : IPostRenderStep
                 delta[n] += gain * (y - baseLayer[n]) * midtone;
             }
         });
+        PlaneScratch.Return(textured);
     }
 }

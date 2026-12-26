@@ -3,6 +3,7 @@ using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng;
@@ -88,8 +89,14 @@ public static class DngDevelop
         }
 
         // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
-        var image = new DecodedImage(width, height, rgb);
-        foreach (var step in plan.PostSteps) image = step.Apply(image, note);
+        return ApplyPostSteps(new DecodedImage(width, height, rgb), plan.PostSteps, note);
+    }
+
+    // The steps in order, lending their scratch planes to one another (PlaneScratch).
+    internal static DecodedImage ApplyPostSteps(DecodedImage image, IReadOnlyList<IPostRenderStep> steps, Action<string> note)
+    {
+        using var scratch = PlaneScratch.Enter();
+        foreach (var step in steps) image = step.Apply(image, note);
         return image;
     }
 

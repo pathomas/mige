@@ -138,7 +138,8 @@ public sealed class DehazeStep : IPostRenderStep
     internal static float[] PatchMinimum(float[] plane, int width, int height, int radius)
     {
         Plane.CheckLength(plane.Length, width, height, nameof(plane));
-        var rows = GC.AllocateUninitializedArray<float>(plane.Length);
+        // rows stays here, so it is lent; result is returned.
+        var rows = PlaneScratch.Rent(plane.Length);
         var result = GC.AllocateUninitializedArray<float>(plane.Length);
         // Each worker keeps its work buffer for all the lines it is given.
         int rowBuffer = width + 2 * radius;
@@ -165,6 +166,7 @@ public sealed class DehazeStep : IPostRenderStep
             for (int y = 0; y < height; y++) Array.Copy(buffer, y * columns, result, y * width + x0, columns);
             return buffer;
         }, _ => { });
+        PlaneScratch.Return(rows);
         return result;
     }
 
@@ -202,7 +204,7 @@ public sealed class DehazeStep : IPostRenderStep
     // The patch minimum of each pixel's least channel, each channel first divided by its share of scale.
     private static float[] DarkChannel(float[] rgb, int width, int height, int radius, (float R, float G, float B) scale)
     {
-        var least = GC.AllocateUninitializedArray<float>(width * height);
+        var least = PlaneScratch.Rent(width * height);
         float r = 1 / scale.R, g = 1 / scale.G, b = 1 / scale.B;
         Parallel.For(0, height, row =>
         {
@@ -211,7 +213,9 @@ public sealed class DehazeStep : IPostRenderStep
                 least[n] = Math.Min(rgb[3 * n] * r, Math.Min(rgb[3 * n + 1] * g, rgb[3 * n + 2] * b));
             }
         });
-        return PatchMinimum(least, width, height, radius);
+        float[] dark = PatchMinimum(least, width, height, radius);
+        PlaneScratch.Return(least);
+        return dark;
     }
 
     // Takes the haze out: J = (I - A) / t + A.
