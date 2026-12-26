@@ -17,6 +17,9 @@ public static class LookPresetCurve
 
     private static readonly ConcurrentDictionary<string, Lazy<Index>> s_indexes = new(StringComparer.Ordinal);
 
+    // Reads a preset's bytes; a test replaces it to make a scan fail in a way the scan does not expect.
+    internal static Func<string, byte[]> ReadAllBytes { get; set; } = File.ReadAllBytes;
+
     private sealed record Index(
         IReadOnlyDictionary<string, (double X, double Y)[]?> ByUuid,
         IReadOnlyDictionary<string, (double X, double Y)[]?> ByTable);
@@ -82,7 +85,7 @@ public static class LookPresetCurve
         {
             var info = new FileInfo(file);
             if (info.Length > XmpSidecar.MaxBytes) return null;
-            byte[] bytes = File.ReadAllBytes(file);
+            byte[] bytes = ReadAllBytes(file);
             if (bytes.AsSpan().IndexOf(PresetMarker) < 0) return null;
             var settings = DevelopSettings.Parse(bytes);
             return settings.GetString("PresetType") is { } type && type.Trim() == "Look" ? settings : null;

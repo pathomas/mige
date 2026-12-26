@@ -131,34 +131,45 @@ public sealed class LookPresetCurveTests : IDisposable
         Assert.Contains("look 'Adobe Color': tone curve not found; install Camera Raw profiles or pass --look-dir", plan.Notes);
     }
 
-    // Directories that fail only when the preset scan enumerates them, as an unexpected error there would.
-    private sealed class FailingForPresets(string dir) : IReadOnlyList<string>
+    // Makes reading any preset under this test's folder fail with an error the scan does not expect, for the
+    // duration of the scope.
+    private IDisposable FailingReads()
     {
-        public int Failures { get; private set; }
-        public int Count => 1;
-        public string this[int index] => dir;
+        var original = LookPresetCurve.ReadAllBytes;
+        LookPresetCurve.ReadAllBytes = file =>
+            file.StartsWith(_dir, StringComparison.OrdinalIgnoreCase) ? throw new InvalidOperationException("scan failed") : original(file);
+        return new Restore(() => LookPresetCurve.ReadAllBytes = original);
+    }
 
-        public IEnumerator<string> GetEnumerator()
+    private sealed class Restore(Action action) : IDisposable
+    {
+        public void Dispose() => action();
+    }
+
+    [Fact] public void A_failed_scan_is_not_cached()
+    {
+        Preset("Invented.xmp", $"""crs:PresetType="Look" crs:UUID="{Uuid}" """, Points);
+        using (FailingReads())
         {
-            if (new System.Diagnostics.StackTrace().ToString().Contains("LookPresetCurve.Find(", StringComparison.Ordinal))
-            {
-                Failures++;
-                throw new InvalidOperationException("scan failed");
-            }
-
-            yield return dir;
+            Assert.Throws<InvalidOperationException>(() => LookPresetCurve.Find(Uuid, null, [_dir]));
         }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        // Scanned again, now that it can be read.
+        Assert.Equal(Expected, LookPresetCurve.Find(Uuid, null, [_dir]));
     }
 
     [GoldenFact] public void A_failing_preset_scan_is_a_note_and_not_a_failure()
     {
-        var dirs = new FailingForPresets(_dir);
-        var plan = DevelopRenderer.Plan(Negative.Value, LookPacket(Uuid, Table), new(ApplyXmpDevelop: true, LookDirectories: dirs));
+        Preset("Invented.xmp", $"""crs:PresetType="Look" crs:UUID="{Uuid}" crs:LookTable="{Table}" """, Points);
+        string[] dirs = [_dir, Path.Combine(_dir, "note")]; // a set of its own, scanned only here
+        DevelopPlan plan;
+        using (FailingReads())
+        {
+            plan = DevelopRenderer.Plan(Negative.Value, LookPacket(Uuid, Table), new(ApplyXmpDevelop: true, LookDirectories: dirs));
+        }
 
         Assert.Null(plan.Settings.Look!.ToneCurve);
         Assert.Contains("look 'Invented': installed look presets could not be read: scan failed", plan.Notes);
-        Assert.Equal(1, dirs.Failures);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("tone curve not found", StringComparison.Ordinal));
     }
 }
