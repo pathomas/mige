@@ -993,6 +993,24 @@ public sealed class RunnerTests : IDisposable
         Assert.NotEqual(native, Assert.Single(Csv("results.csv"))["MeanDeltaE"]);
     }
 
+    [GoldenFact]
+    public void Linear_negative_exposure_renders_as_share_one()
+    {
+        Case("a", Plain);
+        string[] Metrics(params string[] extra)
+        {
+            Assert.Equal(0, Run(["--set", "Exposure2012=-1.5", .. extra]));
+            var row = Assert.Single(Csv("results.csv"));
+            Assert.Equal("Compared", row["Status"]);
+            return [row["MeanDeltaE"], row["P99DeltaE"], row["MeanAbs"], row["DetailRatio"]];
+        }
+
+        string[] split = Metrics(), linear = Metrics("--linear-negative-exposure");
+
+        Assert.NotEqual(split[0], linear[0]);
+        Assert.Equal(Metrics("--tune", "Tone.NegativeExposureLinearShare=1"), linear);
+    }
+
     [GoldenTheory]
     [InlineData("--linear-negative-exposure")]
     [InlineData("--recover-highlights")]
@@ -1153,6 +1171,89 @@ public sealed class RunnerTests : IDisposable
 
         Assert.Contains("# part proxy-stage3 float", IdentityParts(first));
         Assert.Contains($"error: --resume: {first} was scored with different options{Environment.NewLine}", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    // A one-pass fit of one case, moved out of --out: the folder to resume from.
+    private string ScoredFolder(params string[] extra)
+    {
+        Case("a", Plain);
+        Assert.Equal(0, Run(["--fit", "Tone.ContrastStrength", "--iterations", "1", .. extra]));
+        string first = Path.Combine(_root, "first");
+        Directory.Move(Out, first);
+        return first;
+    }
+
+    // Another device or another build cannot be had in a test, so the stored part is changed, and the identity with it.
+    [GoldenTheory]
+    [InlineData("backend CPU", "backend CUDA Some GPU", "backend")]
+    [InlineData("assembly Mige.Codecs.Dng ", "assembly Mige.Codecs.Dng 00000000-0000-0000-0000-000000000000", "assemblies")]
+    public void Resume_refuses_another_backend_or_build(string part, string stored, string differs)
+    {
+        string first = ScoredFolder();
+        string path = Path.Combine(first, "scores.csv");
+        string[] lines = File.ReadAllLines(path);
+        int at = Array.FindIndex(lines, l => l.StartsWith("# part " + part, StringComparison.Ordinal));
+        Assert.True(at > 0, $"no part '{part}'");
+        lines[at] = "# part " + stored;
+        lines[0] = "# identity " + ScoresFile.Identity(
+            lines.Where(l => l.StartsWith("# part ", StringComparison.Ordinal)).Select(l => l["# part ".Length..]));
+        File.WriteAllLines(path, lines);
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", first));
+
+        Assert.Contains($"error: --resume: {first} was scored with different {differs}{Environment.NewLine}", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    [GoldenFact]
+    public void Resume_refuses_another_look_dir()
+    {
+        string looks = Directory.CreateDirectory(Path.Combine(_root, "looks")).FullName;
+        string others = Directory.CreateDirectory(Path.Combine(_root, "others")).FullName;
+        string first = ScoredFolder("--look-dir", looks);
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1", "--look-dir", others, "--resume", first));
+
+        Assert.Contains($"error: --resume: {first} was scored with different look dirs{Environment.NewLine}", _error.ToString());
+        Assert.False(Directory.Exists(Out));
+    }
+
+    // Only the last row can be cut short by a crash; a damaged row before it is refused, never used or skipped.
+    [GoldenTheory]
+    [InlineData("cut")]
+    [InlineData("joined")]
+    [InlineData("key")]
+    [InlineData("nan")]
+    [InlineData("negative")]
+    [InlineData("incomplete")]
+    public void Resume_refuses_a_damaged_middle_row(string damage)
+    {
+        string first = ScoredFolder();
+        string path = Path.Combine(first, "scores.csv");
+        var lines = File.ReadAllLines(path).ToList();
+        int at = lines.Count - 3;
+        Assert.StartsWith("Tone.ContrastStrength=", lines[at - 1]);
+        string[] fields = lines[at].Split(',');
+        Assert.Equal(5, fields.Length);
+        switch (damage)
+        {
+            case "cut": lines[at] = $"{fields[0]},{fields[1]}"; break;
+            case "joined": // cut, and the line end lost with the rest
+                lines[at] = $"{fields[0]},{fields[1]}{lines[at + 1]}";
+                lines.RemoveAt(at + 1);
+                break;
+            case "key": lines[at] = string.Join(',', ["Tone.Contra", .. fields[1..]]); break;
+            case "nan": lines[at] = string.Join(',', [fields[0], "NaN", .. fields[2..]]); break;
+            case "negative": lines[at] = string.Join(',', [fields[0], "-" + fields[1], .. fields[2..]]); break;
+            case "incomplete": lines[at] = string.Join(',', [.. fields[..3], "False", fields[4]]); break;
+        }
+
+        File.WriteAllLines(path, lines);
+
+        Assert.Equal(2, Run("--fit", "Tone.ContrastStrength", "--iterations", "1", "--resume", first));
+
+        Assert.Contains($"error: --resume: {path} line {at + 1} is not a score row{Environment.NewLine}", _error.ToString());
         Assert.False(Directory.Exists(Out));
     }
 

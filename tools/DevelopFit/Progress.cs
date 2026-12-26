@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Mige.Codecs.Dng.Develop;
 
 namespace Mige.DevelopFit;
 
@@ -55,22 +56,49 @@ internal static class ScoresFile
         for (int i = columns + 1; i < lines.Length; i++)
         {
             if (lines[i].Length == 0) continue;
-            // The key may hold commas; the four numbers after it cannot.
-            string[] fields = lines[i].Split(',');
-            if (fields.Length < 5
-                || !TryNumber(fields[^4], out double objective) || !TryNumber(fields[^3], out double deltaE)
-                || !bool.TryParse(fields[^2], out bool complete) || !TryNumber(fields[^1], out double seconds))
+            if (!TryReadRow(lines[i], out string key, out var entry))
             {
                 // A row cut short by a crash is the last one; any other is damage.
                 if (i == lines.Length - 1) break;
                 throw new UsageException($"--resume: {path} line {i + 1} is not a score row");
             }
 
-            scores[string.Join(',', fields[..^4])] = new ScoreEntry(objective, deltaE, complete, seconds);
+            scores[key] = entry;
         }
 
         return scores;
     }
+
+    // A row as WriteRow writes it, with values a fit can give. Two rows run together, or a number that turned into
+    // NaN, also parse, and would be carried along or be compared with as a score.
+    private static bool TryReadRow(string line, out string key, out ScoreEntry entry)
+    {
+        (key, entry) = ("", new ScoreEntry(0, 0, false, 0));
+        string[] fields = line.Split(',');
+        if (fields.Length != 5 || !IsKey(fields[0])
+            || !TryNumber(fields[1], out double objective) || !TryNumber(fields[2], out double deltaE)
+            || !bool.TryParse(fields[3], out bool complete) || !TryNumber(fields[4], out double seconds)
+            || !(seconds >= 0 && double.IsFinite(seconds)))
+        {
+            return false;
+        }
+
+        // A complete candidate may have the objective +infinity (the detail guard refused it); an incomplete one always
+        // has it, and no MeanDeltaE when no case rendered.
+        bool possible = complete
+            ? objective >= 0 && deltaE >= 0 && double.IsFinite(deltaE)
+            : double.IsPositiveInfinity(objective) && !(deltaE < 0);
+        if (!possible) return false;
+
+        (key, entry) = (fields[0], new ScoreEntry(objective, deltaE, complete, seconds));
+        return true;
+    }
+
+    // Name=value;... with known names, as the fit describes a candidate. No name or number holds a comma.
+    private static bool IsKey(string text) => text.Split(';').All(pair =>
+        pair.Split('=') is [var name, var value]
+        && DevelopTuning.Known.Any(p => p.Name == name)
+        && TryNumber(value, out double number) && double.IsFinite(number));
 
     /// <summary>
     /// The groups whose parts differ, such as <c>cases, options</c>; <c>cases or options</c> when the file lists no

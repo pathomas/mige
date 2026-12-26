@@ -91,10 +91,10 @@ items), which the 266-file reference set does not have.
   60 MP), so large files with Clarity or Dehaze could peak higher than before
   M13. Measure the peak working set before and after on 60 MP files; if it is
   higher, release a scope's free list between steps, or cap it.
-- [ ] **Tests to add:** an end-to-end check of `--linear-negative-exposure` in
-  `RunnerTests` (only its pass-through is tested); `--resume` refusals for a
-  changed backend, `--look-dir` or assembly MVID, and for a damaged middle row
-  of `scores.csv`.
+- [x] **Tests to add:** an end-to-end check of `--linear-negative-exposure` in
+  `RunnerTests`; `--resume` refusals for a changed backend, `--look-dir` or
+  assembly MVID, and for a damaged middle row of `scores.csv` (one that still
+  parsed was accepted; it is refused now).
 - [ ] **Tidy-up from the M12 reviews:** move the held/streamed case code
   (`Prepared`, `PrepareCase`, `ChooseProxy`, `RenderHeld`, `HeldBytes`,
   `ImageBytes`, `Compact`, `ProxiesSharpen`, `WithHalfStage3`, `Expanded`,
