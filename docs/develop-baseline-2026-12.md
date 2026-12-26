@@ -4,6 +4,9 @@ Measured 2026-12-22, code at commit `6c77ea7`, on the GPU (RTX 3060).
 These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
 are in the M3 section, and M4's result is in the section after it.
 
+The current distance to Camera Raw (ΔE2000, mean over the compared files) is
+4.6719, after "M11 Part D: unprocessed files" at the end.
+
 ## Method
 
 - Reference set: `H:\git\dngSharp\tests\testdata` (read only), 266 DNGs with
@@ -1698,3 +1701,89 @@ fit does not separate the causes.
   brighter than Camera Raw's.
 - A partial negative-exposure mode: the merges are still darker than their
   references (`LumaShift` -0.66 on the 18, -2.76 on the other 12).
+
+## M11 Part D: unprocessed files
+
+Measured 2026-12-26. A file Camera Raw never processed rendered in Mige with no
+settings, but in Camera Raw with its defaults. On the 16 such files of the set
+that have a reference, MeanDeltaE goes 6.5383 -> 3.1496, and all files (243) go
+4.8951 -> 4.6719.
+
+### What changed
+
+A file whose settings have no `crs:ProcessVersion` now gets Camera Raw's
+defaults underneath its own values (a crop, for example), with a note: process
+15.4, As Shot, the Adobe Color look (its tone curve read from the installed look
+preset), `Sharpness` 40, `ColorNoiseReduction` 25 and, on a floating-point DNG,
+HDR editing (`HDREditMode` 1, `HDRMaxValue` +4). `--set` beats both.
+
+18 reference DNGs have no `crs:ProcessVersion`, 16 of them with a reference.
+Their embedded XMP holds only a crop. Before the change, scratch sidecars, made
+from a processed file of the same shoot (`IMG_8122-HDR`) with each file's own
+crop, showed which settings Camera Raw had used on the 16:
+
+| Sidecar | MeanDeltaE | LumaShift | ContrastRatio | DetailRatio | Q90 |
+|---|---:|---:|---:|---:|---:|
+| none (before) | 6.538 | +5.956 | 1.134 | 0.214 | +12.17 |
+| Camera Raw defaults, `HDREditMode` 0 | 5.953 | +5.704 | 1.209 | 1.035 | +13.86 |
+| the same with `--recover-highlights` | 5.936 | +5.690 | 1.209 | 1.035 | +13.80 |
+| Camera Raw defaults, `HDREditMode` 1, `HDRMaxValue` +4 | 3.150 | -0.125 | 0.974 | 0.775 | 0.00 |
+
+So Camera Raw opened these float HDR merges with its defaults and HDR editing
+on.
+
+### Runs
+
+Both from Release builds of DevelopFit (the reports say "Commit: unknown"):
+`m11d-d0` from the base, commit 7872ca2, and `m11d-d1` from the change as
+committed in 0d81be9 (652e263, with the fixes 56780d4 and 0d81be9):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11d-d0
+DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11d-d1
+```
+
+`m11d-d0` reproduces the 4.8951 of the end of Part C. Do not compare these runs
+with `m11c-t2`: it used the unrounded fitted values, so it differs from
+`m11d-d0` by up to 0.0251 on processed files.
+
+The 16 files are the group `none` in `m11d-d0` and the new group `Defaults` in
+`m11d-d1`. The 231 compared files with a `ProcessVersion` do not change (largest
+`MeanDeltaE` difference 0.0).
+
+### Tone
+
+The 16 files, means from the two `results.csv` (L*):
+
+| Run | MeanDeltaE | LumaShift | ContrastRatio | DetailRatio | Q10 | Q50 | Q90 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `m11d-d0` | 6.5383 | +5.956 | 1.134 | 0.214 | +4.41 | +2.88 | +12.17 |
+| `m11d-d1` | 3.1496 | -0.125 | 0.974 | 0.775 | +1.41 | -1.29 | 0.00 |
+
+All 16 are closer. The largest and smallest gains:
+
+| File | MeanDeltaE | Change |
+|---|---:|---:|
+| `IMG_8566-HDR` | 9.3134 -> 4.2908 | -5.0226 |
+| `IMG_9212-HDR` | 6.7612 -> 2.0489 | -4.7123 |
+| `IMG_9248-HDR` | 6.4914 -> 2.3372 | -4.1542 |
+| `IMG_9344-HDR` | 5.8822 -> 3.4345 | -2.4477 |
+| `IMG_8140-HDR` | 5.4154 -> 3.0045 | -2.4109 |
+| `IMG_9359-HDR` | 7.8528 -> 5.9357 | -1.9171 |
+
+### Whole set
+
+| Files | Count | MeanDeltaE | LumaShift | ContrastRatio | DetailRatio |
+|---|---:|---:|---:|---:|---:|
+| all | 243 | 4.8951 -> 4.6719 | -0.234 -> -0.635 | 1.042 -> 1.031 | 0.978 -> 1.015 |
+
+The whole set's `LumaShift` moves away from 0 because the 16 files' brightness
+no longer offsets the darker rest.
+
+### Limits
+
+- Every unprocessed file in the set is a float HDR merge, so the SDR defaults
+  (integer DNGs) are not checked against Camera Raw.
+- A user's own changed Camera Raw defaults are not read.
+- Without Camera Raw installed (or `--look-dir`), the Adobe Color look's table
+  and tone curve are not found, and a note says so.

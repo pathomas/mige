@@ -4,7 +4,8 @@ Consolidated on 2026-12-26, after M12. Mige references `DngSharp.Dng.Sdk` and
 `DngSharp.Dng.Sdk.Gpu` 0.2.2 from nuget.org. Milestones and their plans are
 in `docs/superpowers/plans/2026-12-21-roadmap.md`. The distance to Camera Raw
 over the reference set (ΔE2000, mean over the compared files) is in
-`docs/develop-baseline-2026-12.md`; it was 4.8951 after M11 Part C.
+`docs/develop-baseline-2026-12.md`; it was 4.6719 after M11 Part D's defaults
+for unprocessed files.
 
 Open items come first, most valuable first within each section. What is done
 is summarised at the end; git history and the milestone plans hold the
