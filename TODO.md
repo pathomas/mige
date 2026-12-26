@@ -256,9 +256,28 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   the tone files gained only 0.0196 `MeanDeltaE` at full size, below the 0.02
   rule, so the refit was rejected and 299 stays (baseline doc, "M10"). The fit's
   own 36 files gained 0.0385 at full size, the other 136 only 0.0146. Still
-  open: the `--limit 48` fit (95 files), which exceeds the 8 GB prepared-negative budget, and
-  perhaps a different base than a wider radius. 40 of 168 tone files got
-  worse at M9, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
+  open: the `--limit 48` fit (95 files), and perhaps a different base than a
+  wider radius. Since M12 the fit is no longer blocked by the 8 GB budget:
+  full-size cases are streamed (their JPEG bytes held, about 18 MB each) and
+  most proxies pass once they render without sharpening (the whole
+  Contrast2012 group, 121 cases, ran at 8 GB; `docs/develop-fit-memory-2026-12.md`,
+  "M12 result"). 40 of 168 tone files got worse at M9, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
+- [ ] **DevelopFit memory, deferred from M12** (`docs/develop-fit-memory-2026-12.md`,
+  section 5; per-case figures for 24 MP files):
+  - [ ] #4 **Half Stage 3**: hold a full-size Stage 3 as float16 and expand it
+    into one reusable Float32 image per size before each render. Saves 137 MB
+    per held full-size case (366 → 229 MB) and 8.6 MB per proxy. Not
+    bit-exact (relative error ≤ 2⁻¹¹). M12 streams full-size cases, so only
+    the proxy saving is left to gain.
+  - [ ] #5 **Pooled post-step scratch** for `ColorNoiseStep`, `LocalToneStep`,
+    `SharpenStep` and `CropStep` (`PostPixels`, `GuidedFilter`,
+    `GaussianBlur`), still never mutating the input. Saves about 1.7 of the
+    2.16 GB allocated per full-size render (about 110 of 154 MB per proxy
+    render): GC churn, not held memory. In `Mige.Codecs.Dng`.
+  - [ ] #7 **UInt16 proxy mask** instead of Float32 in
+    `ProxyNegative.BoxAverage`. Saves 2.9 MB per proxy with a mask
+    (27.2 → 24.4 MB, −11%; 4.3 MB as UInt8). Check that the GPU backend takes
+    a UInt16 mask.
 - [ ] HSL, Saturation and Vibrance on an HDR profile are applied on the CPU
   with no note; not yet checked against Camera Raw.
 - [ ] Local Highlights/Shadows lifts dark pixels near bright edges (Shadows

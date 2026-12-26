@@ -138,11 +138,12 @@ Other options:
   with both modes.
 - `--compare <folder>` (plain run only) compares the run with an earlier one
   and writes `compare.md` (see "Comparing with an earlier run" below).
-- `--memory-budget <GB>` (default 8) is the most Stage 3 data, in units of
-  2^30 bytes, that a sweep or fit holds for its prepared negatives. A run that
-  needs more stops with a usage error. It changes no score, so it is not part
-  of a fit's identity: a `--resume` may use another. A plain run holds one
-  negative at a time and ignores it.
+- `--memory-budget <GB>` (default 8) is the most prepared data, in units of
+  2^30 bytes, that a sweep or fit holds: each held case's Stage 3, masks and
+  decoded reference, and each streamed case's reference JPEG (see "Memory
+  limit"). A run that needs more stops with a usage error. It changes no
+  score, so it is not part of a fit's identity: a `--resume` may use another.
+  A plain run holds one negative at a time and ignores it.
 - `--strict` exits 1 when a case failed. Without it, a file that cannot be
   rendered is a `Failed` row and the run carries on. Usage errors exit 2.
 
@@ -224,8 +225,8 @@ folder, the selected case names in order, the proxy factor, the objective, the
 fitted names, every `--tune`, `--set`, `--where`, `--exclude-name` and
 `--exclude-setting` value, `--keep-duplicates`, the `--look-dir` folders,
 `--linear-negative-exposure` and `--recover-highlights` (when given),
-every `DevelopTuning.Known` name with its `Default`, `Min` and `Max` (a
-candidate's key holds only the overrides), the render backend actually used
+`proxy-sharpening on` or `off` (see "Proxies"), every `DevelopTuning.Known`
+name with its `Default`, `Min` and `Max` (a candidate's key holds only the overrides), the render backend actually used
 (`CPU`, or the GPU device), the build (MVID) of the `DevelopFit`,
 `Mige.Codecs.Dng`, `Mige.Codecs.Dng.Gpu` and DngSharp assemblies, and the
 commit (as in `summary.md`, but without `-dirty`: editing a tracked file, such
@@ -242,10 +243,9 @@ prepared. A candidate found there is not rendered again; the log shows it as
 `cached`. The new `scores.csv` starts with the loaded rows, so a resumed fit
 can be resumed in turn, and `<folder>` may be the same as `--out`; the new
 file is written next to the old one and then moved over it, so a crash
-meanwhile loses nothing. After a
-fit that ran out of memory, run the same command again with `--resume <out>`
-(and, say, a heap limit; see "Memory limit"). `--iterations` may differ: a
-fit with more passes renders only the new candidates.
+meanwhile loses nothing. After a fit that stopped, run the same command
+again with `--resume <out>`. `--iterations` may differ: a fit with more
+passes renders only the new candidates.
 
 It is a usage error when the file is missing, and when its identity differs:
 `--resume: <folder> was scored with different <groups>`, where `<groups>` names
@@ -458,10 +458,26 @@ full size instead:
 was excluded, had no reference, or was skipped or failed before a proxy was
 chosen. `summary.md` lists the `full:` cases under "Proxy fallbacks".
 
+**Proxies render without sharpening** (`Sharpness` 0, whatever the file or
+`--set` says), both in the check and in every candidate, unless the run sweeps
+or fits a `Detail.*` parameter or uses `--objective detail`. A proxy is the box
+average of the full image, and the average all but cancels full-size
+sharpening, so a sharpened proxy is not the downscale of a sharpened full
+render: sharpening was the main reason a proxy failed the 1.0 ΔE check. The
+full-size cases and the closing full-size run keep it. `scores.csv`'s identity
+records which way the proxies rendered (`proxy-sharpening on|off`).
+
 `exact` means "within that limit", not identical to full size:
 
 - The check is made once, at the default coefficients, not at the values a
   sweep or fit tries.
+- A proxy is a stand-in. Without sharpening it scores a little differently
+  from the full render, so it can move a fitted value: in M12, on the
+  Contrast2012 group with `--limit 16` (37 cases), turning proxy sharpening
+  off took the exact proxies from 11 to 32, halved the fit time
+  (18.9 → 9.3 min) and moved the fitted `Tone.ContrastStrength` from 0.407 to
+  0.616, while the closing full-size MeanDeltaE changed only from 4.6408 to
+  4.6413. The objective is flat there; the closing full-size run is the judge.
 - Downscaling removes fine detail, so proxies cannot judge sharpening, noise
   reduction, texture or other small-radius filters. Use `--proxy 1` for
   those.
@@ -469,23 +485,39 @@ chosen. `summary.md` lists the `full:` cases under "Proxy fallbacks".
 
 ## Memory limit
 
-A sweep or fit holds every prepared case in memory and stops with an error at
-8 GB of Stage 3 data (width × height × 3 × 4 bytes of each negative held), or
-at what `--memory-budget` gives. A
-60 MP file is about 45 MB as a proxy at factor 4 and about 720 MB at full
-size, so proxy fallbacks count heavily. If the limit is reached, narrow the
-selection (`--limit`, `--group`, `--files`), raise `--proxy` or raise
-`--memory-budget`. A plain run holds one file at a time.
+A sweep or fit prepares every case before it renders any candidate, and stops
+with the usage error `the prepared cases need more than <N> GB (reached at
+case <i> of <n>)` when what it keeps passes 8 GB, or what `--memory-budget`
+gives. What counts is what a case really keeps:
 
-The budget counts Stage 3 data only, and the process can use far more, because
-the .NET garbage collector is slow to give memory back: a full-size
-(`--proxy 1`) fit of 16 files reached a 23 GB working set on a 48 GB machine.
-To hold it down, set a heap limit before the run. 10 GB worked for that fit;
-8 GB ran out of memory once.
+- **A proxy** holds its downscaled Stage 3 (width × height × 3 × 4 bytes),
+  its masks (the transparency mask as Float32, any semantic masks) and its
+  downscaled decoded reference: about 27 MB for a 24 MP HDR merge at factor 4.
+- **A full-size case** (a `full:` row, or every case at `--proxy 1`) is
+  **streamed**: only its settings and its reference JPEG's bytes (about
+  18 MB for the set's 24 MP references) are kept, and it is prepared and
+  decoded again for every render.
+  `Prepare` is deterministic, so the scores are identical to holding it; the
+  cost is time, about 0.4–0.9 s of `Prepare` and 0.3–0.4 s of JPEG decode per
+  full-size case per candidate (+30–60% on that case, about +25–40% on a fit
+  where most cases are full size).
 
-```powershell
-$env:DOTNET_GCHeapHardLimit = '0x280000000'   # 10 GB, in hex
-```
+Proxies that pass the check without sharpening (see "Proxies") are the
+common case, so the budget is rarely the limit now: M12 measured the whole
+Contrast2012 group (`--sdr-only --exclude-setting LensProfileEnable`, 121
+cases, 21 of them streamed) as a one-value sweep within the default 8 GB, in
+10.7 minutes. If it is reached, narrow the selection (`--limit`, `--group`,
+`--files`), raise `--proxy` or raise `--memory-budget`. A plain run holds one file at a time.
+
+The process needs more than the budget: each render allocates short-lived
+buffers (about 2.2 GB for a 24 MP full-size render, 0.15 GB for a proxy).
+DevelopFit's runtimeconfig sets `System.GC.ConserveMemory` to 7, and one
+compacting collection runs after preparation, so the process stays close to
+what it holds and the renders in flight: the 7-case Contrast2012 fit peaked at
+3.3 GB of private bytes (12.2 GB before M12), and the whole-group sweep at
+7.0 GB (`docs/develop-fit-memory-2026-12.md`, "M12 result"). No heap limit
+is needed; `DOTNET_GCHeapHardLimit` only caps the heap and turns overcommit
+into an out-of-memory failure.
 
 ## Adopting a fit
 

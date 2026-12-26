@@ -216,3 +216,77 @@ Caveats:
   realigns crops). The memory figures are unaffected.
 - The fallback rates are from the summaries of m11c-tfit, m11c-hfit and the 7-case run.
 - All the files measured are 24 MP, so a different sensor size scales every figure by its pixel count.
+
+## M12 result
+
+M12 (`docs/superpowers/plans/2026-12-25-m12-fit-memory.md`) did proposals #3, #6, #1 with #8, and #2:
+
+- **Task 1 (#3, #6).** `System.GC.ConserveMemory=7` in DevelopFit's runtimeconfig; one compacting, aggressive
+  collection after preparation; the budget counts Stage 3, masks and the decoded reference (`Runner.HeldBytes`).
+- **Task 2 (#1 with #8).** A case held at full size is streamed: only its settings and reference JPEG bytes are kept,
+  and it is prepared and decoded again for every render. Scores are identical.
+- **Task 3 (#2).** Proxies render with `Sharpness` 0 outside detail runs (identity part `proxy-sharpening on|off`).
+
+Deferred: #4 (Half Stage 3), #5 (pooled post-step scratch) and #7 (UInt16 proxy mask), now in `TODO.md`.
+
+### Memory
+
+Measured with `scratchpad\m12-sample.ps1` (the `sample-fit.ps1` method: `WorkingSet64` and `PrivateMemorySize64`
+once a second) on a Release build of `dc2ad2c` (`scratchpad\m12bin`). Both runs rendered on the GPU (`--gpu` auto:
+`Cuda device 'NVIDIA GeForce RTX 3060'`, backend part `GPU (Cuda: NVIDIA GeForce RTX 3060)`), and neither printed a
+GPU fallback note, so the streamed full-size cases rendered on the GPU like the held ones.
+
+The phases are split by `progress.log`: the **scan** runs from process start to the `started` line (it reads the
+XMP of all 266 DNGs, about 62 s), **prepare** to the last `prepared` or `duplicate` line, **fit** to the first
+closing `rendered` line, and **closing** to `finished`. The "before" rows are the section 3 runs' raw samples
+(`memprobe\fit-run`, `memprobe\fit-gpu-conserve7`) split the same way. Section 3 called the first minute of samples
+the prepare phase, which was in fact mostly the scan; its whole-run peak (12.2 GB) and mean candidate time are
+unchanged by the split.
+
+Private bytes, peak / mean, GB. 7-case fit: `--group-contains Contrast2012 --sdr-only --exclude-setting
+LensProfileEnable --limit 2 --proxy 4 --fit Tone.ContrastStrength --iterations 1`.
+
+| 7-case fit | Scan | Prepare | Fit (13 candidates) | Closing | Whole run | Mean candidate | Proxies exact / full |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before, default GC | 4.7 / 3.9 | 10.5 / 5.9 | 11.9 / 7.2 | 9.4 / 8.5 | **12.2** / 6.4 | 9.6 s | 3 / 4 |
+| Before, `DOTNET_GCConserveMemory=7` only | 1.8 / 1.5 | 5.1 / 3.1 | 5.0 / 3.9 | 5.0 / 4.6 | 5.2 / 3.3 | 9.7 s | 3 / 4 |
+| **M12** | 1.8 / 1.5 | **3.1 / 2.2** | **3.3 / 2.1** | 3.0 / 2.6 | **3.3 / 2.0** | **6.8 s** | 5 / 2 (streamed) |
+
+The M12 fit reached the same fitted value (`Tone.ContrastStrength` 0.980633) and the same closing full-size
+MeanDeltaE, 4.2148, and its `results.csv` matches Task 3's run column for column.
+
+The whole Contrast2012 group, `--group-contains Contrast2012 --sdr-only --exclude-setting LensProfileEnable --proxy 4
+--sweep Tone.ContrastStrength=0.207:0.207:0.207`, no `--limit`, default 8 GB budget. Before M12 it could not run:
+the budget stopped the Contrast2012 fits at about case 40 (section 2).
+
+| Whole group, one-value sweep | Scan | Prepare | Sweep (1 candidate) | Whole run |
+|---|---:|---:|---:|---:|
+| Private bytes, peak / mean | 1.8 / 1.7 GB | 6.7 / 3.8 GB | **7.0 / 6.2 GB** | **7.0 / 3.9 GB** |
+| Time | 62 s | 495 s | 85 s (84.5 s candidate) | **642 s (10.7 min)** |
+
+- 125 cases: 121 compared (115 files scored, 6 duplicates scored once), 3 excluded (local adjustments), 1 skipped
+  (the Enhanced-SR reference size differs). MeanDeltaE 4.5651.
+- **21 streamed** (`full:proxy mean dE <v> > 1`, values 1.041 to 1.834) and 100 exact proxies. The streamed cases'
+  reference JPEGs total 376 MB (17.9 MB each on average), and the 100 proxies about 2.7 GB at 27 MB each, so the
+  budget counts about 3.1 GB.
+- Peak working set 6.7 GB. The process stays about 3–4 GB above what it holds during the sweep: the short-lived
+  buffers of the render in progress (cases render one at a time; about 2.2 GB allocated per full-size render) and
+  the committed but free GC space they leave.
+
+No `DOTNET_GCHeapHardLimit` was needed, so `docs/develop-fit.md` no longer suggests one.
+
+### Proxies without sharpening (Task 3)
+
+| Run | Exact / full before | Exact / full after | Fitted value before → after | Closing full-size MeanDeltaE before → after | Fit time |
+|---|---:|---:|---:|---:|---:|
+| 7-case fit (`--limit 2`) | 3 / 4 | 5 / 2 | 0.980633 → 0.980633 | 4.2148 → 4.2148 | — |
+| `--limit 16` (37 cases) | 11 / 25 | 32 / 4 | 0.407091 → 0.616115 | 4.6408 → 4.6413 | 18.9 → 9.3 min |
+
+On the whole group, 100 of 121 proxies pass (83%), against about 28% in the M11 Part B/C fits (section "Summary").
+A proxy without sharpening is a stand-in: in the `--limit 16` fit it moved the fitted value by 0.21 while the closing
+full-size MeanDeltaE moved by 0.0005, because the objective is flat there. The fit's closing full-size run is the
+judge.
+
+Raw outputs: `scratchpad\m12-t4-fit7`, `scratchpad\m12-t4-group` (each with `.samples.csv`, `.stdout.txt`,
+`.stderr.txt`), `scratchpad\m12-phases.py` (the phase split), and Task 3's `scratchpad\m12-t3-fit16-before` and
+`scratchpad\m12-t3-fit16`.
