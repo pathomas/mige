@@ -9,7 +9,7 @@ namespace Mige.Codecs.Dng.Develop.Color;
 /// top-level <c>rdf:Description</c> has <c>crs:PresetType="Look"</c>, as Camera Raw installs its profiles (Adobe
 /// Color and the like). A look named only by its UUID and table digest (Camera Raw's defaults do this, and so does a
 /// packet that leaves the look's curve out) gets its curve from there. The directories are scanned once per set,
-/// in their order; the first preset with a given UUID or table digest wins.
+/// in their order; the first preset with a given UUID or table digest wins. A scan that fails is not cached.
 /// </summary>
 public static class LookPresetCurve
 {
@@ -32,7 +32,7 @@ public static class LookPresetCurve
         ArgumentNullException.ThrowIfNull(directories);
         string[] dirs = [.. directories];
         var index = s_indexes.GetOrAdd(string.Join('\n', dirs),
-            _ => new Lazy<Index>(() => Build(dirs), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            _ => new Lazy<Index>(() => Build(dirs), LazyThreadSafetyMode.PublicationOnly)).Value;
 
         if (Key(uuid) is { } u && index.ByUuid.TryGetValue(u, out var byUuid)) return byUuid;
         if (Key(tableDigest) is { } t && index.ByTable.TryGetValue(t, out var byTable)) return byTable;
@@ -93,7 +93,7 @@ public static class LookPresetCurve
         }
     }
 
-    // "x, y" pairs in 0-255 with x strictly increasing, at least two, not the identity; scaled to 0-1.
+    // "x, y" pairs of finite numbers in 0-255 with x strictly increasing, at least two, not the identity; scaled to 0-1.
     internal static (double X, double Y)[]? Curve(DevelopSettings preset)
     {
         if (!preset.Structured.TryGetValue("ToneCurvePV2012", out var curve) || curve.Items.Count < 2) return null;
@@ -105,6 +105,7 @@ public static class LookPresetCurve
             if (parts.Length != 2
                 || !double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
                 || !double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double y)
+                || !double.IsFinite(x) || !double.IsFinite(y)
                 || x is < 0 or > 255 || y is < 0 or > 255
                 || x <= previous)
             {

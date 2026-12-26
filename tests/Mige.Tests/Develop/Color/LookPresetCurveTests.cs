@@ -79,6 +79,14 @@ public sealed class LookPresetCurveTests : IDisposable
         Assert.Null(LookPresetCurve.Find("CC", null, [_dir]));
     }
 
+    [Fact] public void A_point_that_is_not_a_finite_number_makes_the_curve_none()
+    {
+        Preset("N.xmp", """crs:PresetType="Look" crs:UUID="DD" """, ["0, 0", "NaN, 100", "255, 255"]);
+        Preset("M.xmp", """crs:PresetType="Look" crs:UUID="EE" """, ["0, 0", "128, NaN", "255, 255"]);
+        Assert.Null(LookPresetCurve.Find("DD", null, [_dir]));
+        Assert.Null(LookPresetCurve.Find("EE", null, [_dir]));
+    }
+
     [Fact] public void A_missing_directory_finds_nothing() =>
         Assert.Null(LookPresetCurve.Find(Uuid, Table, [Path.Combine(_dir, "missing")]));
 
@@ -121,5 +129,36 @@ public sealed class LookPresetCurveTests : IDisposable
 
         Assert.Null(plan.Settings.Look!.ToneCurve);
         Assert.Contains("look 'Adobe Color': tone curve not found; install Camera Raw profiles or pass --look-dir", plan.Notes);
+    }
+
+    // Directories that fail only when the preset scan enumerates them, as an unexpected error there would.
+    private sealed class FailingForPresets(string dir) : IReadOnlyList<string>
+    {
+        public int Failures { get; private set; }
+        public int Count => 1;
+        public string this[int index] => dir;
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            if (new System.Diagnostics.StackTrace().ToString().Contains("LookPresetCurve.Find(", StringComparison.Ordinal))
+            {
+                Failures++;
+                throw new InvalidOperationException("scan failed");
+            }
+
+            yield return dir;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [GoldenFact] public void A_failing_preset_scan_is_a_note_and_not_a_failure()
+    {
+        var dirs = new FailingForPresets(_dir);
+        var plan = DevelopRenderer.Plan(Negative.Value, LookPacket(Uuid, Table), new(ApplyXmpDevelop: true, LookDirectories: dirs));
+
+        Assert.Null(plan.Settings.Look!.ToneCurve);
+        Assert.Contains("look 'Invented': installed look presets could not be read: scan failed", plan.Notes);
+        Assert.Equal(1, dirs.Failures);
     }
 }

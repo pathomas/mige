@@ -113,12 +113,23 @@ public static class DevelopRenderer
             {
                 string? uuid = settings.Structured.TryGetValue("Look", out var entry) ? entry.Fields.GetValueOrDefault("UUID") : null;
                 string? table = LookParameters.Read(settings.Packet.Span).GetValueOrDefault("LookTable");
-                var curve = LookPresetCurve.Find(uuid, table, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
+                (double X, double Y)[]? curve = null;
+                bool presetsFailed = false;
+                try
+                {
+                    curve = LookPresetCurve.Find(uuid, table, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
+                }
+                catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    notes.Add($"look '{look.Name}': installed look presets could not be read: {ex.Message}");
+                    presetsFailed = true;
+                }
+
                 if (curve is not null)
                 {
                     look = look with { ToneCurve = curve };
                 }
-                else if (CameraRawDefaults.IsUnprocessedPacket(settings.Packet))
+                else if (!presetsFailed && CameraRawDefaults.IsUnprocessedPacket(settings.Packet))
                 {
                     notes.Add($"look '{look.Name}': tone curve not found; install Camera Raw profiles or pass --look-dir");
                 }
