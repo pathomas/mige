@@ -13,7 +13,8 @@ namespace Mige.DevelopFit;
 /// <param name="Name">The file name without its extension.</param>
 /// <param name="Group">
 /// The active <see cref="ReferenceSet.GroupNames"/>, then the families <c>ToneCurve</c>, <c>Parametric</c>,
-/// <c>HSL</c> and <c>CropAngle</c>, then <c>Look</c>, joined with <c>+</c>, or <c>"none"</c>.
+/// <c>HSL</c> and <c>CropAngle</c>, then <c>Look</c> (a look of the file's own), then <c>Defaults</c> (Camera Raw's
+/// defaults were applied: the file has no <c>crs:ProcessVersion</c>), joined with <c>+</c>, or <c>"none"</c>.
 /// </param>
 /// <param name="ExcludeReason">Why the case is left out of aggregates and fits (a plain run still renders it), or null.</param>
 /// <param name="SidecarNote">What was wrong with the sidecar or the XMP when the settings were read, or null.</param>
@@ -98,7 +99,13 @@ public static class ReferenceSet
 
         var active = GroupNames.Where(n => CameraRawDefaults.IsActive(settings, n)).ToList();
         active.AddRange(Families.Where(f => f.Names.Any(n => CameraRawDefaults.IsActive(settings, n))).Select(f => f.Token));
-        if (settings.Structured.ContainsKey("Look") || settings.GetString("Look") is not null) active.Add("Look");
+        // A file Camera Raw never processed renders with its defaults: "Defaults" names that, in place of their
+        // Adobe Color look, so these files stay apart from looks the user chose.
+        bool defaults = notes.Contains(CameraRawDefaults.UnprocessedNote(false)) || notes.Contains(CameraRawDefaults.UnprocessedNote(true));
+        bool ownLook = (settings.Structured.ContainsKey("Look") || settings.GetString("Look") is not null)
+            && !(defaults && CameraRawDefaults.IsUnprocessedPacket(settings.Packet));
+        if (ownLook) active.Add("Look");
+        if (defaults) active.Add("Defaults");
 
         var local = LocalAdjustments.Where(n => CameraRawDefaults.IsActive(settings, n)).ToList();
 

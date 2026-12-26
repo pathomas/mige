@@ -136,17 +136,29 @@ public sealed class ReferenceSetScanTests : IDisposable
     }
 
     [GoldenFact]
-    public void An_unprocessed_file_gets_the_defaults_look()
+    public void An_unprocessed_file_is_group_defaults()
     {
-        // No settings at all, so Camera Raw's defaults: its Adobe Color look, and Sharpness and colour noise
-        // reduction, which name no group.
+        // No settings at all, so Camera Raw's defaults; their Adobe Color look is not a look of the file's own.
         Dng("a");
 
         var found = Single();
 
-        Assert.Equal("Look", found.Group);
+        Assert.Equal("Defaults", found.Group);
         Assert.Null(found.ExcludeReason);
         Assert.Equal(CameraRawDefaults.UnprocessedNote(hdr: false), found.SidecarNote);
+    }
+
+    [GoldenFact]
+    public void An_unprocessed_file_with_its_own_look_keeps_the_look_token()
+    {
+        Dng("a");
+        File.WriteAllText(Path.Combine(_dir, "a.xmp"), $"""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1">{Look}</rdf:Description>
+            </rdf:RDF></x:xmpmeta>
+            """);
+
+        Assert.Equal("Exposure2012+Look+Defaults", Single().Group);
     }
 
     [GoldenTheory]
@@ -211,7 +223,7 @@ public sealed class ReferenceSetScanTests : IDisposable
 
         var found = Single();
 
-        Assert.Equal("Look", found.Group); // no settings, so Camera Raw's defaults
+        Assert.Equal("Defaults", found.Group); // no settings, so Camera Raw's defaults
         Assert.Null(found.ExcludeReason);
     }
 

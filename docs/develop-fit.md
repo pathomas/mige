@@ -23,9 +23,12 @@ set is `H:\git\dngSharp\tests\testdata`, which must never be written to.
   `Highlights2012`, `Shadows2012`, `Whites2012`, `Blacks2012`, `Vibrance`,
   `Saturation`, `Temperature`, `Tint`, then the families `ToneCurve` (any of
   the four point curves), `Parametric`, `HSL` and `CropAngle`, then `Look`,
-  joined with `+`; `none` otherwise. The settings are the decoder's, so a
-  file Camera Raw never processed (no `crs:ProcessVersion`) is grouped with
-  Camera Raw's defaults under its own settings: `Look` (Adobe Color) at least.
+  then `Defaults`, joined with `+`; `none` otherwise. The settings are the
+  decoder's, so a file Camera Raw never processed (no `crs:ProcessVersion`)
+  gets Camera Raw's defaults under its own settings; its group then ends in
+  `Defaults` (for the reference set's crop-only HDR merges, the whole group),
+  and `Look` appears only for a look of the file's own, not the defaults'
+  Adobe Color.
 - **Excluded:** files with local adjustments Mige cannot reproduce
   (`MaskGroupBasedCorrections`, `GradientBasedCorrections`,
   `CircularGradientBasedCorrections`, `PaintBasedCorrections`,
