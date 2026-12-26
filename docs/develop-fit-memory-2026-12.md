@@ -1,0 +1,218 @@
+# DevelopFit memory analysis (M11, DngSharp.Dng.Sdk 0.2.2)
+
+Analysis only: nothing in `H:\git\mige` or `H:\git\dngSharp` was changed. All measurements were taken on this
+machine (16 logical CPUs, 48 GB RAM, RTX 3060 12 GB) with the frozen build `scratchpad\m11c5bin` and a probe that
+links the same DLLs.
+
+## Summary
+
+1. **Proxy 4 mostly isn't used: most cases are held at full size.** The fit holds a case at full size
+   whenever its proxy render is more than 1.0 mean ΔE from the downscaled full render. In the Part B/C runs that
+   happened to **25 of 34** cases (m11c-tfit), **39 of 56** (m11c-hfit) and 4 of 7 in my small run. A full-size case
+   holds **366 MB**, a proxy **27 MB**. So about 95% of the prepared memory is fallbacks, and that is why the 8 GB
+   budget stopped at case 40. The main reason a proxy fails the check is **`SharpenStep`**. Taking it out of the
+   proxy-versus-full comparison lowers the proxy error by 35 to 55%; the base render alone is usually under 0.6 ΔE.
+2. **The process uses far more memory than the prepared data, and the difference is GC garbage, not native
+   memory.** In a 7-case fit (about 1.55 GB live) private bytes peaked at **12.2 GB** (GPU or CPU, same figure).
+   `DOTNET_GCConserveMemory=7` cut the peak to **5.2 GB** with the same results and +1% time. A compacting
+   aggressive GC brings private bytes down to the live heap. Each full-size render allocates **about 2.1 GB** of
+   short-lived arrays: about 1.8 GB in Mige's post steps and 0.34 GB in dngSharp's CPU render.
+3. **The budget estimate counts Stage 3 only.** It leaves out the transparency mask and the held reference, so it
+   is 25% low for a full-size case and 37% low for a proxy. It also says nothing about the GC overhead above.
+
+## 1. What one prepared negative holds
+
+Measured by reflection over the object graph: every array reachable from each `PreparedNegative` field is counted
+once, with its length × element size. Shared objects are counted only against the full negative. All the files
+measured are 24 MP (6000×4000), which is typical of the set. The HDR merges carry an 8-bit transparency mask; the
+Enhanced-NR files do not.
+
+| Buffer | Full size (proxy 1) | Proxy ×4 | Theoretical minimum at ×4 | Notes |
+|---|---:|---:|---:|---|
+| `Stage3` (linear camera RGB, Float32, planar) | **274.7 MB** | **17.2 MB** | 17.2 MB (W/4·H/4·3·4 B) | Already a cropped copy; no ActiveArea/raw buffers survive `Prepare` |
+| `Mask` (transparency, UInt8 in the file) | 22.9 MB | **5.7 MB** | 1.4 MB as UInt8 / 2.9 MB as UInt16 | `ProxyNegative.BoxAverage` widens it to Float32, so only a 4× reduction |
+| `SemanticMasks` | 0 | 0 | — | None in the files measured; when present they are resampled to the proxy frame |
+| `Profile` (matrices, HueSat/look tables, tone curve) | 0.08 MB | shared | — | Negligible |
+| `Xmp` packet | 0.012 MB | shared | — | Negligible |
+| `Shared` (DngShared) | ~0 | shared | — | Negligible |
+| **Negative total** | **297.6 MB** (274.8 MB without a mask) | **22.9 MB** (17.2 MB without a mask) | 18.6–20.1 MB | |
+| Held reference (`DecodedImage` RGB8) | **68 MB** (64–69 MB) | **4.3 MB** | 4.3 MB | Only the proxy-size reference is kept for a proxy; a fallback keeps the full JPEG decoded |
+| **Held per case** | **≈366 MB** | **≈27.2 MB** | ≈23–24 MB | |
+
+Other observations:
+
+- The proxy does **not** keep the full negative alive. The walk found only the tiny `Profile`, `Shared`, `Xmp` and
+  `SemanticMasks` objects shared between them.
+- After `Prepare` the retained heap is +277 to +348 MB, against 275 to 298 MB walked. The difference, at most about
+  50 MB, is ArrayPool-retained buffers and other small objects.
+- `Prepare` allocates about **0.9–1.0 GB** of transient memory per 24 MP file and takes 0.4–0.9 s.
+- The settings and plan objects are small: `Plan` allocates 15 MB of transient memory per render.
+
+Files: IMG_0914-HDR, IMG_1471-HDR, IMG_8251-HDR, IMG_0931-HDR-Enhanced-SR and IMG_0767-Enhanced-NR. The figures
+are in `graph1.txt` and `graph2.txt`. The Enhanced-SR file's reference JPEG is 7873×11809 (266 MB decoded), while its
+Stage 3 is 24 MP.
+
+## 2. The budget estimate and measured reality
+
+The code is in `tools/DevelopFit/Runner.cs`, `PrepareProxies`, lines 498–506:
+
+```csharp
+long factor = ReferenceEquals(held.Negative, negative) ? 1 : options.Proxy;
+bytes += (long)negative.Stage3.Bounds.W * negative.Stage3.Bounds.H * 3 * sizeof(float) / (factor * factor);
+if (bytes > limits.MemoryBudgetBytes) throw new UsageException(...)
+```
+
+It counts Stage 3 only, at factor 1 for a fallback. Here is how it compares with what is measured:
+
+| | Estimate | Measured live | Ratio |
+|---|---:|---:|---:|
+| Proxy case (×4, with a mask) | 17.2 MB | 27.2 MB | 1.58 (−37%) |
+| Full-size fallback | 274.7 MB | 366 MB | 1.33 (−25%) |
+| Hold test, 10 cases (6 full and 4 proxy) | 1717 MB | 2389 MB heap (it includes the last case's transient full negative, about 370 MB) | ≈1.2–1.4 |
+| Hold test, private bytes, default GC | — | **5619 MB** | 3.3× the estimate |
+| 7-case fit (4 full, 3 proxy): estimate 1.15 GB, live ≈1.55 GB | — | private peak **12.2 GB** (default GC) / **5.2 GB** (ConserveMemory=7) | 10.6× / 4.5× |
+
+How the observed failure comes about: at a 72% fallback rate the estimate averages 0.72 × 275 + 0.28 × 17 = 203 MB
+per case, and 8 GB / 203 MB = **40 cases**. That is exactly where m11b-fit (case 40 of 70) and m11b-fit2 (case 41)
+stopped.
+
+## 3. Other resident memory during a fit
+
+- **Reference images.** A proxy holds the 4.3 MB proxy reference, and the full reference is dropped. A fallback
+  holds the full 68 MB RGB8 reference. Nothing is kept as Lab or float: `ColorMetrics.Compare` converts per row and
+  allocates only about 1–5 MB per call.
+- **Render buffers per candidate.** This is the dominant transient, allocated anew for every case of every
+  candidate (`alloc.txt`, CPU render of IMG_0914-HDR):
+
+  | Phase | 24 MP full size | Proxy ×4 |
+  |---|---:|---:|
+  | `DevelopRenderer.Plan` | 15 MB | 15 MB |
+  | `DngRenderer.RenderRgb8` (CPU, dngSharp) | 344 MB | 22 MB |
+  | `CropStep` | 67 MB | 4 MB |
+  | `ColorNoiseStep` | **788 MB** | 49 MB |
+  | `LocalToneStep` | **517 MB** | 32 MB |
+  | `SharpenStep` | **427 MB** | 27 MB |
+  | **Total per render** | **2158 MB** | 154 MB |
+
+  On the GPU path the dngSharp part shrinks to the 69 MB result array, and the post steps (on the CPU) stay the
+  same. There is no white-balance Stage 3 copy in these files (`WB copy False`). When a file has white-balance
+  gains, `ProfileEdits.ApplyGains` adds a full Stage 3 copy, 275 MB, per render.
+- **Scores.** `scores.csv` and the list of `ImageComparison` objects are negligible.
+- **GC heap against native memory.** With an aggressive compacting GC after each case, private bytes equal the live
+  heap to within 2–4% (2476 MB private against 2387 MB heap for 10 held cases). So native memory (SkiaSharp, libjxl,
+  ILGPU and CUDA host memory) is negligible. Everything above the live heap is committed but free GC memory: the
+  gen0 and LOH budgets and free regions left by the 2 GB of garbage per full-size render. LOH fragmentation shown by
+  `GCMemoryInfo.FragmentedBytes` is only 50–800 MB. The bulk is free space the default workstation GC keeps
+  committed because 48 GB of RAM is available.
+
+  | 10 held cases (`hold`) | Heap | Private | Committed |
+  |---|---:|---:|---:|
+  | Default (workstation, concurrent) | 2389 MB | 5619 MB | 5498 MB |
+  | `DOTNET_GCConserveMemory=7` | 2382 MB | 4750 MB | 3236 MB |
+  | `DOTNET_gcServer=1` | 2381 MB | 4780 MB | 3636 MB (peak 5778) |
+  | `DOTNET_GCHeapHardLimit=0x700000000` | 2389 MB | 5560 MB | 5454 MB (no effect) |
+  | Aggressive compacting GC after each case | 2387 MB | **2476 MB** | 2390 MB |
+
+  The aggressive compacting GC takes 120–240 ms with about 0.5 GB live.
+
+  | 7-case fit (real DevelopFit, `--limit 2`, Contrast2012 group) | Prepare phase peak / mean | Fit phase peak / mean | Mean candidate time |
+  |---|---:|---:|---:|
+  | GPU, default GC | 4.7 / 3.7 GB | **12.2** / 6.8 GB | 9.6 s |
+  | CPU (`--gpu off`), default GC | 4.6 / 3.7 GB | 12.2 / 7.2 GB | 13.6 s |
+  | GPU, `DOTNET_GCConserveMemory=7` | **1.9** / 1.6 GB | **5.2** / 3.6 GB | 9.7 s |
+
+  All three runs reached the same fitted value and the same final MeanDeltaE of 4.2148.
+
+## 4. Does proxy 4 reduce every large buffer by 16×?
+
+- **Stage 3:** yes, by 16×. The proxy is built from the prepared Stage 3, and the full negative is released after
+  the proxy decision.
+- **Transparency mask:** no, only by 4×. It is widened from UInt8 to Float32: 22.9 → 5.7 MB.
+- **Reference:** yes, by 16× for proxies (68 → 4.3 MB).
+- **Semantic masks:** resampled to the proxy frame (none in the files measured).
+- **Raw mosaic and Stage 1/2:** never retained. `Prepare` drops them, and `ImageCrop.Crop` copies the crop.
+- **The real exception is the fallback.** About 70–74% of the cases in the Part B/C fits are kept wholly at full
+  size: negative and reference, 366 MB each. That is where the memory goes.
+- **During preparation** each case also briefly holds the full negative, the full reference, the full render and
+  about 1 GB of `Prepare` garbage, whatever the proxy factor.
+
+**Why the proxies fail** (`steps.txt`, `steps2.txt`, `steps-x2.txt`). This is the mean ΔE of the proxy render
+against the downscaled full render after each post step, uncropped and aligned:
+
+| File | Base render | +ColorNoise | +LocalTone | +Sharpen (what the check sees) | Proxy without Sharpen vs full with it | Same at ×2 (with / without Sharpen) |
+|---|---:|---:|---:|---:|---:|---:|
+| IMG_0914-HDR | 1.134 | 0.988 | 0.976 | **1.898** | 1.250 | 1.060 / 1.215 |
+| IMG_0947-HDR | 1.450 | 1.303 | 1.292 | **2.217** | 1.607 | 1.174 / 1.440 |
+| IMG_8914-HDR | 0.546 | 0.578 | 0.593 | **2.016** | 1.182 | 1.250 / 1.654 |
+| IMG_1864-HDR | 0.424 | 0.457 | 0.471 | **1.567** | **0.834** | 1.007 / 1.214 |
+| IMG_8494-HDR | 0.315 | 0.358 | 0.368 | **1.270** | **0.676** | 0.764 / 0.877 |
+| IMG_0989-HDR | 0.401 | 0.428 | 0.424 | **1.236** | **0.793** | 0.798 / 1.024 |
+| IMG_8251-HDR (passes) | 0.118 | 0.245 | 0.245 | 0.567 | — | — |
+
+Sharpening adds 0.4–1.4 ΔE to the proxy error. A sharpened proxy is not the downscale of a sharpened full image:
+at factor 4 the box average all but cancels the full-size sharpening.
+
+## 5. Ranked proposals
+
+Per-case figures are for 24 MP files. "Cases at 8/16 GB" is what the budget check would allow, given as the
+current estimator / an honest estimator (Stage 3 + mask + reference). The current mix is about 72% fallbacks,
+which today allows **40 / 80** cases (honest: 30 / 60).
+
+| # | Proposal | Saving | Cases at 8 / 16 GB | Effort | Fidelity risk | dngSharp? |
+|---|---|---|---|---|---|---|
+| 1 | **Stream the fallback cases.** Keep only the case (path and settings) and re-`Prepare` it for each candidate; keep its full reference (68 MB), or reload the JPEG too. Proxies stay held. | 298 MB per fallback (366 → 68 MB), or 366 MB if the JPEG is reloaded | Keeping the full reference: 56.5 MB per case on average, so 145 / 290 cases (the whole set of 266 is ≈15 GB). Holding the reference as JPEG bytes (#8): ≈15 MB per case, whole set ≈3.9 GB. Reloading the JPEG: whole set ≈2.0 GB. | Small to medium (Runner `Prepared` plus `Evaluate`) | **None.** `Prepare` is deterministic, so the render is bit-identical. | No |
+|   | *Time cost* | +0.4–0.9 s per fallback per candidate for `Prepare`, +0.3–0.4 s for the JPEG. A GPU full-size case costs about 2.1 s per candidate, so +30–60% per fallback, about +25–40% on a fit with 70% fallbacks. | | | | |
+| 2 | **Make proxies pass more often.** For example, leave `SharpenStep` out of the proxy renders (DevelopFit only; keep it for sharpening fits), and/or try factor 2 when factor 4 fails. | 339 MB per case converted (366 → 27 MB). Measured: 3 of 6 failing files drop under 1.0 without Sharpen. | If half the fallbacks convert (72% → 36%): 74 / 148 (honest 55 / 110). If all convert: the whole set, ≈7.2 GB live. | Small | **Medium.** The proxy render is no longer DngDevelop's render with the same steps, though the same ≤1.0 ΔE check still guards each case. Unsuitable for Detail.* fits. | No |
+| 3 | **GC configuration.** `System.GC.ConserveMemory=7` in DevelopFit's runtimeconfig (or `DOTNET_GCConserveMemory=7`), plus one `GC.Collect(2, Aggressive, blocking, compacting)` with `LargeObjectHeapCompactionMode.CompactOnce` after preparation (120–240 ms). | Process peak 12.2 → 5.2 GB (−57%) and mean 6.8 → 3.6 GB in the 7-case fit; private bytes ≈ live after the explicit GC (5.6 → 2.5 GB in the 10-case hold). | No change to the estimate. Process memory falls from ≈ live + 10 GB to ≈ live + 3.5 GB, which is what makes a 16 GB budget actually fit in RAM. | Trivial | None (results identical; +1% time) | No |
+| 4 | **Compact full-size Stage 3 as Half** (float16) for fallbacks that remain: expand it into one reusable Float32 `SimpleImage` per size before each render (`PreparedNegative.WithStage3`). | 137 MB per fallback (366 → 229 MB); 8.6 MB per proxy | 81 / 162 if the estimate counts Half (honest 48 / 96) at 72% fallbacks | Medium | **Low but not zero.** Relative input error ≤ 2⁻¹¹. Not bit-exact, so a few 8-bit codes will move. The fit would no longer render exactly what DngDevelop renders. ushort is worse: it clips the HDR values above 1. | No |
+| 5 | **Pool the post-step scratch** (`ColorNoiseStep` 788 MB, `LocalToneStep` 517 MB, `SharpenStep` 427 MB, `CropStep` 67 MB per 24 MP render): ArrayPool or per-size scratch for the float planes in `PostPixels`, `GuidedFilter` and `GaussianBlur`, still never mutating the input. | About 1.7 of the 2.16 GB allocated per full-size render (about 110 of 154 MB per proxy render) | No change to held memory; cuts the GC churn behind the overhead in #3 (mostly redundant with #3) | Medium (several steps; Mige.Codecs.Dng) | None if the arithmetic is unchanged; the golden tests guard it | No (the 344 MB in dngSharp's CPU render would need dngSharp) |
+| 6 | **Honest budget estimate:** count `Stage3.Buffer` + `Mask.Buffer` + `Reference.Pixels` (+ semantic masks), and say in the message that the GC needs headroom. | None; it stops a 25–37% underestimate | The count falls to the honest figures, so `--memory-budget` means what it says | Trivial | None | No |
+| 7 | **Proxy mask as UInt16** (or UInt8) instead of Float32 in `ProxyNegative.BoxAverage` (`MaskCompositor` accepts UInt8/UInt16/Float32). | 2.9 MB per proxy with a mask (27.2 → 24.4 MB, −11%); 4.3 MB as UInt8 | Matters once proxies dominate: all-proxy 300 → 335 cases at 8 GB | Trivial | Practically none with UInt16 (error < 1e-5); UInt8 quantises alpha to 1/255 | No (check that the GPU backend accepts a UInt16 mask) |
+| 8 | **Hold the fallback's reference as JPEG bytes** (≈10 MB) and decode it per candidate | 58 MB per fallback | Estimate unchanged (40 / 80); honest 35 / 71. On its own it is small; it matters combined with #1. | Small | None | No |
+| — | Downscale before `Prepare` | None to held memory: the full negative is already released for proxies. It would only cut the ≈1 GB `Prepare` transient and time. | — | Large | Unknown: the proxy would then differ from the current Stage 3 average | **Yes** (`Prepare` is monolithic). Out of bounds. |
+| — | Server GC, `GCHeapAffinitize` | Server GC: 5.6 → 4.8 GB private in the hold test, the same peak, more threads; Affinitize applies only to Server GC | — | — | — | No; not recommended over #3 |
+| — | `GCHeapHardLimit` (the current 0x700000000) | None. It is a cap, not a reduction: identical numbers at 28 GB. A lower cap only turns overcommit into OutOfMemory. | — | — | — | No |
+
+**Recommended order:**
+
+1. **#3 and #6.** Both are minutes of work. #3 halves the real footprint at once, and #6 makes the budget truthful.
+2. **#1.** It removes the case limit without changing a single rendered bit, at about +30% fit time.
+3. **#2,** if fit time matters more than strict proxy fidelity: it lowers both memory and time.
+4. **#4, #5, #7 and #8** are secondary.
+
+With #1 (references held as JPEG bytes, #8) and #3, the whole Contrast2012 group (70 cases) needs about 1 GB of prepared data. The whole set needs about 3.9 GB, which fits comfortably in an 8 GB budget.
+
+## Reproduce
+
+The harness is `<scratch>\memprobe\`:
+
+- `Program.cs` and `memprobe.csproj` reference the DLLs of `scratchpad\m11c5bin`. Copy the libjxl and SkiaSharp
+  native DLLs next to the exe.
+- `sample-fit.ps1` runs the frozen DevelopFit and samples `WorkingSet64` and `PrivateMemorySize64` once a second.
+
+```powershell
+cd <scratch>\memprobe
+dotnet build -c Release -o bin; Copy-Item ..\m11c5bin\runtimes\win-x64\native\*.dll bin\
+$T='H:\git\dngSharp\tests\testdata'
+bin\memprobe.exe graph 4 $T\IMG_0914-HDR.dng $T\IMG_0767-Enhanced-NR.dng      # per-buffer table, full and proxy, render allocations
+bin\memprobe.exe steps 4 $T\IMG_0914-HDR.dng ...                              # proxy error after each post step (also: steps 2)
+bin\memprobe.exe alloc 1 $T\IMG_0914-HDR.dng; bin\memprobe.exe alloc 4 ...    # allocation per render phase, prepare/JPEG time
+bin\memprobe.exe hold 4 10 (Get-Content files10.txt)                          # hold 10 cases as the fit does (proxy if dE <= 1)
+$env:DOTNET_GCConserveMemory='7'; bin\memprobe.exe hold 4 10 ...              # likewise with DOTNET_gcServer=1, DOTNET_GCHeapHardLimit, MEMPROBE_AGGRESSIVE=1
+.\sample-fit.ps1 run; .\sample-fit.ps1 cpu --gpu off                          # the real fit, sampled
+$env:DOTNET_GCConserveMemory='7'; .\sample-fit.ps1 gpu-conserve7
+```
+
+The fit in `sample-fit.ps1` is: `DevelopFit H:\git\dngSharp\tests\testdata --out <scratch> --group-contains
+Contrast2012 --sdr-only --exclude-setting LensProfileEnable --limit 2 --proxy 4 --fit Tone.ContrastStrength
+--iterations 1` (7 cases).
+
+Raw outputs are in the same folder: `graph*.txt`, `steps*.txt`, `alloc.txt`, `hold-*.txt`, `fit-*.samples.csv` and
+the `fit-*` folders.
+
+Caveats:
+
+- `hold` decides proxy against full on uncropped downscales, so its ΔE values differ from the fit's (which
+  realigns crops). The memory figures are unaffected.
+- The fallback rates are from the summaries of m11c-tfit, m11c-hfit and the 7-case run.
+- All the files measured are 24 MP, so a different sensor size scales every figure by its pixel count.
