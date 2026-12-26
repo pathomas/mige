@@ -498,9 +498,11 @@ gives. What counts is what a case really keeps:
   18 MB for the set's 24 MP references) are kept, and it is prepared and
   decoded again for every render.
   `Prepare` is deterministic, so the scores are identical to holding it; the
-  cost is time, about 0.4–0.9 s of `Prepare` and 0.3–0.4 s of JPEG decode per
-  full-size case per candidate (+30–60% on that case, about +25–40% on a fit
-  where most cases are full size).
+  cost is time. The memory analysis estimates about 0.4–0.9 s of `Prepare` and
+  0.3–0.4 s of JPEG decode per full-size case per candidate (+30–60% on that
+  case, about +25–40% on a fit where most cases are full size; estimate, section 5
+  of `docs/develop-fit-memory-2026-12.md`). M12 did not measure this cost
+  separately.
 
 Proxies that pass the check without sharpening (see "Proxies") are the
 common case, so the budget is rarely the limit now: M12 measured the whole
@@ -512,10 +514,13 @@ cases, 21 of them streamed) as a one-value sweep within the default 8 GB, in
 The process needs more than the budget: each render allocates short-lived
 buffers (about 2.2 GB for a 24 MP full-size render, 0.15 GB for a proxy).
 DevelopFit's runtimeconfig sets `System.GC.ConserveMemory` to 7, and one
-compacting collection runs after preparation, so the process stays close to
-what it holds and the renders in flight: the 7-case Contrast2012 fit peaked at
-3.3 GB of private bytes (12.2 GB before M12), and the whole-group sweep at
-7.0 GB (`docs/develop-fit-memory-2026-12.md`, "M12 result"). No heap limit
+compacting collection runs after preparation. The process still runs above the
+budget: on the whole Contrast2012 sweep the budget counted about 3.1 GB of held
+data, while the process averaged 3.9 GB and peaked at 7.0 GB of private bytes,
+so it sits 3–4 GB above what the budget counts (the renders in flight and the
+free GC space they leave). Size `--memory-budget` with that headroom in mind.
+The 7-case Contrast2012 fit peaked at 3.3 GB of private bytes (12.2 GB before
+M12). See `docs/develop-fit-memory-2026-12.md`, "M12 result". No heap limit
 is needed; `DOTNET_GCHeapHardLimit` only caps the heap and turns overcommit
 into an out-of-memory failure.
 

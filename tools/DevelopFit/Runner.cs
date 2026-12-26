@@ -381,7 +381,7 @@ public static class Runner
     /// A case held for a sweep or fit: its proxy (or full negative) and the reference of the same size. A streamed
     /// case (<see cref="RunnerSettings.StreamFullSize"/>) has neither, only <see cref="ReferenceJpeg"/>.
     /// </summary>
-    /// <param name="Settings">For a proxy of a cropped file, without the crop: see <paramref name="Crop"/>.</param>
+    /// <param name="Settings">For a proxy: without the crop (see <paramref name="Crop"/>) and, when <see cref="Unsharpened"/>, with <c>Sharpness</c> 0.</param>
     /// <param name="Crop">What to keep of the render, in its pixels, or null for all of it.</param>
     private sealed record Prepared(
         ReferenceCase Case, PreparedNegative? Negative, DevelopSettings Settings, DecodedImage? Reference, PixelArea? Crop)

@@ -261,7 +261,8 @@ are in the git-ignored `.superpowers/*-rulings-and-deferred.md` files.
   full-size cases are streamed (their JPEG bytes held, about 18 MB each) and
   most proxies pass once they render without sharpening (the whole
   Contrast2012 group, 121 cases, ran at 8 GB; `docs/develop-fit-memory-2026-12.md`,
-  "M12 result"). 40 of 168 tone files got worse at M9, and the small tone groups did (3.21 → 3.69, 5.36 → 5.56).
+  "M12 result"). 40 of 168 tone files got worse at M9, and the small tone
+  groups did (3.21 → 3.69, 5.36 → 5.56).
 - [ ] **DevelopFit memory, deferred from M12** (`docs/develop-fit-memory-2026-12.md`,
   section 5; per-case figures for 24 MP files):
   - [ ] #4 **Half Stage 3**: hold a full-size Stage 3 as float16 and expand it
