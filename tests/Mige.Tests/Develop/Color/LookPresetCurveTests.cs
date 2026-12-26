@@ -158,6 +158,41 @@ public sealed class LookPresetCurveTests : IDisposable
         Assert.Equal(Expected, LookPresetCurve.Find(Uuid, null, [_dir]));
     }
 
+    // Concurrent first callers for one directory set share one scan: the first read waits (up to a second) for a
+    // second scan to start, which with a scan per caller it would, and the preset is read once.
+    [Fact] public void Concurrent_first_callers_scan_once()
+    {
+        Preset("Invented.xmp", $"""crs:PresetType="Look" crs:UUID="{Uuid}" """, Points);
+        string[] dirs = [_dir, Path.Combine(_dir, "concurrent")]; // a set of its own, scanned only here
+        int reads = 0;
+        using var second = new ManualResetEventSlim();
+        var original = LookPresetCurve.ReadAllBytes;
+        LookPresetCurve.ReadAllBytes = file =>
+        {
+            if (!file.StartsWith(_dir, StringComparison.OrdinalIgnoreCase)) return original(file);
+            if (Interlocked.Increment(ref reads) > 1) second.Set();
+            else second.Wait(TimeSpan.FromSeconds(1));
+            return original(file);
+        };
+        try
+        {
+            using var start = new Barrier(4);
+            var callers = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(() =>
+            {
+                start.SignalAndWait();
+                return LookPresetCurve.Find(Uuid, null, dirs);
+            }, TaskCreationOptions.LongRunning)).ToArray();
+            Task.WaitAll(callers);
+
+            Assert.All(callers, c => Assert.Equal(Expected, c.Result));
+            Assert.Equal(1, reads);
+        }
+        finally
+        {
+            LookPresetCurve.ReadAllBytes = original;
+        }
+    }
+
     [GoldenFact] public void A_failing_preset_scan_is_a_note_and_not_a_failure()
     {
         Preset("Invented.xmp", $"""crs:PresetType="Look" crs:UUID="{Uuid}" crs:LookTable="{Table}" """, Points);

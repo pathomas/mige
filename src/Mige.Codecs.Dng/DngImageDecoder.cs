@@ -92,7 +92,7 @@ public sealed class DngImageDecoder : IImageDecoder
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var prepared = DngDevelop.Prepare(stream);
+        var prepared = DngDevelop.Prepare(stream, out bool floatingPoint);
 
         // Each note at most once per file: a step or the plan may report the same problem twice.
         // With a source path every note names the file, since batch mode interleaves files.
@@ -103,7 +103,7 @@ public sealed class DngImageDecoder : IImageDecoder
             if (_diagnostics is { } sink && noted.Add(message)) sink(prefix + message);
         }
 
-        var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, Note) : DevelopSettings.Empty;
+        var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, floatingPoint, Note) : DevelopSettings.Empty;
 
         // The file name seeds the grain; a stream with no path keeps the caller's SourceName.
         var options = string.IsNullOrEmpty(context.SourcePath) ? _options

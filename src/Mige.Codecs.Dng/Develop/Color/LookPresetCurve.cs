@@ -34,8 +34,20 @@ public static class LookPresetCurve
     {
         ArgumentNullException.ThrowIfNull(directories);
         string[] dirs = [.. directories];
-        var index = s_indexes.GetOrAdd(string.Join('\n', dirs),
-            _ => new Lazy<Index>(() => Build(dirs), LazyThreadSafetyMode.PublicationOnly)).Value;
+        string key = string.Join('\n', dirs);
+        // One scan per set, however many callers come first; they wait for it. A Lazy in this mode caches an
+        // exception, so a failed scan's entry is removed (only that one, should a later scan have replaced it).
+        var lazy = s_indexes.GetOrAdd(key, _ => new Lazy<Index>(() => Build(dirs), LazyThreadSafetyMode.ExecutionAndPublication));
+        Index index;
+        try
+        {
+            index = lazy.Value;
+        }
+        catch
+        {
+            s_indexes.TryRemove(new KeyValuePair<string, Lazy<Index>>(key, lazy));
+            throw;
+        }
 
         if (Key(uuid) is { } u && index.ByUuid.TryGetValue(u, out var byUuid)) return byUuid;
         if (Key(tableDigest) is { } t && index.ByTable.TryGetValue(t, out var byTable)) return byTable;

@@ -1,5 +1,6 @@
 using System.Text;
 using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Tests.Support;
 
@@ -120,7 +121,8 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Equal([Note], notes);
     }
 
-    [Fact] public void A_null_source_gets_the_defaults_without_hdr()
+    // Only the path overload, which reads the flag from the file, has nothing to read it from here.
+    [Fact] public void A_null_source_with_the_flag_unknown_gets_the_defaults_without_hdr()
     {
         var notes = new List<string>();
         var s = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, notes.Add);
@@ -128,6 +130,80 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         AssertDefaults(s);
         Assert.False(s.TryGetDouble("HDREditMode", out _));
         Assert.Equal([Note], notes);
+    }
+
+    [Fact] public void The_given_flag_decides_without_a_source()
+    {
+        var notes = new List<string>();
+        var hdr = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, floatingPoint: true, notes.Add);
+        var sdr = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, floatingPoint: false, notes.Add);
+
+        AssertDefaults(hdr);
+        Assert.Equal(1, hdr.GetDouble("HDREditMode", 0));
+        AssertDefaults(sdr);
+        Assert.False(sdr.TryGetDouble("HDREditMode", out _));
+        Assert.Equal([HdrNote, Note], notes);
+    }
+
+    // The given flag wins over the file: the decoder passes what it parsed and the file is not opened again.
+    [GoldenFact] public void The_given_flag_is_used_instead_of_the_file()
+    {
+        var s = XmpSidecar.ReadSettings(GoldenData.SamplePath("02_jxl_linear_raw_float"), Packet(CropOnly), floatingPoint: false, _ => { });
+        Assert.False(s.TryGetDouble("HDREditMode", out _));
+    }
+
+    [GoldenFact] public void Prepare_reports_the_floating_point_flag()
+    {
+        foreach (var (sample, expected) in new[] { ("02_jxl_linear_raw_float", true), ("01_jxl_linear_raw_integer", false) })
+        {
+            using var file = File.OpenRead(GoldenData.SamplePath(sample));
+            DngDevelop.Prepare(file, out bool floatingPoint);
+            Assert.Equal(expected, floatingPoint);
+        }
+    }
+
+    // A stream decode has no path to reopen; the decoder's own parse still gives HDR editing.
+    [GoldenFact] public void A_float_dng_decoded_from_a_stream_gets_hdr_editing()
+    {
+        var notes = new List<string>();
+        var decoder = new DngImageDecoder(acceleratedBackend: null, notes.Add,
+            new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []));
+        // A floating-point sample with no Camera Raw settings, copied into memory so that only the stream reaches the
+        // decoder.
+        using var stream = new MemoryStream(File.ReadAllBytes(GoldenData.SamplePath("14_hdr_sdr_profiles")));
+        decoder.Decode(stream, new Mige.Core.DecodeContext());
+
+        Assert.Contains("Dng decoder: " + HdrNote, notes);
+    }
+
+    // The defaults themselves report nothing as not applied or unrecognised, SDR and HDR. No look directories, so
+    // the result does not depend on the presets installed here: only the defaults' note and the Adobe Color look's
+    // missing table and curve may be noted.
+    [GoldenTheory]
+    [InlineData("21_orientation_1", false)]
+    [InlineData("01_jxl_linear_raw_integer", false)]
+    [InlineData("02_jxl_linear_raw_float", true)]
+    [InlineData("14_hdr_sdr_profiles", true)]
+    public void The_defaults_leave_nothing_unapplied(string sample, bool floatingPoint)
+    {
+        using var file = File.OpenRead(GoldenData.SamplePath(sample));
+        var negative = DngDevelop.Prepare(file);
+        var notes = new List<string>();
+        var settings = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, floatingPoint, notes.Add);
+        DngDevelop.Render(negative, settings, new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []), backend: null, notes.Add);
+
+        string[] allowed =
+        [
+            floatingPoint ? HdrNote : Note,
+            "look 'Adobe Color': tone curve not found; install Camera Raw profiles or pass --look-dir",
+            "look 'Adobe Color': table not found (digest E1095149FDB39D7A057BAB208837E2E1); install Camera Raw profiles or pass --look-dir",
+        ];
+        Assert.DoesNotContain(notes, n => n.StartsWith("Camera Raw settings not applied", StringComparison.Ordinal));
+        Assert.DoesNotContain(notes, n => n.StartsWith("unrecognised Camera Raw settings", StringComparison.Ordinal));
+        // On a small sample the default colour noise radius rounds to 0, which is a note of its own (not a setting
+        // left out).
+        Assert.All(notes.Where(n => !n.StartsWith("colour noise reduction: radius rounds to 0", StringComparison.Ordinal)),
+            n => Assert.Contains(n, allowed));
     }
 
     [Fact] public void A_processed_file_is_unchanged()

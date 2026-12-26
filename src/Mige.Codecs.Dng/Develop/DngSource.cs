@@ -24,19 +24,38 @@ public static class DngSource
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var stream = new DngStream(file, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
-            var container = DngContainer.Parse(stream);
-            if (container.MainIndex < 0 || container.MainIndex >= container.AllIfds.Count) return false;
-            var entry = container.AllIfds[container.MainIndex].Find(DngTagCode.SampleFormat);
-            return entry is not null && FirstValue(stream, entry, container.Header.BigEndian) == FloatingPoint;
+            return IsFloatingPoint(stream, DngContainer.Parse(stream));
         }
         // Only what a missing, unreadable or malformed file gives (end of stream is an IOException); a bug in the
         // caller or the parser surfaces instead of quietly making the file SDR.
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
-                                       or ArgumentException or DngException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return false;
         }
     }
+
+    /// <summary>
+    /// The same test on a container already parsed from <paramref name="stream"/>, as the decoder has one: false when
+    /// the tag cannot be read.
+    /// </summary>
+    public static bool IsFloatingPoint(DngStream stream, DngContainer container)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(container);
+        try
+        {
+            if (container.MainIndex < 0 || container.MainIndex >= container.AllIfds.Count) return false;
+            var entry = container.AllIfds[container.MainIndex].Find(DngTagCode.SampleFormat);
+            return entry is not null && FirstValue(stream, entry, container.Header.BigEndian) == FloatingPoint;
+        }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            return false;
+        }
+    }
+
+    private static bool IsUnreadable(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException or DngException;
 
     // SampleFormat has one value per sample (three in a linear raw DNG, which no longer fits inline); all
     // samples of a DNG share one format, so the first one is read.

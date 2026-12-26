@@ -25,13 +25,22 @@ public static class DngDevelop
     /// (decode, opcodes, linearize, demosaic, crop, masks). The stream is left open.
     /// </summary>
     /// <exception cref="MigeConversionException">The file cannot be read.</exception>
-    public static PreparedNegative Prepare(Stream dng)
+    public static PreparedNegative Prepare(Stream dng) => Prepare(dng, out _);
+
+    /// <summary>
+    /// <see cref="Prepare(Stream)"/>, also giving whether the main image is floating point
+    /// (<see cref="DngSource.IsFloatingPoint(DngStream, DngContainer)"/>), read from the same parse, for
+    /// <see cref="XmpSidecar.ReadSettings(string?, ReadOnlyMemory{byte}, bool, Action{string})"/>.
+    /// </summary>
+    /// <exception cref="MigeConversionException">The file cannot be read.</exception>
+    public static PreparedNegative Prepare(Stream dng, out bool floatingPoint)
     {
         ArgumentNullException.ThrowIfNull(dng);
         try
         {
             using var dngStream = new DngStream(dng, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
             var container = DngContainer.Parse(dngStream);
+            floatingPoint = DngSource.IsFloatingPoint(dngStream, container);
             return DngRenderer.Prepare(dngStream, container, DngImageDecoder.CreateCodecRegistry());
         }
         catch (Exception ex) when (DngImageDecoder.IsUnreadableFile(ex))
