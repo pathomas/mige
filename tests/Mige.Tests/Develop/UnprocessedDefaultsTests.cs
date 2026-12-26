@@ -38,7 +38,7 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.True(s.HasCameraRawContent);
         Assert.Equal("15.4", s.GetString("ProcessVersion"));
         Assert.Equal("As Shot", s.GetString("WhiteBalance"));
-        Assert.Equal("Adobe Standard", s.GetString("CameraProfile"));
+        Assert.Null(s.GetString("CameraProfile")); // the file's own profile renders
         Assert.Equal(40, s.GetDouble("Sharpness", 0));
         Assert.Equal(1, s.GetDouble("SharpenRadius", 0));
         Assert.Equal(25, s.GetDouble("SharpenDetail", 0));
@@ -71,9 +71,8 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Equal([Note], notes);
     }
 
-    [Fact] public void An_hdr_file_also_gets_hdr_editing()
+    [Fact] public void The_hdr_defaults_add_hdr_editing()
     {
-        var notes = new List<string>();
         var s = DevelopSettings.Parse(Packet(CropOnly)).Under(CameraRawDefaults.Unprocessed(hdr: true));
 
         AssertDefaults(s);
@@ -82,7 +81,27 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Equal(0.1, s.GetDouble("CropTop", 0));
         Assert.Equal(HdrNote, CameraRawDefaults.UnprocessedNote(hdr: true));
         Assert.Equal(Note, CameraRawDefaults.UnprocessedNote(hdr: false));
-        Assert.Empty(notes);
+    }
+
+    [GoldenFact] public void An_hdr_file_also_gets_hdr_editing()
+    {
+        // A floating-point sample; only read (its embedded XMP is replaced by the crop-only packet here).
+        var notes = new List<string>();
+        var s = XmpSidecar.ReadSettings(GoldenData.SamplePath("02_jxl_linear_raw_float"), Packet(CropOnly), notes.Add);
+
+        AssertDefaults(s);
+        Assert.Equal(1, s.GetDouble("HDREditMode", 0));
+        Assert.Equal(4, s.GetDouble("HDRMaxValue", 0));
+        Assert.Equal(0.1, s.GetDouble("CropTop", 0));
+        Assert.Equal([HdrNote], notes);
+    }
+
+    [Fact] public void The_defaults_packet_is_recognised_by_its_bytes()
+    {
+        Assert.True(CameraRawDefaults.IsUnprocessedPacket(CameraRawDefaults.Unprocessed(false).Packet));
+        Assert.True(CameraRawDefaults.IsUnprocessedPacket(CameraRawDefaults.Unprocessed(true).Packet.ToArray()));
+        Assert.False(CameraRawDefaults.IsUnprocessedPacket(Packet(CropOnly)));
+        Assert.False(CameraRawDefaults.IsUnprocessedPacket(ReadOnlyMemory<byte>.Empty));
     }
 
     [Fact] public void The_defaults_are_built_once_per_hdr_value()

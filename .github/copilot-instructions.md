@@ -184,11 +184,18 @@ falls back to the embedded XMP with a note and never fails the conversion, and
 so does a sidecar with no `crs:` content at all. Settings with no
 `crs:ProcessVersion` (a file Camera Raw never processed, or no XMP at all) get
 `CameraRawDefaults.Unprocessed` underneath (`DevelopSettings.Under`, applied
-last in `XmpSidecar.ReadSettings`): Adobe Standard with the Adobe Color look
-(its table from the look directories), Sharpness 40, colour noise reduction 25
+last in `XmpSidecar.ReadSettings`): the Adobe Color look, named by name, UUID
+and table digest only (no top-level `CameraProfile`, so the file's own profile
+renders), Sharpness 40, colour noise reduction 25
 and every other slider at 0, plus HDR editing (`HDREditMode` 1, `HDRMaxValue`
 +4) for a floating-point DNG (`DngSource.IsFloatingPoint`), with the note
-`no Camera Raw settings: Camera Raw defaults applied (...)`. Every decoder note names the file
+`no Camera Raw settings: Camera Raw defaults applied (...)`. A look without a
+point curve in its packet (the defaults' Adobe Color, for one) takes the
+`crs:ToneCurvePV2012` of the installed look preset with its UUID (else its table
+digest) from the look directories (`LookPresetCurve`, cached per directory
+set); for the defaults' look a missing one is the note
+`look 'Adobe Color': tone curve not found; install Camera Raw profiles or pass --look-dir`.
+Never copy a preset's data into the repo: tests make their own. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
 the README come from `CameraRawDefaults.KnownSliders` plus the crop,
 white-balance, detail-modifier, parametric-split, grayscale, B&W-mix and M9

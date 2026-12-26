@@ -57,8 +57,9 @@ public static class CameraRawDefaults
     };
 
     // Camera Raw's "Adobe" raw defaults (process 15.4), as it writes them for a file it opens for the first time:
-    // the Adobe Color look (named by its name, UUID and table digest only; the table comes from the look
-    // directories), Adobe Standard, the detail defaults, and every other slider at 0. {0} holds the HDR editing
+    // the Adobe Color look (named by its name, UUID and table digest only; its table and tone curve come from the
+    // look directories), the detail defaults, and every other slider at 0. No top-level CameraProfile: Mige renders
+    // with the file's own profile (the look's parameters still name Adobe Standard, as Camera Raw writes them). {0} holds the HDR editing
     // default of a floating-point file.
     private const string UnprocessedPacket = """
         <x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -151,8 +152,7 @@ public static class CameraRawDefaults
            crs:GreenSaturation="0"
            crs:BlueHue="0"
            crs:BlueSaturation="0"{0}
-           crs:ToneCurveName2012="Linear"
-           crs:CameraProfile="Adobe Standard">
+           crs:ToneCurveName2012="Linear">
            <crs:Look>
             <rdf:Description
              crs:Name="Adobe Color"
@@ -186,12 +186,22 @@ public static class CameraRawDefaults
 
     /// <summary>
     /// Camera Raw's default settings for a file it never processed (one whose settings have no
-    /// <c>crs:ProcessVersion</c>): process 15.4, As Shot, Adobe Standard with the Adobe Color look, Sharpness 40
+    /// <c>crs:ProcessVersion</c>): process 15.4, As Shot, the Adobe Color look (no top-level camera profile, so the
+    /// file's own renders), Sharpness 40
     /// (radius 1.0, detail 25, masking 0), colour noise reduction 25 (detail 50, smoothness 50), a linear point
     /// curve and every other slider at 0; with <paramref name="hdr"/> (a floating-point DNG) also HDR editing,
     /// <c>HDREditMode</c> 1 with <c>HDRMaxValue</c> +4. A parsed packet, so the look is in it; built once per value.
     /// </summary>
     public static DevelopSettings Unprocessed(bool hdr) => hdr ? s_unprocessedHdr.Value : s_unprocessed.Value;
+
+    /// <summary>
+    /// True when <paramref name="packet"/> holds the bytes of the packet of <see cref="Unprocessed"/> (either
+    /// value), as <see cref="DevelopSettings.Under"/> passes it on when the file has no look of its own (or a sidecar
+    /// holds exactly the defaults): the look came from Camera Raw's defaults.
+    /// </summary>
+    public static bool IsUnprocessedPacket(ReadOnlyMemory<byte> packet) =>
+        !packet.IsEmpty && (packet.Span.SequenceEqual(Unprocessed(false).Packet.Span)
+                            || packet.Span.SequenceEqual(Unprocessed(true).Packet.Span));
 
     /// <summary>The note for a file that gets <see cref="Unprocessed"/> (the decoder adds the file name).</summary>
     public static string UnprocessedNote(bool hdr) =>

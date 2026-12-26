@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using DngSharp.Dng.Sdk.Container;
+using DngSharp.Dng.Sdk.Errors;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Tiff;
@@ -28,7 +29,10 @@ public static class DngSource
             var entry = container.AllIfds[container.MainIndex].Find(DngTagCode.SampleFormat);
             return entry is not null && FirstValue(stream, entry, container.Header.BigEndian) == FloatingPoint;
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        // Only what a missing, unreadable or malformed file gives (end of stream is an IOException); a bug in the
+        // caller or the parser surfaces instead of quietly making the file SDR.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+                                       or ArgumentException or DngException)
         {
             return false;
         }

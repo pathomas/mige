@@ -437,8 +437,10 @@ on the golden samples, 4 on one synthetic sample). With
 (the `<name>.xmp` sidecar, else the XMP in the file) and applies the ones it
 supports. A file Camera Raw never processed (settings with no
 `crs:ProcessVersion`, or none at all) is rendered as Camera Raw opens it, with
-its defaults underneath whatever the file holds (a crop, for example): Adobe
-Standard with the Adobe Color look, Sharpness 40, colour noise reduction 25,
+its defaults underneath whatever the file holds (a crop, for example): the
+file's own camera profile with the Adobe Color look (its table and tone curve
+from the installed Camera Raw profiles or `--look-dir`), Sharpness 40, colour
+noise reduction 25,
 every other slider at 0, and for a floating-point (HDR merge) DNG HDR editing
 on (`HDREditMode` 1, `HDRMaxValue` +4), with the note
 `no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25)`

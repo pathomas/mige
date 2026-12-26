@@ -91,6 +91,23 @@ public static class DevelopRenderer
             {
                 notes.Add($"look could not be read: {ex.Message}");
             }
+
+            // A look named only by its UUID and table (Camera Raw's defaults name Adobe Color so) has its point
+            // curve in the installed look preset, not in the packet.
+            if (look is not null && look.ToneCurve is null)
+            {
+                string? uuid = settings.Structured.TryGetValue("Look", out var entry) ? entry.Fields.GetValueOrDefault("UUID") : null;
+                string? table = LookParameters.Read(settings.Packet.Span).GetValueOrDefault("LookTable");
+                var curve = LookPresetCurve.Find(uuid, table, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
+                if (curve is not null)
+                {
+                    look = look with { ToneCurve = curve };
+                }
+                else if (CameraRawDefaults.IsUnprocessedPacket(settings.Packet))
+                {
+                    notes.Add($"look '{look.Name}': tone curve not found; install Camera Raw profiles or pass --look-dir");
+                }
+            }
         }
 
         // Grayscale (from the settings or the look) is a look-table edit, so it needs a profile to carry it.
