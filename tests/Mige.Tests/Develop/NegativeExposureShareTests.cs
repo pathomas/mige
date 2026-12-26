@@ -1,3 +1,5 @@
+using DngSharp.Dng.Sdk.Imaging;
+using DngSharp.Dng.Sdk.Pixels;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
@@ -22,16 +24,31 @@ public class NegativeExposureShareTests
     private static PreparedNegative N => Negative.Value;
 
     // A develop render with Exposure2012 from --set at the given share.
-    private static DecodedImage Develop(double exposure, double? share) =>
-        DngDevelop.Render(N, DevelopSettings.Empty, new DngDecodeOptions(
-            Overrides: new Dictionary<string, string> { ["Exposure2012"] = exposure.ToString(System.Globalization.CultureInfo.InvariantCulture) },
-            LookDirectories: [],
-            Tuning: share is { } s ? DevelopTuning.Defaults.With(Share, s) : null), backend: null, _ => { });
+    private static DecodedImage Develop(double exposure, double? share, PreparedNegative? negative = null) =>
+        DngDevelop.Render(negative ?? N, DevelopSettings.Empty, Options(exposure, share), backend: null, _ => { });
+
+    private static DngDecodeOptions Options(double exposure, double? share, params (string Name, string Value)[] more)
+    {
+        var overrides = new Dictionary<string, string> { ["Exposure2012"] = exposure.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        foreach (var (name, value) in more) overrides[name] = value;
+        return new DngDecodeOptions(Overrides: overrides, LookDirectories: [],
+            Tuning: share is { } s ? DevelopTuning.Defaults.With(Share, s) : null);
+    }
+
+    // A plan as DngDevelop.Render makes it, with the overrides merged into the settings.
+    private static DevelopPlan PlanOf(PreparedNegative negative, DngDecodeOptions options) =>
+        DevelopRenderer.Plan(negative, DevelopSettings.Empty.With(options.Overrides!), options);
 
     // A render without develop, with the modes given explicitly.
     private static DecodedImage Native(double exposure, bool linear) =>
         DngDevelop.Render(N, DevelopSettings.Empty, new DngDecodeOptions(Exposure: exposure, RecoverHighlights: true, LinearNegativeExposure: linear),
             backend: null, _ => { });
+
+    // The Stage 3 sample at (row, col) on plane, in Stage 3's own coordinates.
+    private static int At(SimpleImage image, int row, int col, uint plane) =>
+        (int)(image.Buffer.OffsetBytes(row, col, plane) / sizeof(float));
+
+    private static float[] Snapshot(SimpleImage image) => image.Buffer.AsTypedSpan<float>().ToArray();
 
     private static double Mean(DecodedImage image) => image.Pixels.Average(b => (double)b);
 
@@ -51,8 +68,16 @@ public class NegativeExposureShareTests
         Assert.True(ImageDiff.Compare(Develop(-2, 0), Native(-2, linear: false)).Max <= 1);
 
     [GoldenFact]
-    public void A_positive_exposure_is_unchanged() =>
+    public void A_positive_exposure_is_unchanged()
+    {
         Assert.Equal(Develop(1, null).Pixels, Develop(1, 0.5).Pixels);
+        Assert.Equal(Develop(0, null).Pixels, Develop(0, 0.5).Pixels);
+    }
+
+    [GoldenFact]
+    public void Half_share_renders_with_the_gain() =>
+        // Not the native render of the reduced exposure alone: the linear half is applied too.
+        Assert.True(Mean(Develop(-2, 0.5)) < Mean(Native(-1, linear: false)) - 1);
 
     [GoldenFact]
     public void Half_share_lies_between()
@@ -74,12 +99,75 @@ public class NegativeExposureShareTests
         var source = N.Stage3.Buffer.AsTypedSpan<float>();
         var scaled = plan.Negative.Stage3.Buffer.AsTypedSpan<float>();
         int at = 0;
-        while (!(source[at] > 0.1f)) at++;
+        while (!(source[at] is > 0.1f and < 0.8f)) at++;
         Assert.Equal(source[at] * Math.Pow(2, -0.5), scaled[at], 5);
         Assert.Same(N.Stage3, DevelopRenderer.Plan(N, DevelopSettings.Empty, options with { Exposure = 1 }).Negative.Stage3);
         // The --linear-negative-exposure switch keeps the whole exposure in dngSharp's linear mode.
         var forced = DevelopRenderer.Plan(N, DevelopSettings.Empty, options with { LinearNegativeExposure = true });
         Assert.Equal((-2.0, true), (forced.Settings.Exposure, forced.Settings.LinearNegativeExposure));
         Assert.Same(N.Stage3, forced.Negative.Stage3);
+    }
+
+    [GoldenFact]
+    public void The_gain_goes_onto_the_white_balanced_copy_and_leaves_the_input_alone()
+    {
+        float[] before = Snapshot(N.Stage3);
+        var balanced = PlanOf(N, Options(-2, 1, ("WhiteBalance", "Daylight"))).Negative.Stage3;
+        var plan = PlanOf(N, Options(-2, 0.5, ("WhiteBalance", "Daylight")));
+        Assert.NotSame(N.Stage3, balanced);
+        Assert.NotSame(N.Stage3, plan.Negative.Stage3);
+        Assert.Equal(before, Snapshot(N.Stage3));
+
+        // Away from the clip, the plan's Stage 3 is the white-balanced one times 2^(0.5 * -2).
+        var b = Snapshot(balanced);
+        var scaled = Snapshot(plan.Negative.Stage3);
+        int checkedCount = 0;
+        var bounds = balanced.Bounds;
+        for (int row = (int)bounds.T; row < (int)bounds.B; row += 5)
+        for (int col = (int)bounds.L; col < (int)bounds.R; col += 5)
+        {
+            int r = At(balanced, row, col, 0), g = At(balanced, row, col, 1), bl = At(balanced, row, col, 2);
+            if (before[r] >= 0.8f || before[g] >= 0.8f || before[bl] >= 0.8f) continue;
+            foreach (int i in new[] { r, g, bl }) Assert.Equal(b[i] * 0.5, scaled[i], 5);
+            checkedCount++;
+        }
+
+        Assert.True(checkedCount > 10, $"{checkedCount} pixels checked");
+    }
+
+    [GoldenFact]
+    public void A_blown_patch_stays_neutral_below_share_one()
+    {
+        // An integer raw clips at 1: a patch blown in every channel is native's neutral white.
+        var source = N.Stage3;
+        var blown = new SimpleImage(source.Bounds, source.Planes, source.PixelType);
+        source.Buffer.AsByteSpan().CopyTo(blown.Buffer.AsByteSpan());
+        var values = blown.Buffer.AsTypedSpan<float>();
+        int top = (int)source.Bounds.T + 20, left = (int)source.Bounds.L + 20;
+        for (int row = top; row < top + 40; row++)
+        for (int col = left; col < left + 40; col++)
+        for (uint plane = 0; plane < 3; plane++)
+        {
+            values[At(blown, row, col, plane)] = 1f;
+        }
+
+        var image = Develop(-2, 0.5, N.WithStage3(blown));
+        int at = ((20 + 20) * image.Width + 20 + 20) * 3;
+        byte red = image.Pixels[at], green = image.Pixels[at + 1], blue = image.Pixels[at + 2];
+        Assert.True(Math.Abs(red - green) <= 3 && Math.Abs(blue - green) <= 3, $"blown patch renders {red}, {green}, {blue}");
+    }
+
+    [Fact]
+    public void Values_above_white_pass_through_unclipped()
+    {
+        // A float HDR merge holds real data above 1: it is scaled, never rebuilt or clipped.
+        var bounds = new DngSharp.Dng.Sdk.Primitives.DngRect(0, 0, 4, 4);
+        var stage3 = new SimpleImage(bounds, 3, PixelType.Float32);
+        var values = stage3.Buffer.AsTypedSpan<float>();
+        for (int i = 0; i < values.Length; i++) values[i] = 0.25f + i * 0.25f;
+        var negative = new PreparedNegative { Stage3 = stage3, Shared = new DngSharp.Dng.Sdk.Metadata.DngShared() };
+        var plan = PlanOf(negative, Options(-2, 0.5));
+        var scaled = Snapshot(plan.Negative.Stage3);
+        for (int i = 0; i < values.Length; i++) Assert.Equal(values[i] * 0.5, scaled[i], 5);
     }
 }

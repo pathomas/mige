@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
 using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
+using DngSharp.Dng.Sdk.Math;
 using DngSharp.Dng.Sdk.Pixels;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng.Develop.Balance;
@@ -64,9 +66,10 @@ public static class DevelopRenderer
         // instead, which darkens linearly, values above white included, and the rest renders natively (with
         // recovery). Share 1 keeps dngSharp's linear mode exactly: the gain path differs from it by up to 24 codes
         // on the golden samples at -2 (its shadow ramp, highlight recovery and gain-map tables work on the scaled
-        // values). The --linear-negative-exposure switch, and a Stage 3 that is not Float32, keep the whole of it
-        // in the linear mode.
+        // values). The --linear-negative-exposure switch keeps the whole of it in the linear mode, and so does a
+        // Stage 3 that is not Float32, which Prepare never gives.
         double share = options.EffectiveTuning["Tone.NegativeExposureLinearShare"];
+        Debug.Assert(negative.Stage3.PixelType == PixelType.Float32, "Prepare gives a Float32 Stage 3");
         bool split = developDarkens && share < 1 && !options.LinearNegativeExposure
             && negative.Stage3.PixelType == PixelType.Float32;
         double linearGain = split ? Math.Pow(2, share * exposure) : 1;
@@ -362,11 +365,16 @@ public static class DevelopRenderer
             notes.Add(wb.Note);
         }
 
-        // The linear share of a negative exposure, with the white-balance gains: before any clip, so values above
-        // white come down with the rest.
+        // The linear share of a negative exposure, with the white-balance gains. In a file clipped at 1 (an
+        // integer raw), the clipped highlights are rebuilt first, as the render's recovery would have done: scaled,
+        // a blown pixel would sit below the clip and the recovery thresholds and render with the camera's cast. A
+        // file with values above 1 (a float HDR merge) holds real data there, so it is only scaled, and its
+        // highlights come down with the rest.
         if (linearGain != 1)
         {
-            balanced = ScaleStage3(balanced, linearGain, inPlace: !ReferenceEquals(balanced, negative));
+            var white = MaxValue(negative.Stage3) > 1 ? null
+                : Stage3Renderer.ResolveCameraWhite(renderSettings.ProfileOverride ?? negative.Profile, negative.Shared);
+            balanced = ScaleStage3(balanced, linearGain, white, inPlace: !ReferenceEquals(balanced, negative));
         }
 
         // A preset sets the white by itself. Temperature and Tint stored next to it are part of the preset, but
@@ -403,21 +411,70 @@ public static class DevelopRenderer
     }
 
     // Every Stage 3 value times gain, in a copy unless the negative's Stage 3 is already one of this plan's own.
-    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, bool inPlace)
+    // With a camera white, the first three planes go through highlight recovery's rebuild first.
+    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, DngVector? white, bool inPlace)
     {
         var source = n.Stage3;
-        var image = source;
-        if (!inPlace)
+        var image = inPlace ? source : new SimpleImage(source.Bounds, source.Planes, source.PixelType);
+        var from = source.Buffer;
+        var to = image.Buffer;
+        var area = source.Bounds;
+        uint planes = source.Planes;
+        bool rebuild = white is not null && planes >= 3;
+        double wr = rebuild ? white![0] : 1, wg = rebuild ? white![1] : 1, wb = rebuild ? white![2] : 1;
+        Parallel.For((int)area.T, (int)area.B, row =>
         {
-            image = new SimpleImage(source.Bounds, source.Planes, source.PixelType);
-            source.Buffer.AsByteSpan().CopyTo(image.Buffer.AsByteSpan());
-        }
+            var src = from.AsTypedSpan<float>();
+            var dst = to.AsTypedSpan<float>();
+            for (int col = (int)area.L; col < (int)area.R; col++)
+            {
+                uint plane = 0;
+                if (rebuild)
+                {
+                    int r = Index(from, row, col, 0), g = Index(from, row, col, 1), b = Index(from, row, col, 2);
+                    double cr = src[r], cg = src[g], cb = src[b];
+                    HighlightRecovery.Reconstruct(ref cr, ref cg, ref cb, wr, wg, wb);
+                    dst[Index(to, row, col, 0)] = (float)(cr * gain);
+                    dst[Index(to, row, col, 1)] = (float)(cg * gain);
+                    dst[Index(to, row, col, 2)] = (float)(cb * gain);
+                    plane = 3;
+                }
 
-        float g = (float)gain;
-        var values = image.Buffer.AsTypedSpan<float>();
-        for (int i = 0; i < values.Length; i++) values[i] *= g;
+                for (; plane < planes; plane++)
+                {
+                    dst[Index(to, row, col, plane)] = (float)(src[Index(from, row, col, plane)] * gain);
+                }
+            }
+        });
+
         return inPlace ? n : n.WithStage3(image);
     }
+
+    // The largest Stage 3 value, NaN ignored.
+    private static double MaxValue(SimpleImage image)
+    {
+        var buffer = image.Buffer;
+        var area = image.Bounds;
+        var rows = new float[(int)area.H];
+        Parallel.For((int)area.T, (int)area.B, row =>
+        {
+            var values = buffer.AsTypedSpan<float>();
+            float max = float.NegativeInfinity;
+            for (int col = (int)area.L; col < (int)area.R; col++)
+            for (uint plane = 0; plane < image.Planes; plane++)
+            {
+                float v = values[Index(buffer, row, col, plane)];
+                if (v > max) max = v;
+            }
+
+            rows[row - (int)area.T] = max;
+        });
+
+        return rows.Length == 0 ? 0 : rows.Max();
+    }
+
+    private static int Index(PixelBuffer buffer, int row, int col, uint plane) =>
+        (int)(buffer.OffsetBytes(row, col, plane) / sizeof(float));
 
     private static int Position(IPostRenderStep step)
     {
