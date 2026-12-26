@@ -233,11 +233,11 @@ public sealed class RunnerTests : IDisposable
         Assert.Equal(0, Run("--fit", "Tone.ContrastStrength", "--iterations", "1"));
 
         string fit = Text("fit.md");
-        Assert.Contains("--tune Tone.ContrastStrength=0.00621", fit);
+        Assert.Contains("--tune Tone.ContrastStrength=0.207", fit);
         Assert.Contains("Pass 1", fit);
         var rows = Csv("results.csv"); // the full-size run with the fitted values
         Assert.Equal(3, rows.Count);
-        Assert.All(rows, r => Assert.Equal("Tone.ContrastStrength=0.00621", r["Tuning"]));
+        Assert.All(rows, r => Assert.Equal("Tone.ContrastStrength=0.207", r["Tuning"]));
         Assert.All(rows, r => Assert.Equal("exact", r["Proxy"]));
     }
 

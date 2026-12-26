@@ -17,15 +17,15 @@ public sealed class DevelopTuning
     /// <summary>Every coefficient there is. A new one is added to this list.</summary>
     public static IReadOnlyList<TuningParameter> Known { get; } = Array.AsReadOnly<TuningParameter>(
     [
-        new("Tone.WhitesStrength", 0.00311, 0, 1, "How far Whites2012 at 100 moves white."),
-        new("Tone.WhitesPower", 7.98, 1, 8, "How tightly Whites2012 stays at the bright end."),
-        new("Tone.BlacksStrength", 0.149, 0, 1, "How far Blacks2012 at 100 moves black."),
+        new("Tone.WhitesStrength", 0.154, 0, 1, "How far Whites2012 at 100 moves white."),
+        new("Tone.WhitesPower", 1.33, 1, 8, "How tightly Whites2012 stays at the bright end."),
+        new("Tone.BlacksStrength", 0.164, 0, 1, "How far Blacks2012 at 100 moves black."),
         new("Tone.BlacksPower", 1.02, 1, 8, "How tightly Blacks2012 stays at the dark end."),
-        new("Tone.ShadowsStrength", 0.142, 0, 0.5, "Peak change of Shadows2012 at 100 (refitted in M11 Part B)."),
-        new("Tone.ShadowsEnd", 0.637, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
-        new("Tone.HighlightsStrength", 0.162, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted in M11 Part B)."),
-        new("Tone.HighlightsStart", 0.798, 0, 0.95,"Gamma value below which Highlights2012 changes nothing."),
-        new("Tone.ContrastStrength", 0.00621, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
+        new("Tone.ShadowsStrength", 0.129, 0, 0.5, "Peak change of Shadows2012 at 100 (refitted in M11 Part C)."),
+        new("Tone.ShadowsEnd", 0.896, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
+        new("Tone.HighlightsStrength", 0.0664, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted in M11 Part C)."),
+        new("Tone.HighlightsStart", 0.864, 0, 0.95, "Gamma value below which Highlights2012 changes nothing."),
+        new("Tone.ContrastStrength", 0.207, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
         new("Hdr.SdrStrength", 0.17, 0, 0.5, "Peak darkening of the SDR rendering of an HDR edit."),
         new("Hdr.SdrStart", 0.227, 0, 0.9, "Gamma value below which the HDR edit's SDR curve changes nothing."),

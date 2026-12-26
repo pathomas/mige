@@ -40,7 +40,7 @@ public sealed class ToneSlidersTests
     public void Highlights_darken_brights_and_leave_darks()
     {
         var f = Curve("""crs:Highlights2012="-100" """);
-        Assert.True(f(0.8) < 0.8);
+        Assert.True(f(0.93) < 0.93);
         Assert.Equal(0.2, f(0.2), 9);
         Assert.Equal(1.0, f(1.0), 9);
     }
@@ -49,7 +49,7 @@ public sealed class ToneSlidersTests
     public void Positive_highlights_brighten_brights()
     {
         var f = Curve("""crs:Highlights2012="+100" """);
-        Assert.True(f(0.8) > 0.8);
+        Assert.True(f(0.93) > 0.93);
     }
 
     [Fact]

@@ -1563,8 +1563,10 @@ From `m11c-b0\tone.md` -> `m11c-h1\tone.md` (L*):
 | no HDREditMode | 104 | 7.245 -> 7.245 | -2.326 -> -2.326 | 0.9838 -> 0.9838 | -2.6731 -> -2.6731 | -1.8606 -> -1.8606 |
 | all | 243 | 6.0058 -> 5.5383 | +1.0914 -> -2.0246 | 1.0878 -> 0.9552 | -0.4128 -> -2.6955 | +4.9815 -> -2.1979 |
 
-The full-size run used the unrounded fitted values; the rounded defaults were
-not run over the set here.
+The full-size run used the unrounded fitted values. The rounded defaults were
+run over the set later, as the base of the tone refit below (`m11c-h2`): all
+243 files give a MeanDeltaE of 5.5379, against 5.5383 unrounded, and no file
+moves by more than 0.0088 (`IMG_8284-HDR`).
 
 ### Limits
 
@@ -1573,3 +1575,119 @@ not run over the set here.
 - The seven `SDR*` sliders are 0 in every file, so they were not tested and are
   not applied.
 - The curve is one fixed shape for every HDR edit, whatever its content.
+
+## M11 Part C: tone refit
+
+Measured 2026-12-25, on the HDR curve of the section above. The ten `Tone.*`
+coefficients were refitted, with `Tone.HighlightsStart` allowed up to 0.95
+(commit 6e38dec). Verdict: **accepted**. Contrast and Whites no longer fit to
+about 0.
+
+### Fit
+
+From a frozen Release build of commit c916bd1 (`scratchpad\m11c4bin`; the runs'
+reports say "Commit: unknown"):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m11c-tfit --group-contains Contrast2012 --sdr-only --exclude-setting LensProfileEnable --limit 16 --proxy 4 --memory-budget 16 --fit Tone.ContrastStrength,Tone.ContrastPivot,Tone.HighlightsStrength,Tone.HighlightsStart,Tone.ShadowsStrength,Tone.ShadowsEnd,Tone.WhitesStrength,Tone.WhitesPower,Tone.BlacksStrength,Tone.BlacksPower --iterations 3
+```
+
+This is Part B's command with `--memory-budget 16`. 37 cases were prepared (1
+more, `IMG_9569-HDR`, is excluded for local adjustments) and 2 dropped as
+duplicates (`IMG_9633-HDR-2`, `IMG_9645-HDR-2`), so 34 were fitted; 25 failed
+the proxy check and were held at full size. The fit objective (mean
+`MeanDeltaE`) went 5.5558 -> 4.6046.
+
+`fit.md`'s passes (values to 6 figures, as written; the names are without
+`Tone.`):
+
+| Coefficient | Bounds | Start | Pass 1 | Pass 2 | Pass 3 | New default |
+|---|---|---:|---:|---:|---:|---:|
+| `ContrastStrength` | 0 to 2 | 0.00621 | 0.00621 | 0.00621124 | 0.206651 | 0.207 |
+| `ContrastPivot` | 0.2 to 0.8 | 0.798 | 0.201863 | 0.798137 | 0.798137 | 0.798 |
+| `HighlightsStrength` | 0 to 0.5 | 0.162 | 0.0172209 | 0.0745018 | 0.0663712 | 0.0664 |
+| `HighlightsStart` | 0 to 0.95 | 0.798 | 0.864339 | 0.864339 | 0.864339 | 0.864 |
+| `ShadowsStrength` | 0 to 0.5 | 0.142 | 0.163119 | 0.144345 | 0.128677 | 0.129 |
+| `ShadowsEnd` | 0.2 to 1 | 0.637 | 0.938389 | 0.91734 | 0.896291 | 0.896 |
+| `WhitesStrength` | 0 to 1 | 0.00311 | 0.127717 | 0.135848 | 0.154029 | 0.154 |
+| `WhitesPower` | 1 to 8 | 7.98 | 4.84405 | 2.24064 | 1.33318 | 1.33 |
+| `BlacksStrength` | 0 to 1 | 0.149 | 0.193496 | 0.177234 | 0.164079 | 0.164 |
+| `BlacksPower` | 1 to 8 | 1.02 | 1.02 | 1.02 | 1.02 | 1.02 |
+| objective | | 5.5558 | 4.7947 | 4.6714 | 4.6046 | |
+
+The new defaults are the pass 3 values rounded to 3 significant figures. Within
+1% of a bound's range: `ContrastPivot` (upper bound 0.8) and `BlacksPower`
+(lower bound 1), both where Part B left them. `HighlightsStart` landed at
+0.864, inside its new bound, so the old bound of 0.8 had decided Part B's
+value. The objective was still falling at pass 3, and `ContrastStrength` (which
+first moved in that pass) and `WhitesPower` were still moving, so more passes
+might change them. The `Local.*` values stay as fitted in M9.
+
+### Acceptance
+
+The plan was to compare the whole set at full size with the pass 3 values
+(`m11c-t1`) with `m11c-h1`, the run that accepted the HDR curve. That check was
+confounded: `m11c-h1` set the HDR curve to its unrounded values with `--tune`,
+while the build's defaults are the rounded ones, so 55 files without tone
+sliders moved by up to 0.0026. So two more runs were made (ruling T5-1):
+`m11c-h2`, the defaults of the build with no `--tune`, and `m11c-t2`, the pass 3
+values again, compared with `m11c-h2`. `m11c-t2` decides:
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m11c-t2 --tune Tone.BlacksPower=1.02 --tune Tone.BlacksStrength=0.164079 --tune Tone.ContrastPivot=0.798137 --tune Tone.ContrastStrength=0.206651 --tune Tone.HighlightsStart=0.864339 --tune Tone.HighlightsStrength=0.0663712 --tune Tone.ShadowsEnd=0.896291 --tune Tone.ShadowsStrength=0.128677 --tune Tone.WhitesPower=1.33318 --tune Tone.WhitesStrength=0.154029 --tone-report --compare <scratch>\m11c-h2
+```
+
+The rule is the one of the section above, with the target group `tone sliders`:
+
+| Run against base | Files | MeanBefore | MeanAfter | MeanChange | MedianChange | Worse | Better | WorstName | WorstChange | BestName | BestChange | OutsideChanged | Pass |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---:|---:|---|
+| `m11c-t2` against `m11c-h2` | 168 | 6.411 | 5.4807 | -0.9302 | -0.6948 | 31 | 91 | `IMG_8257-HDR` | 1.8762 | `IMG_0965-HDR` | -4.4515 | 0 | pass |
+| `m11c-t1` against `m11c-h1` | 168 | 6.4117 | 5.4807 | -0.931 | -0.6956 | 31 | 91 | `IMG_8257-HDR` | 1.8736 | `IMG_0965-HDR` | -4.4515 | 55 | fail |
+
+`t1` fails only on the outside-group condition, and its MeanDeltaE is equal to
+`t2`'s on all 243 files. **Accepted.** 117 of the 168 tone files get closer and
+51 further, and the 75 files without tone sliders do not change. All files go
+5.5379 -> 4.8948. The rounded `Tone.*` defaults were not run over the set here.
+
+Each cell is `m11c-h2` -> `m11c-t2`:
+
+| Files | Count | MeanDeltaE | LumaShift | ContrastRatio | Closer | Further | Worse by > 0.5 | Better by > 0.5 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| HDR edits, tone sliders | 82 | 5.3769 -> 4.1574 | -3.0273 -> -0.1419 | 0.8946 -> 1.0413 | 68 | 14 | 6 | 52 |
+| other tone files | 86 | 7.3969 -> 6.7425 | -3.8828 -> -1.6052 | 0.9545 -> 1.0589 | 49 | 37 | 25 | 39 |
+| the 18 (`Exposure2012` < -2.5) | 18 | 7.4579 -> 5.9365 | -5.0686 -> -0.6568 | 0.771 -> 0.9007 | 17 | 1 | 1 | 14 |
+| the 12 other negative merges | 12 | 6.3194 -> 3.71 | -7.5249 -> -2.764 | 0.8314 -> 0.8695 | 12 | 0 | 0 | 11 |
+
+(The last two rows are part of the rows above.) The 82 HDR edits with tone
+sliders, which the HDR curve alone had left further (4.9331 -> 5.3769), are now
+closer than before the curve.
+
+### Tone
+
+From `m11c-h2\tone.md` -> `m11c-t2\tone.md` (L*):
+
+| Files | Count | MeanDeltaE | LumaShift | ContrastRatio | Q10 | Q50 | Q90 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| tone sliders | 168 | 6.4109 -> 5.4808 | -3.4652 -> -0.891 | 0.9253 -> 1.0503 | -1.7089 -> -2.6988 | -3.8976 -> -0.825 | -4.4536 -> +0.8458 |
+| no tone sliders | 75 | 3.5823 -> 3.5823 | +1.2078 -> +1.2078 | 1.0224 -> 1.0224 | +1.4947 -> +1.4947 | +0.012 -> +0.012 | +2.8587 -> +2.8587 |
+| HDREditMode | 139 | 4.2606 -> 3.5412 | -1.7962 -> -0.094 | 0.9339 -> 1.0204 | +0.2971 -> -0.6115 | -2.7043 -> -0.4597 | -2.4482 -> +0.7036 |
+| no HDREditMode | 104 | 7.245 -> 6.7039 | -2.326 -> -0.4427 | 0.9838 -> 1.0702 | -2.0798 -> -2.4644 | -2.6731 -> -0.7096 | -1.8606 -> +2.4875 |
+| all | 243 | 5.5379 -> 4.8948 | -2.0229 -> -0.2432 | 0.9553 -> 1.0417 | -0.7202 -> -1.4045 | -2.6909 -> -0.5667 | -2.1967 -> +1.4671 |
+
+(`tone.md`'s MeanDeltaE differs from `compare.md`'s by 0.0001 in places.)
+
+### Contrast and Whites
+
+**They no longer fit to about 0.** `Tone.ContrastStrength` fitted to 0.207 and
+`Tone.WhitesStrength` to 0.154, against 0.00621 and 0.00311 in Part B. The fit
+changed this much once the HDR curve was in; the other tone values moved a lot
+too (`HighlightsStrength` 0.162 -> 0.0664, `ShadowsEnd` 0.637 -> 0.896). This
+fit does not separate the causes.
+
+### Left for Part D
+
+- The base render's tone: the profile tone curve, baseline exposure and Look.
+  The 18 files without tone sliders that are not HDR edits are still 5.1 L*
+  brighter than Camera Raw's.
+- A partial negative-exposure mode: the merges are still darker than their
+  references (`LumaShift` -0.66 on the 18, -2.76 on the other 12).

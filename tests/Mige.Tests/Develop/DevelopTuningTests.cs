@@ -21,7 +21,7 @@ public sealed class DevelopTuningTests
         Assert.Equal(1.5, tuned["Tone.ContrastStrength"]);
         Assert.Equal(new Dictionary<string, double> { ["Tone.ContrastStrength"] = 1.5 }, tuned.Overrides);
         Assert.All(DevelopTuning.Known.Where(p => p.Name != "Tone.ContrastStrength"), p => Assert.Equal(p.Default, tuned[p.Name]));
-        Assert.Equal(0.00621, DevelopTuning.Defaults["Tone.ContrastStrength"]);
+        Assert.Equal(0.207, DevelopTuning.Defaults["Tone.ContrastStrength"]);
         Assert.Empty(DevelopTuning.Defaults.Overrides);
     }
 

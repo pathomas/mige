@@ -184,7 +184,7 @@ items below are scheduled in
 - [ ] **Fit negative Vibrance.** `Color.VibranceNegativeStrength` is a
   hand-set 1.0 because the reference set has no negative `Vibrance`. Fit it
   once Camera Raw references at Vibrance -50 and -100 exist.
-- [ ] **Why do Contrast and Whites fit to ~0?** Evidence: a fit allowed below
+- [x] **Why do Contrast and Whites fit to ~0?** Evidence: a fit allowed below
   zero reverses both (Contrast -0.45, Whites -0.29) and lowers ΔE2000 over the
   set from 7.97 to 7.59, so something else (likely the base render's
   brightness or tone) is probably wrong. Find it, then refit the `Tone.*`
@@ -203,20 +203,22 @@ items below are scheduled in
   The 6.0062 run used the unrounded fitted values; the rounded defaults give
   6.0058 (no file differs by more than 0.0144).
   Contrast and Whites still fit to about 0 (their `Min` is 0 again).
-- [ ] **M11 Part C: the rest of the tone bias.** To plan.
-  - `HDREditMode`: Camera Raw's SDR rendering of an HDR edit (57 of the 75
-    no-tone files have SDR references of one).
-  - The profile tone curve, baseline exposure and Look: without tone sliders
-    Mige is +4.9 L* brighter and its L* contrast ratio is 1.19.
-  - A partial negative-exposure mode (dngSharp 0.2.2 has none): the merges
-    are still too dark (`LumaShift` -5.1 on the 18, -7.5 on the other 12),
-    and the refit's net gain is on those 30 files. The other 138 tone files are
-    reshuffled: 80 further and 58 closer, 50 worse and 28 better by more than
-    0.5 ΔE (up to +2.39 and -5.06), median +0.12. Refit `Tone.*` after it.
-  - `Tone.HighlightsStart` fitted to 0.7975, at its `Max` of 0.8, so the bound
-    decided the value. Widen the bound and refit.
-  - An acceptance rule that guards the per-file spread as well as the mean.
-  - Why Contrast and Whites still fit to about 0.
+  Part C closes this: with the HDR edits' SDR curve in, the refit gives
+  Contrast 0.207 and Whites 0.154.
+- [x] **M11 Part C: HDR edits' SDR rendering and tone refit**
+  (`docs/develop-baseline-2026-12.md`, "M11 Part C: HDR edits' SDR rendering"
+  and "M11 Part C: tone refit"). Both accepted. HDR edits now get an SDR curve
+  (`Hdr.Sdr*`), and the `Tone.*` values are refitted on it, with
+  `Tone.HighlightsStart` allowed up to 0.95 (fitted 0.864): ΔE2000 over the set
+  6.0058 → 5.5379 (curve) → 4.8948 (refit, with the unrounded fitted values).
+  Contrast and Whites now fit to 0.207 and 0.154, not about 0.
+- [ ] **M11 Part D: the base render's tone.** To plan.
+  - The profile tone curve, baseline exposure and Look: the 18 files without
+    tone sliders that are not HDR edits are still 5.1 L* brighter than Camera
+    Raw's.
+  - A partial negative-exposure mode (dngSharp 0.2.2 has none): the merges are
+    still darker than their references (`LumaShift` -0.66 on the 18, -2.76 on
+    the other 12). Refit `Tone.*` after it.
 - [x] **CLI.** `--xmp-develop` (apply the file's settings), `--set
   Name=value` overrides, `--look-dir` for Camera Raw profile folders on
   machines without Photoshop. Without `--xmp-develop` the XMP is ignored, so
