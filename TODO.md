@@ -4,8 +4,7 @@ Consolidated on 2026-12-26, after M12. Mige references `DngSharp.Dng.Sdk` and
 `DngSharp.Dng.Sdk.Gpu` 0.2.2 from nuget.org. Milestones and their plans are
 in `docs/superpowers/plans/2026-12-21-roadmap.md`. The distance to Camera Raw
 over the reference set (ΔE2000, mean over the compared files) is in
-`docs/develop-baseline-2026-12.md`; it was 4.6719 after M11 Part D's defaults
-for unprocessed files.
+`docs/develop-baseline-2026-12.md`; it was 4.5784 (242 files) after M11 Part D.
 
 Open items come first, most valuable first within each section. What is done
 is summarised at the end; git history and the milestone plans hold the
@@ -13,24 +12,23 @@ detail.
 
 ## 1. Render fidelity against Camera Raw (the biggest lever)
 
-- [ ] **M11 Part D: the base render's tone.** To plan. The largest remaining
-  bias.
-  - The profile tone curve, baseline exposure and Look: the 18 files without
-    tone sliders that are not HDR edits are still 5.1 L* brighter than Camera
-    Raw's.
-  - A partial negative-exposure mode (dngSharp 0.2.2 has none): the merges are
-    still darker than their references (`LumaShift` -0.66 on the 18, -2.76 on
-    the other 12). Refit `Tone.*` after it.
-- [ ] **Refit on more of the set, now that M12 lifted the memory limit.**
-  Part B and Part C fitted `Tone.*` on `--limit 16` selections (34–37 cases)
-  because of the 8 GB budget; the whole Contrast2012 group (121 cases) now
-  runs at 8 GB.
-  - Local Highlights/Shadows at `--limit 48` (95 files), still open from M10:
-    there the radius went to its 600 bound and the tone files gained only
-    0.0196 (below the 0.02 rule), so 299 stays. Perhaps a different base than
-    a wider radius. 40 of 168 tone files got worse at M9, and the small tone
-    groups did (3.21 → 3.69, 5.36 → 5.56).
-  - `Tone.*` on whole groups instead of `--limit 16`, after Part D.
+- [x] **M11 Part D: base tone.** Done: all files go 4.8951 -> 4.5784 (242
+  files at the end, `IMG_8734-HDR` missing). Camera Raw's defaults for
+  unprocessed files (4.6719), a split negative exposure, share 0.65 (4.6123),
+  and `Tone.*` refitted on the whole Contrast2012 group (4.5784).
+- [ ] **`IMG_8734-HDR` and `IMG_8776-HDR` no longer decode** (`Unexpected
+  JxlDecoderStatus Error (1) during ProcessInput`): investigate why.
+  `IMG_8734-HDR` decoded earlier on 2026-12-26 and the file dates are
+  unchanged.
+- [ ] **`Tone.ContrastStrength` has not converged** (0.207 -> 0.642 over three
+  passes, still rising): a later refit with more passes.
+- [ ] **Refit local Highlights/Shadows on more of the set, now that M12 lifted
+  the memory limit.**
+  - At `--limit 48` (95 files), still open from M10: there the radius went to
+    its 600 bound and the tone files gained only 0.0196 (below the 0.02 rule),
+    so 299 stays. Perhaps a different base than a wider radius. 40 of 168 tone
+    files got worse at M9, and the small tone groups did (3.21 → 3.69, 5.36 →
+    5.56).
   - Proxies now render without sharpening, which moves a fit's optimum on a
     flat objective (M12: `Tone.ContrastStrength` 0.407 → 0.616 for a 0.0005
     change at full size). Judge every refit by its closing full-size run and
@@ -174,8 +172,8 @@ ignore").
   `--linear-negative-exposure`, `--xmp-develop`, `--set`, `--look-dir`.
 - **Camera Raw develop (M2–M11):** every slider in the table below is applied,
   with "never silently ignore" reporting closed over the 266 reference DNGs
-  (`CameraRawClosureTests`). Fitted so far: tone (M4, refitted in M11 Parts B
-  and C), Saturation/Vibrance (M5), sharpening and colour noise (M6), local
+  (`CameraRawClosureTests`). Fitted so far: tone (M4, refitted in M11 Parts B,
+  C and D), Saturation/Vibrance (M5), sharpening and colour noise (M6), local
   Highlights/Shadows (M9), the HDR edits' SDR curve (M11 Part C).
 - **DevelopFit (M3, M10, M12):** sweeps and fits with proxies, resume,
   progress log and dashboard, compare reports with the spread guard, an
