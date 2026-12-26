@@ -1618,8 +1618,8 @@ the proxy check and were held at full size. The fit objective (mean
 The new defaults are the pass 3 values rounded to 3 significant figures. Within
 1% of a bound's range: `ContrastPivot` (upper bound 0.8) and `BlacksPower`
 (lower bound 1), both where Part B left them. `HighlightsStart` landed at
-0.864, inside its new bound, so the old bound of 0.8 had decided Part B's
-value. The objective was still falling at pass 3, and `ContrastStrength` (which
+0.864, inside its new bound: on this base the fit goes above the old bound of
+0.8. The objective was still falling at pass 3, and `ContrastStrength` (which
 first moved in that pass) and `WhitesPower` were still moving, so more passes
 might change them. The `Local.*` values stay as fitted in M9.
 
@@ -1647,7 +1647,14 @@ The rule is the one of the section above, with the target group `tone sliders`:
 `t1` fails only on the outside-group condition, and its MeanDeltaE is equal to
 `t2`'s on all 243 files. **Accepted.** 117 of the 168 tone files get closer and
 51 further, and the 75 files without tone sliders do not change. All files go
-5.5379 -> 4.8948. The rounded `Tone.*` defaults were not run over the set here.
+5.5379 -> 4.8948.
+
+The rounded defaults were run over the set afterwards from a frozen build of
+d64a450 (`m11c-f1`, `--compare m11c-t2`). All 243 files give 4.8951 against
+4.8948 unrounded, and no file moves by more than 0.0251 (`IMG_8257-HDR`; best
+-0.0229, `IMG_0932-HDR`). By group: tone sliders 5.4811, no tone sliders 3.5823
+(unchanged), HDREditMode 3.5421, no HDREditMode 6.7033. Over Part C, all files
+go from 6.0058 (`m11c-b0`) to 4.8951.
 
 Each cell is `m11c-h2` -> `m11c-t2`:
 

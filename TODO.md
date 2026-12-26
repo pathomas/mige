@@ -203,14 +203,18 @@ items below are scheduled in
   The 6.0062 run used the unrounded fitted values; the rounded defaults give
   6.0058 (no file differs by more than 0.0144).
   Contrast and Whites still fit to about 0 (their `Min` is 0 again).
-  Part C closes this: with the HDR edits' SDR curve in, the refit gives
-  Contrast 0.207 and Whites 0.154.
+  Part C: after the HDR edits' SDR curve and the wider `HighlightsStart`
+  bound, the refit gives Contrast 0.207 and Whites 0.154, so they no longer
+  fit to about 0. The cause was not isolated: the bound was widened in the
+  same refit, and `ContrastStrength` moved off ~0 only in pass 3 of a fit that
+  had not converged.
 - [x] **M11 Part C: HDR edits' SDR rendering and tone refit**
   (`docs/develop-baseline-2026-12.md`, "M11 Part C: HDR edits' SDR rendering"
   and "M11 Part C: tone refit"). Both accepted. HDR edits now get an SDR curve
   (`Hdr.Sdr*`), and the `Tone.*` values are refitted on it, with
   `Tone.HighlightsStart` allowed up to 0.95 (fitted 0.864): ΔE2000 over the set
-  6.0058 → 5.5379 (curve) → 4.8948 (refit, with the unrounded fitted values).
+  6.0058 → 5.5379 (curve) → 4.8948 (refit, unrounded; the rounded defaults
+  give 4.8951).
   Contrast and Whites now fit to 0.207 and 0.154, not about 0.
 - [ ] **M11 Part D: the base render's tone.** To plan.
   - The profile tone curve, baseline exposure and Look: the 18 files without
