@@ -10,6 +10,7 @@ namespace Mige.Tests.DevelopFit;
 public sealed class ReferenceSetScanTests : IDisposable
 {
     private const string Plain = "21_orientation_1"; // no embedded Camera Raw settings
+    private const string Float = "14_hdr_sdr_profiles"; // floating point, no Camera Raw settings
     private const string Developed = "01_jxl_linear_raw_integer"; // embedded exposure, shadows and white balance
 
     private readonly string _dir = Directory.CreateTempSubdirectory("mige-scan-").FullName;
@@ -136,22 +137,33 @@ public sealed class ReferenceSetScanTests : IDisposable
     }
 
     [GoldenFact]
-    public void An_unprocessed_file_is_group_defaults()
+    public void An_unprocessed_float_file_is_group_defaults()
     {
         // No settings at all, so Camera Raw's defaults; their Adobe Color look is not a look of the file's own.
-        Dng("a");
+        Dng("a", Float);
 
         var found = Single();
 
         Assert.Equal("Defaults", found.Group);
         Assert.Null(found.ExcludeReason);
-        Assert.Equal(CameraRawDefaults.UnprocessedNote(hdr: false), found.SidecarNote);
+        Assert.Equal(CameraRawDefaults.UnprocessedNote, found.SidecarNote);
     }
 
     [GoldenFact]
-    public void An_unprocessed_file_with_its_own_look_keeps_the_look_token()
+    public void An_unprocessed_integer_file_is_group_none()
     {
         Dng("a");
+
+        var found = Single();
+
+        Assert.Equal("none", found.Group);
+        Assert.Null(found.SidecarNote);
+    }
+
+    [GoldenFact]
+    public void An_unprocessed_float_file_with_its_own_look_keeps_the_look_token()
+    {
+        Dng("a", Float);
         File.WriteAllText(Path.Combine(_dir, "a.xmp"), $"""
             <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
             <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1">{Look}</rdf:Description>
@@ -223,7 +235,7 @@ public sealed class ReferenceSetScanTests : IDisposable
 
         var found = Single();
 
-        Assert.Equal("Defaults", found.Group); // no settings, so Camera Raw's defaults
+        Assert.Equal("none", found.Group); // not floating point, so no defaults
         Assert.Null(found.ExcludeReason);
     }
 

@@ -6,10 +6,9 @@ using Mige.Tests.Support;
 
 namespace Mige.Tests.Develop;
 
-/// <summary>Camera Raw's defaults for a file whose settings have no <c>crs:ProcessVersion</c> (M11 Part D).</summary>
+/// <summary>Camera Raw's defaults for a file whose settings have no <c>crs:ProcessVersion</c> (M11 Part D): floating-point DNGs only.</summary>
 public sealed class UnprocessedDefaultsTests : IDisposable
 {
-    private const string Note = "no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25)";
     private const string HdrNote = "no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25, HDR editing)";
     private const string CropOnly = """
         crs:CropTop="0.1" crs:CropLeft="0.2" crs:CropBottom="0.9" crs:CropRight="0.8" crs:CropAngle="0"
@@ -56,10 +55,76 @@ public sealed class UnprocessedDefaultsTests : IDisposable
             n => n is not ("Sharpness" or "ColorNoiseReduction" or "HDREditMode") && CameraRawDefaults.IsActive(s, n));
     }
 
-    [Fact] public void A_file_without_a_process_version_gets_the_defaults()
+    // The settings are those of the packet and nothing else.
+    private static void AssertAsRead(DevelopSettings s, byte[] packet)
+    {
+        var read = DevelopSettings.Parse(packet);
+        Assert.Equal(packet, s.Packet.ToArray());
+        Assert.Equal(read.Names.Order(StringComparer.Ordinal), s.Names.Order(StringComparer.Ordinal));
+        Assert.Equal(read.Structured.Keys.Order(StringComparer.Ordinal), s.Structured.Keys.Order(StringComparer.Ordinal));
+    }
+
+    // A golden sample copied into the test's folder, so a sidecar never lands next to the original.
+    private string Copy(string sample, string name)
+    {
+        string path = Path.Combine(_dir, name + ".dng");
+        File.Copy(GoldenData.SamplePath(sample), path);
+        return path;
+    }
+
+    private static byte[] Decode(string path, DngDecodeOptions options, List<string>? notes = null)
+    {
+        var decoder = new DngImageDecoder(acceleratedBackend: null, notes is null ? null : notes.Add, options);
+        using var stream = File.OpenRead(path);
+        return decoder.Decode(stream, new Mige.Core.DecodeContext(path)).Pixels;
+    }
+
+    [GoldenTheory]
+    [InlineData("21_orientation_1")] // no XMP at all
+    [InlineData("05_PGTM2_unsigned8")] // XMP without crs:
+    public void An_integer_file_without_settings_gets_no_defaults(string sample)
+    {
+        var readNotes = new List<string>();
+        var s = XmpSidecar.ReadSettings(GoldenData.SamplePath(sample), ReadOnlyMemory<byte>.Empty, readNotes.Add);
+        Assert.Empty(s.Names);
+        Assert.Empty(s.Structured);
+        Assert.Empty(readNotes);
+
+        string path = Copy(sample, "photo");
+        var notes = new List<string>();
+        Assert.Equal(Decode(path, DngDecodeOptions.Default), Decode(path, new(ApplyXmpDevelop: true, LookDirectories: []), notes));
+        Assert.Empty(notes);
+    }
+
+    [GoldenFact] public void An_integer_file_with_a_sidecar_without_a_process_version_gets_only_the_sidecar()
+    {
+        byte[] sidecar = Packet("""crs:Exposure2012="+0.50" """);
+        string path = Copy("21_orientation_1", "photo");
+        File.WriteAllBytes(Path.ChangeExtension(path, ".xmp"), sidecar);
+
+        var readNotes = new List<string>();
+        AssertAsRead(XmpSidecar.ReadSettings(path, ReadOnlyMemory<byte>.Empty, readNotes.Add), sidecar);
+        Assert.Empty(readNotes);
+
+        var notes = new List<string>();
+        Assert.Equal(Decode(path, new(Exposure: 0.5)), Decode(path, new(ApplyXmpDevelop: true, LookDirectories: []), notes));
+        Assert.Empty(notes);
+    }
+
+    [GoldenFact] public void An_integer_file_with_only_overrides_gets_only_the_overrides()
+    {
+        string path = Copy("21_orientation_1", "photo");
+        var notes = new List<string>();
+        var overrides = new Dictionary<string, string> { ["Exposure2012"] = "0.5" };
+
+        Assert.Equal(Decode(path, new(Exposure: 0.5)), Decode(path, new(Overrides: overrides, LookDirectories: []), notes));
+        Assert.Empty(notes);
+    }
+
+    [Fact] public void A_float_file_without_a_process_version_gets_the_defaults()
     {
         var notes = new List<string>();
-        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), notes.Add);
+        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), floatingPoint: true, notes.Add);
 
         AssertDefaults(s);
         Assert.Equal(0.1, s.GetDouble("CropTop", 0));
@@ -68,20 +133,19 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Equal(0.8, s.GetDouble("CropRight", 0));
         Assert.True(s.GetBool("HasCrop"));
         Assert.Equal("photo.dng", s.GetString("RawFileName"));
-        Assert.False(s.TryGetDouble("HDREditMode", out _));
-        Assert.Equal([Note], notes);
+        Assert.Equal(1, s.GetDouble("HDREditMode", 0));
+        Assert.Equal([HdrNote], notes);
     }
 
     [Fact] public void The_hdr_defaults_add_hdr_editing()
     {
-        var s = DevelopSettings.Parse(Packet(CropOnly)).Under(CameraRawDefaults.Unprocessed(hdr: true));
+        var s = DevelopSettings.Parse(Packet(CropOnly)).Under(CameraRawDefaults.Unprocessed);
 
         AssertDefaults(s);
         Assert.Equal(1, s.GetDouble("HDREditMode", 0));
         Assert.Equal(4, s.GetDouble("HDRMaxValue", 0));
         Assert.Equal(0.1, s.GetDouble("CropTop", 0));
-        Assert.Equal(HdrNote, CameraRawDefaults.UnprocessedNote(hdr: true));
-        Assert.Equal(Note, CameraRawDefaults.UnprocessedNote(hdr: false));
+        Assert.Equal(HdrNote, CameraRawDefaults.UnprocessedNote);
     }
 
     [GoldenFact] public void An_hdr_file_also_gets_hdr_editing()
@@ -99,37 +163,49 @@ public sealed class UnprocessedDefaultsTests : IDisposable
 
     [Fact] public void The_defaults_packet_is_recognised_by_its_bytes()
     {
-        Assert.True(CameraRawDefaults.IsUnprocessedPacket(CameraRawDefaults.Unprocessed(false).Packet));
-        Assert.True(CameraRawDefaults.IsUnprocessedPacket(CameraRawDefaults.Unprocessed(true).Packet.ToArray()));
+        Assert.True(CameraRawDefaults.IsUnprocessedPacket(CameraRawDefaults.Unprocessed.Packet));
+        Assert.True(CameraRawDefaults.IsUnprocessedPacket(CameraRawDefaults.Unprocessed.Packet.ToArray()));
         Assert.False(CameraRawDefaults.IsUnprocessedPacket(Packet(CropOnly)));
         Assert.False(CameraRawDefaults.IsUnprocessedPacket(ReadOnlyMemory<byte>.Empty));
     }
 
-    [Fact] public void The_defaults_are_built_once_per_hdr_value()
+    [Fact] public void The_defaults_are_built_once()
     {
-        Assert.Same(CameraRawDefaults.Unprocessed(false), CameraRawDefaults.Unprocessed(false));
-        Assert.Same(CameraRawDefaults.Unprocessed(true), CameraRawDefaults.Unprocessed(true));
-        Assert.NotSame(CameraRawDefaults.Unprocessed(false), CameraRawDefaults.Unprocessed(true));
+        Assert.Same(CameraRawDefaults.Unprocessed, CameraRawDefaults.Unprocessed);
     }
 
-    [Fact] public void No_xmp_at_all_gets_the_defaults()
+    [Fact] public void A_float_file_with_no_xmp_at_all_gets_the_defaults()
     {
         var notes = new List<string>();
-        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), ReadOnlyMemory<byte>.Empty, notes.Add);
+        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), ReadOnlyMemory<byte>.Empty, floatingPoint: true, notes.Add);
 
         AssertDefaults(s);
-        Assert.Equal([Note], notes);
+        Assert.Equal([HdrNote], notes);
     }
 
     // Only the path overload, which reads the flag from the file, has nothing to read it from here.
-    [Fact] public void A_null_source_with_the_flag_unknown_gets_the_defaults_without_hdr()
+    [Fact] public void A_null_source_with_the_flag_unknown_gets_no_defaults()
     {
         var notes = new List<string>();
-        var s = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, notes.Add);
+        var s = XmpSidecar.ReadSettings(null, Packet(CropOnly), notes.Add);
 
-        AssertDefaults(s);
-        Assert.False(s.TryGetDouble("HDREditMode", out _));
-        Assert.Equal([Note], notes);
+        AssertAsRead(s, Packet(CropOnly));
+        Assert.Empty(notes);
+    }
+
+    [Fact] public void An_unreadable_source_gets_no_defaults()
+    {
+        string junk = Path.Combine(_dir, "junk.dng");
+        File.WriteAllBytes(junk, [1, 2, 3]);
+        foreach (string path in new[] { junk, Path.Combine(_dir, "missing.dng") })
+        {
+            var notes = new List<string>();
+            var s = XmpSidecar.ReadSettings(path, ReadOnlyMemory<byte>.Empty, notes.Add);
+
+            Assert.Empty(s.Names);
+            Assert.Empty(s.Structured);
+            Assert.Empty(notes);
+        }
     }
 
     [Fact] public void The_given_flag_decides_without_a_source()
@@ -140,16 +216,16 @@ public sealed class UnprocessedDefaultsTests : IDisposable
 
         AssertDefaults(hdr);
         Assert.Equal(1, hdr.GetDouble("HDREditMode", 0));
-        AssertDefaults(sdr);
-        Assert.False(sdr.TryGetDouble("HDREditMode", out _));
-        Assert.Equal([HdrNote, Note], notes);
+        Assert.Empty(sdr.Names);
+        Assert.Empty(sdr.Structured);
+        Assert.Equal([HdrNote], notes);
     }
 
     // The given flag wins over the file: the decoder passes what it parsed and the file is not opened again.
     [GoldenFact] public void The_given_flag_is_used_instead_of_the_file()
     {
         var s = XmpSidecar.ReadSettings(GoldenData.SamplePath("02_jxl_linear_raw_float"), Packet(CropOnly), floatingPoint: false, _ => { });
-        Assert.False(s.TryGetDouble("HDREditMode", out _));
+        AssertAsRead(s, Packet(CropOnly));
     }
 
     [GoldenFact] public void Prepare_reports_the_floating_point_flag()
@@ -176,25 +252,23 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Contains("Dng decoder: " + HdrNote, notes);
     }
 
-    // The defaults themselves report nothing as not applied or unrecognised, SDR and HDR. No look directories, so
+    // The defaults themselves report nothing as not applied or unrecognised. No look directories, so
     // the result does not depend on the presets installed here: only the defaults' note and the Adobe Color look's
     // missing table and curve may be noted.
     [GoldenTheory]
-    [InlineData("21_orientation_1", false)]
-    [InlineData("01_jxl_linear_raw_integer", false)]
-    [InlineData("02_jxl_linear_raw_float", true)]
-    [InlineData("14_hdr_sdr_profiles", true)]
-    public void The_defaults_leave_nothing_unapplied(string sample, bool floatingPoint)
+    [InlineData("02_jxl_linear_raw_float")]
+    [InlineData("14_hdr_sdr_profiles")]
+    public void The_defaults_leave_nothing_unapplied(string sample)
     {
         using var file = File.OpenRead(GoldenData.SamplePath(sample));
         var negative = DngDevelop.Prepare(file);
         var notes = new List<string>();
-        var settings = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, floatingPoint, notes.Add);
+        var settings = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, floatingPoint: true, notes.Add);
         DngDevelop.Render(negative, settings, new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []), backend: null, notes.Add);
 
         string[] allowed =
         [
-            floatingPoint ? HdrNote : Note,
+            HdrNote,
             "look 'Adobe Color': tone curve not found; install Camera Raw profiles or pass --look-dir",
             "look 'Adobe Color': table not found (digest E1095149FDB39D7A057BAB208837E2E1); install Camera Raw profiles or pass --look-dir",
         ];
@@ -235,32 +309,32 @@ public sealed class UnprocessedDefaultsTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_dir, "photo.xmp"), "<x:xmpmeta");
         var notes = new List<string>();
-        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), notes.Add);
+        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), floatingPoint: true, notes.Add);
 
         AssertDefaults(s);
         Assert.Equal(0.1, s.GetDouble("CropTop", 0));
         Assert.Equal(2, notes.Count);
         Assert.StartsWith("sidecar 'photo.xmp' ignored, using the XMP in the file: ", notes[0]);
-        Assert.Equal(Note, notes[1]);
+        Assert.Equal(HdrNote, notes[1]);
     }
 
     [Fact] public void A_sidecar_without_a_process_version_gets_the_defaults_under_it()
     {
         File.WriteAllBytes(Path.Combine(_dir, "photo.xmp"), Packet("""crs:Sharpness="10" crs:Exposure2012="-1" """));
         var notes = new List<string>();
-        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), notes.Add);
+        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), floatingPoint: true, notes.Add);
 
         Assert.Equal(10, s.GetDouble("Sharpness", 0));
         Assert.Equal(-1, s.GetDouble("Exposure2012", 0));
         Assert.Equal(25, s.GetDouble("ColorNoiseReduction", 0));
         Assert.False(s.GetBool("HasCrop")); // the sidecar replaces the embedded XMP, crop included
         AssertAdobeColorLook(s);
-        Assert.Equal([Note], notes);
+        Assert.Equal([HdrNote], notes);
     }
 
     [Fact] public void Overrides_beat_the_file_and_the_defaults()
     {
-        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), _ => { })
+        var s = XmpSidecar.ReadSettings(Path.Combine(_dir, "photo.dng"), Packet(CropOnly), floatingPoint: true, _ => { })
             .With(new Dictionary<string, string> { ["Sharpness"] = "0", ["CropTop"] = "0.3" });
 
         Assert.Equal(0, s.GetDouble("Sharpness", -1));
@@ -273,7 +347,7 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         byte[] packet = Packet(CropOnly, """
             <crs:Look><rdf:Description crs:Name="Other" crs:Amount="1"><crs:Parameters><rdf:Description crs:LookTable="00000000000000000000000000000000"/></crs:Parameters></rdf:Description></crs:Look>
             """);
-        var s = DevelopSettings.Parse(packet).Under(CameraRawDefaults.Unprocessed(false));
+        var s = DevelopSettings.Parse(packet).Under(CameraRawDefaults.Unprocessed);
 
         Assert.Equal(packet, s.Packet.ToArray());
         Assert.Equal("Other", CreativeLook.FromXmp(s.Packet.Span, [])!.Name);
@@ -284,7 +358,7 @@ public sealed class UnprocessedDefaultsTests : IDisposable
     {
         var s = DevelopSettings.Parse(Packet(CropOnly,
                 "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 10</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>"))
-            .Under(CameraRawDefaults.Unprocessed(false));
+            .Under(CameraRawDefaults.Unprocessed);
 
         Assert.Equal(["0, 10", "255, 255"], s.Structured["ToneCurvePV2012"].Items);
         Assert.True(s.Structured.ContainsKey("Look"));

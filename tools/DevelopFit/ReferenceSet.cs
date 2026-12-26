@@ -101,7 +101,7 @@ public static class ReferenceSet
         active.AddRange(Families.Where(f => f.Names.Any(n => CameraRawDefaults.IsActive(settings, n))).Select(f => f.Token));
         // A file Camera Raw never processed renders with its defaults: "Defaults" names that, in place of their
         // Adobe Color look, so these files stay apart from looks the user chose.
-        bool defaults = notes.Contains(CameraRawDefaults.UnprocessedNote(false)) || notes.Contains(CameraRawDefaults.UnprocessedNote(true));
+        bool defaults = notes.Contains(CameraRawDefaults.UnprocessedNote);
         bool ownLook = (settings.Structured.ContainsKey("Look") || settings.GetString("Look") is not null)
             && !(defaults && CameraRawDefaults.IsUnprocessedPacket(settings.Packet));
         if (ownLook) active.Add("Look");

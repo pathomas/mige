@@ -15,11 +15,12 @@ detail.
 - [x] **M11 Part D: base tone.** Done: all files go 4.8951 -> 4.5784 (242
   files at the end, `IMG_8734-HDR` missing). Camera Raw's defaults for
   unprocessed files (4.6719), a split negative exposure, share 0.65 (4.6123),
-  and `Tone.*` refitted on the whole Contrast2012 group (4.5784).
+  and `Tone.*` refitted on the whole Contrast2012 group (4.5784). The defaults
+  apply to floating-point DNGs only (user decision, 2026-12-26).
 - [ ] **`IMG_8734-HDR` and `IMG_8776-HDR` no longer decode** (`Unexpected
-  JxlDecoderStatus Error (1) during ProcessInput`): investigate why.
-  `IMG_8734-HDR` decoded earlier on 2026-12-26 and the file dates are
-  unchanged.
+  JxlDecoderStatus Error (1) during ProcessInput`). `IMG_8734-HDR` decoded
+  earlier on 2026-12-26 and the file dates are unchanged. The user will restore
+  both files from a backup; then re-run the two files.
 - [ ] **`Tone.ContrastStrength` has not converged** (0.207 -> 0.642 over three
   passes, still rising): a later refit with more passes.
 - [ ] **Refit local Highlights/Shadows on more of the set, now that M12 lifted

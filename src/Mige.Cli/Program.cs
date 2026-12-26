@@ -585,11 +585,11 @@ internal static class Program
         Console.Error.WriteLine("  --xmp-develop    apply the Camera Raw settings Mige supports (exposure, look,");
         Console.Error.WriteLine("                   straight crop) from the sidecar <name>.xmp or the DNG's XMP;");
         Console.Error.WriteLine("                   settings it cannot apply yet are reported as a note.");
-        Console.Error.WriteLine("                   A file Camera Raw never processed gets its defaults (Adobe");
-        Console.Error.WriteLine("                   Color, Sharpness 40, colour NR 25).");
-        Console.Error.WriteLine("                   A negative exposure is then split: a share (0.65 by");
-        Console.Error.WriteLine("                   default) darkens linearly, the rest natively, with");
-        Console.Error.WriteLine("                   highlight recovery.");
+        Console.Error.WriteLine("                   A negative exposure is split: a share (0.65 by default)");
+        Console.Error.WriteLine("                   darkens linearly, the rest natively, with highlight");
+        Console.Error.WriteLine("                   recovery. A floating-point DNG that Camera Raw never");
+        Console.Error.WriteLine("                   processed gets its defaults (Adobe Color, Sharpness 40,");
+        Console.Error.WriteLine("                   colour NR 25, HDR editing); an integer DNG does not.");
         Console.Error.WriteLine("  --exposure <n>   extra exposure in stops (-10 to 10, e.g. +0.5); under");
         Console.Error.WriteLine("                   --xmp-develop, --look-dir or --set, it adds to Exposure2012.");
         Console.Error.WriteLine("  --recover-highlights        dngSharp highlight recovery (always on for a");

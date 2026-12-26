@@ -1717,6 +1717,8 @@ defaults underneath its own values (a crop, for example), with a note: process
 15.4, As Shot, the Adobe Color look (its tone curve read from the installed look
 preset), `Sharpness` 40, `ColorNoiseReduction` 25 and, on a floating-point DNG,
 HDR editing (`HDREditMode` 1, `HDRMaxValue` +4). `--set` beats both.
+Later the same day the user restricted these defaults to floating-point DNGs;
+integer DNGs get none.
 
 18 reference DNGs have no `crs:ProcessVersion`, 16 of them with a reference.
 Their embedded XMP holds only a crop. Before the change, scratch sidecars, made

@@ -24,8 +24,8 @@ set is `H:\git\dngSharp\tests\testdata`, which must never be written to.
   `Saturation`, `Temperature`, `Tint`, then the families `ToneCurve` (any of
   the four point curves), `Parametric`, `HSL` and `CropAngle`, then `Look`,
   then `Defaults`, joined with `+`; `none` otherwise. The settings are the
-  decoder's, so a file Camera Raw never processed (no `crs:ProcessVersion`)
-  gets Camera Raw's defaults under its own settings; its group then ends in
+  decoder's, so a floating-point DNG that Camera Raw never processed (no
+  `crs:ProcessVersion`) gets Camera Raw's defaults under its own settings; its group then ends in
   `Defaults` (for the reference set's crop-only HDR merges, the whole group),
   and `Look` appears only for a look of the file's own, not the defaults'
   Adobe Color.

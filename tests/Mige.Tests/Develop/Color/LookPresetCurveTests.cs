@@ -124,7 +124,7 @@ public sealed class LookPresetCurveTests : IDisposable
 
     [GoldenFact] public void The_defaults_look_without_a_preset_is_a_note()
     {
-        var settings = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, _ => { });
+        var settings = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, floatingPoint: true, _ => { });
         var plan = DevelopRenderer.Plan(Negative.Value, settings, new(ApplyXmpDevelop: true, LookDirectories: [_dir]));
 
         Assert.Null(plan.Settings.Look!.ToneCurve);

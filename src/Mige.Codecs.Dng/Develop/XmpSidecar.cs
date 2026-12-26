@@ -56,13 +56,14 @@ public static class XmpSidecar
     /// The settings of a source file, in source order: the sidecar next to <paramref name="sourcePath"/>,
     /// then <paramref name="embeddedXmp"/>. A sidecar that cannot be read or parsed, or that has no
     /// <c>crs:</c> content at all, falls back to the embedded XMP with one note; embedded XMP that cannot
-    /// be parsed gives no settings with one note. Last, settings with no <c>crs:ProcessVersion</c> (a file Camera
-    /// Raw never processed, or no settings at all) get <see cref="CameraRawDefaults.Unprocessed"/> underneath,
-    /// with HDR editing for a floating-point DNG, and one note. Neither throws. Overrides are not applied here
-    /// (<see cref="DngDevelop.Render"/> applies them on top). This overload reads whether the DNG is floating point
-    /// from <paramref name="sourcePath"/> (<see cref="DngSource.IsFloatingPoint(string?)"/>), only when the defaults
-    /// apply; without a path it takes the file as not floating point. A caller that has parsed the file already
-    /// passes the flag instead.
+    /// be parsed gives no settings with one note. Last, a floating-point DNG whose settings have no
+    /// <c>crs:ProcessVersion</c> (a file Camera Raw never processed, or no settings at all) gets
+    /// <see cref="CameraRawDefaults.Unprocessed"/> underneath, and one note; an integer DNG keeps its settings as
+    /// read. Neither throws. Overrides are not applied here (<see cref="DngDevelop.Render"/> applies them on top).
+    /// This overload reads whether the DNG is floating point from <paramref name="sourcePath"/>
+    /// (<see cref="DngSource.IsFloatingPoint(string?)"/>), only when there is no <c>crs:ProcessVersion</c>; without a
+    /// readable path it takes the file as not floating point. A caller that has parsed the file already passes the
+    /// flag instead.
     /// </summary>
     public static DevelopSettings ReadSettings(string? sourcePath, ReadOnlyMemory<byte> embeddedXmp, Action<string> note) =>
         ReadSettings(sourcePath, embeddedXmp, () => DngSource.IsFloatingPoint(sourcePath), note);
@@ -70,7 +71,7 @@ public static class XmpSidecar
     /// <summary>
     /// <see cref="ReadSettings(string?, ReadOnlyMemory{byte}, Action{string})"/> with whether the DNG is floating point
     /// given (<see cref="DngDevelop.Prepare(Stream, out bool)"/> gives it), so the file is not opened again and a
-    /// stream with no path gets HDR editing too. <paramref name="sourcePath"/> is used only to find the sidecar.
+    /// stream with no path gets the defaults too. <paramref name="sourcePath"/> is used only to find the sidecar.
     /// </summary>
     public static DevelopSettings ReadSettings(string? sourcePath, ReadOnlyMemory<byte> embeddedXmp, bool floatingPoint, Action<string> note) =>
         ReadSettings(sourcePath, embeddedXmp, () => floatingPoint, note);
@@ -79,12 +80,12 @@ public static class XmpSidecar
     {
         ArgumentNullException.ThrowIfNull(note);
         var settings = ReadFileSettings(sourcePath, embeddedXmp, note);
-        if (settings.GetString("ProcessVersion") is not null) return settings;
+        if (settings.GetString("ProcessVersion") is not null || !floatingPoint()) return settings;
 
-        // Camera Raw never processed this file, so it renders it with its defaults; so does Mige.
-        bool hdr = floatingPoint();
-        note(CameraRawDefaults.UnprocessedNote(hdr));
-        return settings.Under(CameraRawDefaults.Unprocessed(hdr));
+        // Camera Raw never processed this file, so it renders it with its defaults; so does Mige, for floating-point
+        // files only: the reference set has no unprocessed integer DNG to check the defaults on.
+        note(CameraRawDefaults.UnprocessedNote);
+        return settings.Under(CameraRawDefaults.Unprocessed);
     }
 
     private static DevelopSettings ReadFileSettings(string? sourcePath, ReadOnlyMemory<byte> embeddedXmp, Action<string> note)

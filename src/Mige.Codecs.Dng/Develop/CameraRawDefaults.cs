@@ -59,8 +59,8 @@ public static class CameraRawDefaults
     // Camera Raw's "Adobe" raw defaults (process 15.4), as it writes them for a file it opens for the first time:
     // the Adobe Color look (named by its name, UUID and table digest only; its table and tone curve come from the
     // look directories), the detail defaults, and every other slider at 0. No top-level CameraProfile: Mige renders
-    // with the file's own profile (the look's parameters still name Adobe Standard, as Camera Raw writes them). {0} holds the HDR editing
-    // default of a floating-point file.
+    // with the file's own profile (the look's parameters still name Adobe Standard, as Camera Raw writes them). Only a floating-point
+    // DNG gets them, so HDR editing is on.
     private const string UnprocessedPacket = """
         <x:xmpmeta xmlns:x="adobe:ns:meta/">
          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -151,7 +151,9 @@ public static class CameraRawDefaults
            crs:GreenHue="0"
            crs:GreenSaturation="0"
            crs:BlueHue="0"
-           crs:BlueSaturation="0"{0}
+           crs:BlueSaturation="0"
+           crs:HDREditMode="1"
+           crs:HDRMaxValue="+4.00"
            crs:ToneCurveName2012="Linear">
            <crs:Look>
             <rdf:Description
@@ -175,41 +177,30 @@ public static class CameraRawDefaults
         </x:xmpmeta>
         """;
 
-    private const string HdrEditing = """
-
-           crs:HDREditMode="1"
-           crs:HDRMaxValue="+4.00"
-        """;
-
-    private static readonly Lazy<DevelopSettings> s_unprocessed = new(() => BuildUnprocessed(hdr: false));
-    private static readonly Lazy<DevelopSettings> s_unprocessedHdr = new(() => BuildUnprocessed(hdr: true));
+    private static readonly Lazy<DevelopSettings> s_unprocessed =
+        new(() => DevelopSettings.Parse(System.Text.Encoding.UTF8.GetBytes(UnprocessedPacket)));
 
     /// <summary>
-    /// Camera Raw's default settings for a file it never processed (one whose settings have no
+    /// Camera Raw's default settings for a floating-point DNG it never processed (one whose settings have no
     /// <c>crs:ProcessVersion</c>): process 15.4, As Shot, the Adobe Color look (no top-level camera profile, so the
     /// file's own renders), Sharpness 40
     /// (radius 1.0, detail 25, masking 0), colour noise reduction 25 (detail 50, smoothness 50), a linear point
-    /// curve and every other slider at 0; with <paramref name="hdr"/> (a floating-point DNG) also HDR editing,
-    /// <c>HDREditMode</c> 1 with <c>HDRMaxValue</c> +4. A parsed packet, so the look is in it; built once per value.
+    /// curve, HDR editing (<c>HDREditMode</c> 1 with <c>HDRMaxValue</c> +4) and every other slider at 0. A parsed
+    /// packet, so the look is in it; built once. Integer DNGs get no defaults.
     /// </summary>
-    public static DevelopSettings Unprocessed(bool hdr) => hdr ? s_unprocessedHdr.Value : s_unprocessed.Value;
+    public static DevelopSettings Unprocessed => s_unprocessed.Value;
 
     /// <summary>
-    /// True when <paramref name="packet"/> holds the bytes of the packet of <see cref="Unprocessed"/> (either
-    /// value), as <see cref="DevelopSettings.Under"/> passes it on when the file has no look of its own (or a sidecar
+    /// True when <paramref name="packet"/> holds the bytes of the packet of <see cref="Unprocessed"/>, as
+    /// <see cref="DevelopSettings.Under"/> passes it on when the file has no look of its own (or a sidecar
     /// holds exactly the defaults): the look came from Camera Raw's defaults.
     /// </summary>
     public static bool IsUnprocessedPacket(ReadOnlyMemory<byte> packet) =>
-        !packet.IsEmpty && (packet.Span.SequenceEqual(Unprocessed(false).Packet.Span)
-                            || packet.Span.SequenceEqual(Unprocessed(true).Packet.Span));
+        !packet.IsEmpty && packet.Span.SequenceEqual(Unprocessed.Packet.Span);
 
     /// <summary>The note for a file that gets <see cref="Unprocessed"/> (the decoder adds the file name).</summary>
-    public static string UnprocessedNote(bool hdr) =>
-        $"no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25{(hdr ? ", HDR editing" : "")})";
-
-    private static DevelopSettings BuildUnprocessed(bool hdr) =>
-        DevelopSettings.Parse(System.Text.Encoding.UTF8.GetBytes(
-            UnprocessedPacket.Replace("{0}", hdr ? HdrEditing.TrimEnd() : "", StringComparison.Ordinal)));
+    public const string UnprocessedNote =
+        "no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25, HDR editing)";
 
     // A hue does nothing while its saturation is zero, so a hue-only setting is not active.
     private static readonly Dictionary<string, string> HueSaturation = new(StringComparer.Ordinal)

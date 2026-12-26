@@ -13,7 +13,7 @@ namespace Mige.Codecs.Dng;
 /// <see cref="Render"/> renders the prepared negative with given Camera Raw settings, any number of
 /// times. <see cref="DngImageDecoder"/> is <see cref="Prepare"/> plus settings selection
 /// (<see cref="XmpSidecar.ReadSettings"/>: sidecar or embedded XMP, with Camera Raw's defaults underneath
-/// for a file it never processed) plus <see cref="Render"/>, which applies <see cref="DngDecodeOptions.Overrides"/>.
+/// for a floating-point file it never processed) plus <see cref="Render"/>, which applies <see cref="DngDecodeOptions.Overrides"/>.
 /// </summary>
 public static class DngDevelop
 {

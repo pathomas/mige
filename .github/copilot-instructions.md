@@ -184,17 +184,20 @@ its own note. The reference-set test `CameraRawClosureTests` fails when any
 applied, reported or `NoEffect`, or when the catch-all reports anything there;
 extend one of those lists when it does. When a slider becomes applied, remove it from
 the reported checks in the same change. Source order: `--set` >
-sidecar `<name>.xmp` > embedded XMP > Camera Raw defaults; a broken sidecar
+sidecar `<name>.xmp` > embedded XMP > Camera Raw defaults (floating-point DNGs
+only); a broken sidecar
 falls back to the embedded XMP with a note and never fails the conversion, and
-so does a sidecar with no `crs:` content at all. Settings with no
-`crs:ProcessVersion` (a file Camera Raw never processed, or no XMP at all) get
+so does a sidecar with no `crs:` content at all. A floating-point DNG
+(`DngSource.IsFloatingPoint`) whose settings have no
+`crs:ProcessVersion` (a file Camera Raw never processed, or no XMP at all) gets
 `CameraRawDefaults.Unprocessed` underneath (`DevelopSettings.Under`, applied
 last in `XmpSidecar.ReadSettings`): the Adobe Color look, named by name, UUID
 and table digest only (no top-level `CameraProfile`, so the file's own profile
-renders), Sharpness 40, colour noise reduction 25
-and every other slider at 0, plus HDR editing (`HDREditMode` 1, `HDRMaxValue`
-+4) for a floating-point DNG (`DngSource.IsFloatingPoint`), with the note
-`no Camera Raw settings: Camera Raw defaults applied (...)`. A look without a
+renders), Sharpness 40, colour noise reduction 25, HDR editing (`HDREditMode` 1,
+`HDRMaxValue` +4) and every other slider at 0, with the note
+`no Camera Raw settings: Camera Raw defaults applied (...)`. An integer DNG gets
+no defaults and no note (the user's decision: the gain was measured on
+floating-point files only). A look without a
 point curve in its packet (the defaults' Adobe Color, for one) takes the
 `crs:ToneCurvePV2012` of the installed look preset with its UUID (else its table
 digest) from the look directories (`LookPresetCurve`, cached per directory

@@ -435,16 +435,18 @@ By default a DNG renders as Adobe's native `dng_validate` does (within 1 code
 on the golden samples, 4 on one synthetic sample). With
 `--xmp-develop`, Mige also reads the Camera Raw (`crs:`) settings of the file
 (the `<name>.xmp` sidecar, else the XMP in the file) and applies the ones it
-supports. A file Camera Raw never processed (settings with no
-`crs:ProcessVersion`, or none at all) is rendered as Camera Raw opens it, with
-its defaults underneath whatever the file holds (a crop, for example): the
+supports. A floating-point (HDR merge) DNG that Camera Raw never processed
+(settings with no `crs:ProcessVersion`, or none at all) is rendered as Camera
+Raw opens it, with its defaults underneath whatever the file holds (a crop, for
+example): the
 file's own camera profile with the Adobe Color look (its table and tone curve
 from the installed Camera Raw profiles or `--look-dir`), Sharpness 40, colour
 noise reduction 25,
-every other slider at 0, and for a floating-point (HDR merge) DNG HDR editing
-on (`HDREditMode` 1, `HDRMaxValue` +4), with the note
-`no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25)`
-(`, HDR editing` added for an HDR file). `--set` still beats both. In detail:
+HDR editing on (`HDREditMode` 1, `HDRMaxValue` +4) and every other slider at 0,
+with the note
+`no Camera Raw settings: Camera Raw defaults applied (Adobe Color, Sharpness 40, Colour NR 25, HDR editing)`.
+`--set` still beats both. An integer DNG gets no defaults: it renders with what
+it holds. In detail:
 
 - **Applied:** the camera profile Mige renders with (the DNG's embedded
   profile) when `CameraProfile` is absent, `Embedded` or names that profile;
@@ -652,9 +654,9 @@ Where the settings come from, highest priority first:
    XMP entirely; a sidecar that is not valid XML, is larger than 4 MB or has no
    `crs:` settings at all is ignored with a note, and the embedded XMP is used);
 3. the XMP embedded in the DNG;
-4. Camera Raw's defaults (the Adobe Color look, Sharpness 40, colour noise
-   reduction 25, every other slider at 0; HDR editing for a floating-point
-   DNG), underneath whatever the file holds, when its settings have no
+4. for a floating-point DNG only, Camera Raw's defaults (the Adobe Color look,
+   Sharpness 40, colour noise reduction 25, HDR editing, every other slider at
+   0), underneath whatever the file holds, when its settings have no
    `crs:ProcessVersion` (a file Camera Raw never processed, or no XMP at all).
 
 Under develop (`--xmp-develop`, `--look-dir` or `--set`), a negative develop
@@ -662,9 +664,10 @@ exposure (`--exposure` plus `Exposure2012`) is split, even when the file has no
 XMP: by default a share of 0.65 is a linear gain and the rest a native render
 exposure, with highlight recovery on; `--linear-negative-exposure` (or a share
 of 1, or an HDR profile, where dngSharp does not recover highlights) renders
-all of it linearly. A render without develop stays native. A DNG with no XMP
-gets Camera Raw's defaults (item 4 above), so under develop it renders with the
-Adobe Color look, sharpening and colour noise reduction. Numbers may be written
+all of it linearly. A render without develop stays native. A floating-point DNG
+with no XMP gets Camera Raw's defaults (item 4 above), so under develop it
+renders with the Adobe Color look, sharpening and colour noise reduction; an
+integer DNG with no XMP does not. Numbers may be written
 with a leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 
 | Option | Effect |
