@@ -96,11 +96,7 @@ public class NegativeExposureShareTests
         Assert.False(plan.Settings.LinearNegativeExposure);
         Assert.True(plan.Settings.RecoverHighlights);
         // The linear share is a uniform gain of 2^(0.25 * -2) on Stage 3.
-        var source = N.Stage3.Buffer.AsTypedSpan<float>();
-        var scaled = plan.Negative.Stage3.Buffer.AsTypedSpan<float>();
-        int at = 0;
-        while (!(source[at] is > 0.1f and < 0.8f)) at++;
-        Assert.Equal(source[at] * Math.Pow(2, -0.5), scaled[at], 5);
+        AssertGained(N.Stage3, plan.Negative.Stage3, Math.Pow(2, -0.5), Snapshot(N.Stage3));
         Assert.Same(N.Stage3, DevelopRenderer.Plan(N, DevelopSettings.Empty, options with { Exposure = 1 }).Negative.Stage3);
         // The --linear-negative-exposure switch keeps the whole exposure in dngSharp's linear mode.
         var forced = DevelopRenderer.Plan(N, DevelopSettings.Empty, options with { LinearNegativeExposure = true });
@@ -119,20 +115,32 @@ public class NegativeExposureShareTests
         Assert.Equal(before, Snapshot(N.Stage3));
 
         // Away from the clip, the plan's Stage 3 is the white-balanced one times 2^(0.5 * -2).
-        var b = Snapshot(balanced);
-        var scaled = Snapshot(plan.Negative.Stage3);
-        int checkedCount = 0;
-        var bounds = balanced.Bounds;
+        AssertGained(balanced, plan.Negative.Stage3, 0.5, before);
+    }
+
+    // Away from the clip (every plane of the unbalanced pixel below 0.8), scaled is gain times source plus one small
+    // positive offset per plane: the black-point compensation.
+    private static void AssertGained(SimpleImage source, SimpleImage scaled, double gain, float[] unbalanced)
+    {
+        var a = Snapshot(source);
+        var b = Snapshot(scaled);
+        var offsets = new List<double>[3];
+        for (int plane = 0; plane < 3; plane++) offsets[plane] = [];
+        var bounds = source.Bounds;
         for (int row = (int)bounds.T; row < (int)bounds.B; row += 5)
         for (int col = (int)bounds.L; col < (int)bounds.R; col += 5)
         {
-            int r = At(balanced, row, col, 0), g = At(balanced, row, col, 1), bl = At(balanced, row, col, 2);
-            if (before[r] >= 0.8f || before[g] >= 0.8f || before[bl] >= 0.8f) continue;
-            foreach (int i in new[] { r, g, bl }) Assert.Equal(b[i] * 0.5, scaled[i], 5);
-            checkedCount++;
+            int[] at = [At(source, row, col, 0), At(source, row, col, 1), At(source, row, col, 2)];
+            if (at.Any(i => unbalanced[i] >= 0.8f)) continue;
+            for (int plane = 0; plane < 3; plane++) offsets[plane].Add(b[at[plane]] - gain * a[at[plane]]);
         }
 
-        Assert.True(checkedCount > 10, $"{checkedCount} pixels checked");
+        Assert.True(offsets[0].Count > 10, $"{offsets[0].Count} pixels checked");
+        foreach (var plane in offsets)
+        {
+            Assert.True(plane.Max() - plane.Min() < 1e-5, $"offset varies: {plane.Min()} to {plane.Max()}");
+            Assert.InRange(plane[0], 0, 0.01);
+        }
     }
 
     [GoldenFact]
@@ -168,6 +176,56 @@ public class NegativeExposureShareTests
         var negative = new PreparedNegative { Stage3 = stage3, Shared = new DngSharp.Dng.Sdk.Metadata.DngShared() };
         var plan = PlanOf(negative, Options(-2, 0.5));
         var scaled = Snapshot(plan.Negative.Stage3);
-        for (int i = 0; i < values.Length; i++) Assert.Equal(values[i] * 0.5, scaled[i], 5);
+        // Every plane scaled, plus the small black-point offset, the same at every pixel: nothing is rebuilt or clipped.
+        for (uint plane = 0; plane < 3; plane++)
+        {
+            int first = At(stage3, 0, 0, plane);
+            for (int row = 0; row < 4; row++)
+            for (int col = 0; col < 4; col++)
+            {
+                int i = At(stage3, row, col, plane);
+                Assert.Equal(scaled[first] - values[first] * 0.5, scaled[i] - values[i] * 0.5, 5);
+                Assert.InRange(scaled[i] - values[i] * 0.5, 0, 0.01);
+            }
+        }
+    }
+
+    // An HDR edit (HDREditMode 1) at -2, on golden samples clipped at 1 and on a reference HDR merge, which is
+    // clipped at 1 too: share 0.75 lies between share 1 and share 0. Without the highlight rebuild before the
+    // gain, the merges rendered darker than share 1 (IMG_0908-HDR: LumaShift -2.5 at share 1, -7.8 at 0.75); without
+    // the black-point offset, the golden samples did (21_orientation_1: 97.3 at share 1, 96.6 at 0.75, 117.4 at 0).
+    [GoldenTheory]
+    [InlineData("21_orientation_1")]
+    [InlineData("03_jxl_bayer_raw_integer")]
+    public void An_hdr_edit_at_three_quarters_lies_between(string sample)
+    {
+        using var file = File.OpenRead(GoldenData.SamplePath(sample));
+        AssertBetween(DngDevelop.Prepare(file), DevelopSettings.Empty, LookDirectories: []);
+    }
+
+    [ReferenceSetFact]
+    public void A_reference_merge_at_three_quarters_lies_between()
+    {
+        string path = ReferenceSet.Path("IMG_0962-HDR.dng");
+        using var file = File.OpenRead(path);
+        var negative = DngDevelop.Prepare(file);
+        AssertBetween(negative, XmpSidecar.ReadSettings(path, negative.Xmp, _ => { }), LookDirectories: null, exposure: null);
+    }
+
+    private static void AssertBetween(PreparedNegative negative, DevelopSettings settings, IReadOnlyList<string>? LookDirectories, double? exposure = -2)
+    {
+        double Mean(double share)
+        {
+            var overrides = new Dictionary<string, string> { ["HDREditMode"] = "1" };
+            if (exposure is { } e) overrides["Exposure2012"] = e.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var options = new DngDecodeOptions(ApplyXmpDevelop: true, Overrides: overrides, LookDirectories: LookDirectories,
+                Tuning: DevelopTuning.Defaults.With(Share, share));
+            return NegativeExposureShareTests.Mean(DngDevelop.Render(negative, settings, options, backend: null, _ => { }));
+        }
+
+        // Within half a code of the range the two ends span: on a dark sample the ends can be that close, in either order.
+        double linear = Mean(1), native = Mean(0), threeQuarters = Mean(0.75);
+        Assert.True(Math.Min(linear, native) - 0.5 <= threeQuarters && threeQuarters <= Math.Max(linear, native) + 0.5,
+            $"share 1 {linear}, 0.75 {threeQuarters}, 0 {native}");
     }
 }

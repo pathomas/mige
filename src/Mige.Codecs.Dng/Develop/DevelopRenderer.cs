@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using DngSharp.Dng.Sdk.Color;
 using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Math;
@@ -377,15 +378,22 @@ public static class DevelopRenderer
         }
 
         // The linear share of a negative exposure, with the white-balance gains. In a file clipped at 1 (an
-        // integer raw), the clipped highlights are rebuilt first, as the render's recovery would have done: scaled,
-        // a blown pixel would sit below the clip and the recovery thresholds and render with the camera's cast. A
-        // file with values above 1 (a float HDR merge) holds real data there, so it is only scaled, and its
-        // highlights come down with the rest.
+        // integer raw, and the reference set's HDR merges, which are clipped at 1 too), the clipped highlights are
+        // rebuilt first, as the render's recovery would have done: scaled, a blown pixel would sit below the clip and
+        // the recovery thresholds and render with the camera's cast (IMG_0908-HDR at share 0.75: MeanDeltaE 6.18 at
+        // share 1, 17.25 without the rebuild). A file with values above 1 holds real data there, so it is only
+        // scaled, and its highlights come down with the rest.
+        // The render's shadow ramp subtracts its black point after the gain, where it would weigh 1/gain as much as
+        // in the linear mode and darken the shadows below both shares 0 and 1. A neutral offset of black * (1 - gain),
+        // in camera values that the colour matrix turns into that much in every ProPhoto channel, keeps the black
+        // where the linear mode puts it: gain * (x - black) + black.
         if (linearGain != 1)
         {
             var white = MaxValue(negative.Stage3) > 1 ? null
                 : Stage3Renderer.ResolveCameraWhite(renderSettings.ProfileOverride ?? negative.Profile, negative.Shared);
-            balanced = ScaleStage3(balanced, linearGain, white, inPlace: !ReferenceEquals(balanced, negative));
+            var inputs = DngRenderer.BuildInputs(balanced, renderSettings);
+            var offset = BlackOffset(inputs.CameraToXyzD50, inputs.Ramp.Black * (1 - linearGain));
+            balanced = ScaleStage3(balanced, linearGain, white, offset, inPlace: !ReferenceEquals(balanced, negative));
         }
 
         // A preset sets the white by itself. Temperature and Tint stored next to it are part of the preset, but
@@ -421,9 +429,10 @@ public static class DevelopRenderer
         return new DevelopPlan(balanced, renderSettings, steps.OrderBy(Position).ToList(), unapplied, notes, Unrecognised(settings));
     }
 
-    // Every Stage 3 value times gain, in a copy unless the negative's Stage 3 is already one of this plan's own.
-    // With a camera white, the first three planes go through highlight recovery's rebuild first.
-    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, DngVector? white, bool inPlace)
+    // Every Stage 3 value times gain, plus offset on the first three planes, in a copy unless the negative's Stage 3
+    // is already one of this plan's own. With a camera white, the first three planes go through highlight recovery's
+    // rebuild first.
+    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, DngVector? white, double[] offset, bool inPlace)
     {
         var source = n.Stage3;
         var image = inPlace ? source : new SimpleImage(source.Bounds, source.Planes, source.PixelType);
@@ -431,34 +440,35 @@ public static class DevelopRenderer
         var to = image.Buffer;
         var area = source.Bounds;
         uint planes = source.Planes;
-        bool rebuild = white is not null && planes >= 3;
+        bool rgb = planes == 3;
+        bool rebuild = white is not null && rgb;
         double wr = rebuild ? white![0] : 1, wg = rebuild ? white![1] : 1, wb = rebuild ? white![2] : 1;
         Parallel.For((int)area.T, (int)area.B, row =>
         {
             var src = from.AsTypedSpan<float>();
             var dst = to.AsTypedSpan<float>();
+            Span<double> pixel = stackalloc double[(int)planes];
             for (int col = (int)area.L; col < (int)area.R; col++)
             {
-                uint plane = 0;
-                if (rebuild)
+                for (uint plane = 0; plane < planes; plane++) pixel[(int)plane] = src[Index(from, row, col, plane)];
+                if (rebuild) HighlightRecovery.Reconstruct(ref pixel[0], ref pixel[1], ref pixel[2], wr, wg, wb);
+                for (uint plane = 0; plane < planes; plane++)
                 {
-                    int r = Index(from, row, col, 0), g = Index(from, row, col, 1), b = Index(from, row, col, 2);
-                    double cr = src[r], cg = src[g], cb = src[b];
-                    HighlightRecovery.Reconstruct(ref cr, ref cg, ref cb, wr, wg, wb);
-                    dst[Index(to, row, col, 0)] = (float)(cr * gain);
-                    dst[Index(to, row, col, 1)] = (float)(cg * gain);
-                    dst[Index(to, row, col, 2)] = (float)(cb * gain);
-                    plane = 3;
-                }
-
-                for (; plane < planes; plane++)
-                {
-                    dst[Index(to, row, col, plane)] = (float)(src[Index(from, row, col, plane)] * gain);
+                    double added = rgb ? offset[plane] : 0;
+                    dst[Index(to, row, col, plane)] = (float)(pixel[(int)plane] * gain + added);
                 }
             }
         });
 
         return inPlace ? n : n.WithStage3(image);
+    }
+
+    // The camera values that the colour matrix turns into amount in every ProPhoto channel: ProPhoto's white is D50.
+    private static double[] BlackOffset(DngMatrix cameraToXyzD50, double amount)
+    {
+        if (amount == 0 || cameraToXyzD50.Rows != 3 || cameraToXyzD50.Cols != 3) return [0, 0, 0];
+        var camera = DngMatrix.Invert(cameraToXyzD50) * XyCoord.D50.ToXyz();
+        return [camera[0] * amount, camera[1] * amount, camera[2] * amount];
     }
 
     // The largest Stage 3 value, NaN ignored.
