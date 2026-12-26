@@ -14,7 +14,8 @@ namespace Mige.DevelopFit;
 /// <param name="Group">
 /// The active <see cref="ReferenceSet.GroupNames"/>, then the families <c>ToneCurve</c>, <c>Parametric</c>,
 /// <c>HSL</c> and <c>CropAngle</c>, then <c>Look</c> (a look of the file's own), then <c>Defaults</c> (Camera Raw's
-/// defaults were applied: the file has no <c>crs:ProcessVersion</c>), joined with <c>+</c>, or <c>"none"</c>.
+/// defaults were applied: a floating-point file with no <c>crs:ProcessVersion</c>), joined with <c>+</c>, or
+/// <c>"none"</c>, which an integer file with no <c>crs:</c> settings at all is.
 /// </param>
 /// <param name="ExcludeReason">Why the case is left out of aggregates and fits (a plain run still renders it), or null.</param>
 /// <param name="SidecarNote">What was wrong with the sidecar or the XMP when the settings were read, or null.</param>

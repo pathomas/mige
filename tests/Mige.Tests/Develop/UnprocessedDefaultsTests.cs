@@ -137,7 +137,7 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Equal([HdrNote], notes);
     }
 
-    [Fact] public void The_hdr_defaults_add_hdr_editing()
+    [Fact] public void The_defaults_include_hdr_editing()
     {
         var s = DevelopSettings.Parse(Packet(CropOnly)).Under(CameraRawDefaults.Unprocessed);
 
@@ -148,7 +148,7 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Equal(HdrNote, CameraRawDefaults.UnprocessedNote);
     }
 
-    [GoldenFact] public void An_hdr_file_also_gets_hdr_editing()
+    [GoldenFact] public void A_float_file_is_recognised_from_its_path()
     {
         // A floating-point sample; only read (its embedded XMP is replaced by the crop-only packet here).
         var notes = new List<string>();
@@ -315,6 +315,19 @@ public sealed class UnprocessedDefaultsTests : IDisposable
         Assert.Equal(0.1, s.GetDouble("CropTop", 0));
         Assert.Equal(2, notes.Count);
         Assert.StartsWith("sidecar 'photo.xmp' ignored, using the XMP in the file: ", notes[0]);
+        Assert.Equal(HdrNote, notes[1]);
+    }
+
+    [Fact] public void Broken_embedded_xmp_falls_back_to_the_defaults()
+    {
+        var notes = new List<string>();
+        var s = XmpSidecar.ReadSettings(
+            Path.Combine(_dir, "photo.dng"), Encoding.UTF8.GetBytes("<x:xmpmeta"), floatingPoint: true, notes.Add);
+
+        AssertDefaults(s);
+        Assert.Equal(1, s.GetDouble("HDREditMode", 0));
+        Assert.Equal(2, notes.Count);
+        Assert.StartsWith("the XMP in the file is not valid, Camera Raw settings ignored: ", notes[0]);
         Assert.Equal(HdrNote, notes[1]);
     }
 

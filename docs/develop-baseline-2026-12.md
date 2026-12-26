@@ -1785,8 +1785,9 @@ no longer offsets the darker rest.
 
 ### Limits
 
-- Every unprocessed file in the set is a float HDR merge, so the SDR defaults
-  (integer DNGs) are not checked against Camera Raw.
+- Every unprocessed file in the set is a float HDR merge, so defaults for
+  integer DNGs could not be checked against Camera Raw. They were removed for
+  that reason: only floating-point DNGs get the defaults.
 - A user's own changed Camera Raw defaults are not read.
 - Without Camera Raw installed (or `--look-dir`), the Adobe Color look's table
   and tone curve are not found, and a note says so.

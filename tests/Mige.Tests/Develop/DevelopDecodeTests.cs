@@ -214,7 +214,24 @@ public sealed class DevelopDecodeTests : IDisposable
     }
 
     [GoldenFact]
-    public void A_floating_point_dng_without_settings_also_gets_hdr_editing()
+    public void A_floating_point_dng_without_settings_renders_with_the_defaults()
+    {
+        // The floating-point sample whose own XMP, if any, has no crs:ProcessVersion (02_jxl_linear_raw_float has one).
+        string p = Copy("14_hdr_sdr_profiles"), d = Copy("14_hdr_sdr_profiles");
+        DefaultsSidecar(d);
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []);
+        var notes = new List<string>();
+        var expected = new List<string>();
+
+        var img = Run(Dec(options, notes), p);
+
+        Assert.Equal(Run(Dec(options, expected), d).Pixels, img.Pixels);
+        Assert.NotEqual(Run(Dec(DngDecodeOptions.Default), p).Pixels, img.Pixels);
+        Assert.Equal(expected.Prepend(DefaultsNote(p)), notes);
+    }
+
+    [GoldenFact]
+    public void A_floating_point_dng_keeps_its_own_crop_over_the_defaults()
     {
         string p = Copy("02_jxl_linear_raw_float"), d = Copy("02_jxl_linear_raw_float");
         // A sidecar with only a crop and no ProcessVersion, as the unprocessed HDR merges of the reference set hold.

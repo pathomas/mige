@@ -222,8 +222,9 @@ public sealed class EffectsDevelopTests(ITestOutputHelper output) : IDisposable
 
         var named = FromStream("first.dng");
 
-        // The grain is seeded as for a file of that name, not with the seed of no name. Without its sidecar the
-        // copy gets Camera Raw's defaults, as the stream (no path, so no sidecar) does.
+        // The grain is seeded as for a file of that name, not with the seed of no name. The copy's sidecar is
+        // deleted, since the stream (no path) has none; the sample is an integer file, so neither gets Camera Raw's
+        // defaults.
         string first = Copy("", "first");
         File.Delete(Path.ChangeExtension(first, ".xmp"));
         Assert.Equal(Decode(WithName(null), first).Pixels, named.Pixels);
