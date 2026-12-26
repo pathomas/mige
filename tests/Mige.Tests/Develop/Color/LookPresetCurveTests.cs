@@ -160,7 +160,7 @@ public sealed class LookPresetCurveTests : IDisposable
 
     // Concurrent first callers for one directory set share one scan: the first read waits (up to a second) for a
     // second scan to start, which with a scan per caller it would, and the preset is read once.
-    [Fact] public void Concurrent_first_callers_scan_once()
+    [Fact] public async Task Concurrent_first_callers_scan_once()
     {
         Preset("Invented.xmp", $"""crs:PresetType="Look" crs:UUID="{Uuid}" """, Points);
         string[] dirs = [_dir, Path.Combine(_dir, "concurrent")]; // a set of its own, scanned only here
@@ -182,9 +182,9 @@ public sealed class LookPresetCurveTests : IDisposable
                 start.SignalAndWait();
                 return LookPresetCurve.Find(Uuid, null, dirs);
             }, TaskCreationOptions.LongRunning)).ToArray();
-            Task.WaitAll(callers);
+            var results = await Task.WhenAll(callers);
 
-            Assert.All(callers, c => Assert.Equal(Expected, c.Result));
+            Assert.All(results, r => Assert.Equal(Expected, r));
             Assert.Equal(1, reads);
         }
         finally
