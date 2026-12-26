@@ -1,3 +1,8 @@
+using System.Text.Json;
+using DngSharp.Dng.Sdk.Imaging;
+using DngSharp.Dng.Sdk.Pixels;
+using DngSharp.Dng.Sdk.Primitives;
+using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
@@ -359,6 +364,53 @@ public sealed class RunnerTests : IDisposable
 
         Assert.Contains("--limit", _error.ToString());
         Assert.Contains("--proxy", _error.ToString());
+    }
+
+    [Fact]
+    public void Runtime_config_conserves_memory()
+    {
+        string config = Path.ChangeExtension(typeof(Runner).Assembly.Location, ".runtimeconfig.json");
+        using var json = JsonDocument.Parse(File.ReadAllText(config));
+
+        var value = json.RootElement.GetProperty("runtimeOptions").GetProperty("configProperties")
+            .GetProperty("System.GC.ConserveMemory");
+
+        Assert.Equal(7, value.GetInt32());
+    }
+
+    private static PreparedNegative Prepare(string sample)
+    {
+        using var stream = File.OpenRead(GoldenData.SamplePath(sample));
+        return DngDevelop.Prepare(stream);
+    }
+
+    [GoldenFact]
+    public void Held_bytes_count_stage3_masks_and_reference()
+    {
+        var negative = Prepare(Plain);
+        var reference = new DecodedImage(10, 10, new byte[300]);
+        Assert.Null(negative.Mask);
+        Assert.Empty(negative.SemanticMasks);
+
+        var bounds = negative.Stage3.Bounds;
+        Assert.Equal((long)bounds.W * bounds.H * 3 * 4 + 300, Runner.HeldBytes(negative, reference));
+
+        var area = new DngRect(0, 0, 4, 5);
+        Assert.Equal(20, Runner.ImageBytes(new SimpleImage(area, 1, PixelType.UInt8)));
+        Assert.Equal(40, Runner.ImageBytes(new SimpleImage(area, 1, PixelType.UInt16)));
+    }
+
+    // --proxy 1 holds the case at full size: Stage 3 alone fits this budget, Stage 3 and reference do not.
+    [GoldenFact]
+    public void Budget_counts_the_reference()
+    {
+        Case("a", Plain);
+        var bounds = Prepare(Plain).Stage3.Bounds;
+        var settings = new RunnerSettings { MemoryBudgetBytes = (long)bounds.W * bounds.H * 3 * sizeof(float) + 1 };
+
+        Assert.Equal(2, Run(settings, "--proxy", "1", "--fit", "Tone.ContrastStrength", "--iterations", "1"));
+
+        Assert.Contains("the prepared cases need more than", _error.ToString());
     }
 
     [GoldenFact]

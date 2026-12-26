@@ -10,6 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Mige.Tests" />
   </ItemGroup>
 

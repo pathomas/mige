@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime;
 using System.Text;
 using DngSharp.Dng.Sdk.Gpu;
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Common;
@@ -24,7 +26,10 @@ public sealed record RunnerSettings
 
     public double ProxyErrorLimit { get; init; } = DefaultProxyErrorLimit;
 
-    /// <summary>The most Stage 3 data a sweep or fit holds in memory: the sum of W×H×3×4 bytes of the negatives kept.</summary>
+    /// <summary>
+    /// The most prepared data a sweep or fit holds in memory: for each case kept, the bytes of its negative's
+    /// Stage 3 image and masks and of its decoded reference (<see cref="Runner.HeldBytes"/>).
+    /// </summary>
     public long MemoryBudgetBytes { get; init; } = 8L << 30;
 
     /// <summary>
@@ -220,6 +225,25 @@ public static class Runner
         // The sidecar notes are already on the case.
         var settings = XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { });
         return (negative, render.Overrides is { } overrides ? settings.With(overrides) : settings);
+    }
+
+    internal static long ImageBytes(SimpleImage image) =>
+        (long)image.Bounds.W * image.Bounds.H * image.Planes * image.Buffer.PixelSize;
+
+    // What a case held for a sweep or fit keeps in memory.
+    internal static long HeldBytes(PreparedNegative negative, DecodedImage reference)
+    {
+        long bytes = ImageBytes(negative.Stage3) + reference.Pixels.Length;
+        if (negative.Mask is { } mask) bytes += ImageBytes(mask);
+        foreach (var semantic in negative.SemanticMasks) bytes += ImageBytes(semantic.Image);
+        return bytes;
+    }
+
+    // Returns the memory of dropped negatives and renders to the system; the large object heap holds most of it.
+    internal static void Compact()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     // Anything a file can cause. Running out of memory and cancellation are not the file's fault.
@@ -495,12 +519,11 @@ public static class Runner
 
                             if (metrics.Status == "Compared")
                             {
-                                long factor = ReferenceEquals(held.Negative, negative) ? 1 : options.Proxy;
-                                bytes += (long)negative.Stage3.Bounds.W * negative.Stage3.Bounds.H * 3 * sizeof(float) / (factor * factor);
+                                bytes += HeldBytes(held.Negative, held.Reference);
                                 if (bytes > limits.MemoryBudgetBytes)
                                 {
                                     throw new UsageException(string.Create(CultureInfo.InvariantCulture,
-                                        $"the prepared negatives need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB " +
+                                        $"the prepared cases need more than {limits.MemoryBudgetBytes / (double)(1L << 30):0.#} GB " +
                                         $"(reached at case {rows.Count + 1} of {cases.Count}); " +
                                         $"use --limit, a larger --proxy or --memory-budget"));
                                 }
@@ -518,6 +541,7 @@ public static class Runner
                 Add(rows, csv, row, options.Tuning, "prepared");
             }
 
+            Compact(); // preparing leaves the full-size negatives and renders behind
             return (prepared, rows);
         }
 
@@ -834,6 +858,7 @@ public static class Runner
 
             var proxies = baseRows.ToDictionary(r => r.Case.Name, r => r.Proxy, StringComparer.Ordinal);
             prepared.Clear(); // the full-size run does not need them
+            Compact();
             var left = duplicates.ToDictionary(d => d.Name, d => d.Of, StringComparer.Ordinal);
             return Finish(RunFullSize(tuning, proxies, left), orphans, proxy: null);
 
