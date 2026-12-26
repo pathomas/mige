@@ -70,9 +70,12 @@ public static class DevelopRenderer
         // values). The --linear-negative-exposure switch keeps the whole of it in the linear mode, and so does a
         // Stage 3 that is not Float32, which Prepare never gives.
         double share = options.EffectiveTuning["Tone.NegativeExposureLinearShare"];
-        Debug.Assert(negative.Stage3.PixelType == PixelType.Float32, "Prepare gives a Float32 Stage 3");
-        bool split = developDarkens && share < 1 && !options.LinearNegativeExposure
-            && negative.Stage3.PixelType == PixelType.Float32;
+        bool split = developDarkens && share < 1 && !options.LinearNegativeExposure;
+        if (split)
+        {
+            Debug.Assert(negative.Stage3.PixelType == PixelType.Float32, "Prepare gives a Float32 Stage 3");
+            split = negative.Stage3.PixelType == PixelType.Float32;
+        }
         double linearGain = split ? Math.Pow(2, share * exposure) : 1;
         var renderSettings = new RenderSettings
         {
@@ -377,20 +380,24 @@ public static class DevelopRenderer
             notes.Add(wb.Note);
         }
 
-        // The linear share of a negative exposure, with the white-balance gains. In a file clipped at 1 (an
-        // integer raw, and the reference set's HDR merges, which are clipped at 1 too), the clipped highlights are
-        // rebuilt first, as the render's recovery would have done: scaled, a blown pixel would sit below the clip and
-        // the recovery thresholds and render with the camera's cast (IMG_0908-HDR at share 0.75: MeanDeltaE 6.18 at
-        // share 1, 17.25 without the rebuild). A file with values above 1 holds real data there, so it is only
-        // scaled, and its highlights come down with the rest.
+        // The linear share of a negative exposure, with the white-balance gains. The highlights are rebuilt first,
+        // as the render's recovery does at both shares 0 and 1 (RecoverHighlights is on whenever the develop
+        // exposure is negative): scaled first, a blown pixel would sit below the camera-white clip and recovery's
+        // thresholds and render with the camera's cast (IMG_0908-HDR at share 0.75: MeanDeltaE 6.18 at share 1,
+        // 17.25 without the rebuild). The rebuild is not a clip: a channel that is not saturated keeps its value,
+        // above 1 included. After the gain, the render's own rebuild sees the result again. It is nearly
+        // idempotent: it touches only channels still above recovery's start (0.9) after the gain, and moves them
+        // towards the same mean of the unsaturated channels the first rebuild used, which a rebuilt channel already
+        // reaches; a rebuilt blown pixel moves at most 1 - gain towards white, neutrally (a test checks share 0.02).
         // The render's shadow ramp subtracts its black point after the gain, where it would weigh 1/gain as much as
         // in the linear mode and darken the shadows below both shares 0 and 1. A neutral offset of black * (1 - gain),
         // in camera values that the colour matrix turns into that much in every ProPhoto channel, keeps the black
-        // where the linear mode puts it: gain * (x - black) + black.
+        // where the linear mode puts it: gain * (x - black) + black. When the gain is below 0.5 (share * |E| above
+        // 1), the offset puts a true camera black inside the ramp's rounded toe (which starts at half the black),
+        // so it renders slightly above 0, at most about 1 code.
         if (linearGain != 1)
         {
-            var white = MaxValue(negative.Stage3) > 1 ? null
-                : Stage3Renderer.ResolveCameraWhite(renderSettings.ProfileOverride ?? negative.Profile, negative.Shared);
+            var white = Stage3Renderer.ResolveCameraWhite(renderSettings.ProfileOverride ?? negative.Profile, negative.Shared);
             var inputs = DngRenderer.BuildInputs(balanced, renderSettings);
             var offset = BlackOffset(inputs.CameraToXyzD50, inputs.Ramp.Black * (1 - linearGain));
             balanced = ScaleStage3(balanced, linearGain, white, offset, inPlace: !ReferenceEquals(balanced, negative));
@@ -430,9 +437,9 @@ public static class DevelopRenderer
     }
 
     // Every Stage 3 value times gain, plus offset on the first three planes, in a copy unless the negative's Stage 3
-    // is already one of this plan's own. With a camera white, the first three planes go through highlight recovery's
-    // rebuild first.
-    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, DngVector? white, double[] offset, bool inPlace)
+    // is already one of this plan's own. The three planes of an RGB image go through highlight recovery's rebuild
+    // with the camera white first.
+    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, DngVector white, double[] offset, bool inPlace)
     {
         var source = n.Stage3;
         var image = inPlace ? source : new SimpleImage(source.Bounds, source.Planes, source.PixelType);
@@ -441,8 +448,7 @@ public static class DevelopRenderer
         var area = source.Bounds;
         uint planes = source.Planes;
         bool rgb = planes == 3;
-        bool rebuild = white is not null && rgb;
-        double wr = rebuild ? white![0] : 1, wg = rebuild ? white![1] : 1, wb = rebuild ? white![2] : 1;
+        double wr = white[0], wg = white[1], wb = white[2];
         Parallel.For((int)area.T, (int)area.B, row =>
         {
             var src = from.AsTypedSpan<float>();
@@ -451,7 +457,7 @@ public static class DevelopRenderer
             for (int col = (int)area.L; col < (int)area.R; col++)
             {
                 for (uint plane = 0; plane < planes; plane++) pixel[(int)plane] = src[Index(from, row, col, plane)];
-                if (rebuild) HighlightRecovery.Reconstruct(ref pixel[0], ref pixel[1], ref pixel[2], wr, wg, wb);
+                if (rgb) HighlightRecovery.Reconstruct(ref pixel[0], ref pixel[1], ref pixel[2], wr, wg, wb);
                 for (uint plane = 0; plane < planes; plane++)
                 {
                     double added = rgb ? offset[plane] : 0;
@@ -469,29 +475,6 @@ public static class DevelopRenderer
         if (amount == 0 || cameraToXyzD50.Rows != 3 || cameraToXyzD50.Cols != 3) return [0, 0, 0];
         var camera = DngMatrix.Invert(cameraToXyzD50) * XyCoord.D50.ToXyz();
         return [camera[0] * amount, camera[1] * amount, camera[2] * amount];
-    }
-
-    // The largest Stage 3 value, NaN ignored.
-    private static double MaxValue(SimpleImage image)
-    {
-        var buffer = image.Buffer;
-        var area = image.Bounds;
-        var rows = new float[(int)area.H];
-        Parallel.For((int)area.T, (int)area.B, row =>
-        {
-            var values = buffer.AsTypedSpan<float>();
-            float max = float.NegativeInfinity;
-            for (int col = (int)area.L; col < (int)area.R; col++)
-            for (uint plane = 0; plane < image.Planes; plane++)
-            {
-                float v = values[Index(buffer, row, col, plane)];
-                if (v > max) max = v;
-            }
-
-            rows[row - (int)area.T] = max;
-        });
-
-        return rows.Length == 0 ? 0 : rows.Max();
     }
 
     private static int Index(PixelBuffer buffer, int row, int col, uint plane) =>

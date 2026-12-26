@@ -143,51 +143,66 @@ public class NegativeExposureShareTests
         }
     }
 
-    [GoldenFact]
-    public void A_blown_patch_stays_neutral_below_share_one()
+    private const int PatchTop = 20, PatchLeft = 20, PatchSize = 40;
+
+    // 21_orientation_1 (orientation 1, so Stage 3 and the output line up) with a patch at value in every channel.
+    private static PreparedNegative WithPatch(float value)
     {
-        // An integer raw clips at 1: a patch blown in every channel is native's neutral white.
         var source = N.Stage3;
-        var blown = new SimpleImage(source.Bounds, source.Planes, source.PixelType);
-        source.Buffer.AsByteSpan().CopyTo(blown.Buffer.AsByteSpan());
-        var values = blown.Buffer.AsTypedSpan<float>();
-        int top = (int)source.Bounds.T + 20, left = (int)source.Bounds.L + 20;
-        for (int row = top; row < top + 40; row++)
-        for (int col = left; col < left + 40; col++)
+        var patched = new SimpleImage(source.Bounds, source.Planes, source.PixelType);
+        source.Buffer.AsByteSpan().CopyTo(patched.Buffer.AsByteSpan());
+        var values = patched.Buffer.AsTypedSpan<float>();
+        int top = (int)source.Bounds.T + PatchTop, left = (int)source.Bounds.L + PatchLeft;
+        for (int row = top; row < top + PatchSize; row++)
+        for (int col = left; col < left + PatchSize; col++)
         for (uint plane = 0; plane < 3; plane++)
         {
-            values[At(blown, row, col, plane)] = 1f;
+            values[At(patched, row, col, plane)] = value;
         }
 
-        var image = Develop(-2, 0.5, N.WithStage3(blown));
-        int at = ((20 + 20) * image.Width + 20 + 20) * 3;
-        byte red = image.Pixels[at], green = image.Pixels[at + 1], blue = image.Pixels[at + 2];
+        return N.WithStage3(patched);
+    }
+
+    // The mean of each channel over the patch, less a 4 pixel margin.
+    private static (double R, double G, double B) PatchMean(DecodedImage image)
+    {
+        double r = 0, g = 0, b = 0;
+        int count = 0;
+        for (int row = PatchTop + 4; row < PatchTop + PatchSize - 4; row++)
+        for (int col = PatchLeft + 4; col < PatchLeft + PatchSize - 4; col++)
+        {
+            int at = (row * image.Width + col) * 3;
+            r += image.Pixels[at]; g += image.Pixels[at + 1]; b += image.Pixels[at + 2];
+            count++;
+        }
+
+        return (r / count, g / count, b / count);
+    }
+
+    // An integer raw clips at 1: a patch blown in every channel is native's neutral white. Near share 0 the gain is
+    // close to 1, so the render's own rebuild runs again on the rebuilt values; it must stay neutral there too.
+    [GoldenTheory]
+    [InlineData(0.5)]
+    [InlineData(0.02)]
+    public void A_blown_patch_stays_neutral_below_share_one(double share)
+    {
+        var (red, green, blue) = PatchMean(Develop(-2, share, WithPatch(1f)));
         Assert.True(Math.Abs(red - green) <= 3 && Math.Abs(blue - green) <= 3, $"blown patch renders {red}, {green}, {blue}");
     }
 
-    [Fact]
-    public void Values_above_white_pass_through_unclipped()
+    // Float data above 1 (an HDR merge's) is rebuilt at both ends too, so share 0.75 lies between them on the patch.
+    [GoldenFact]
+    public void A_patch_above_white_at_three_quarters_lies_between()
     {
-        // A float HDR merge holds real data above 1: it is scaled, never rebuilt or clipped.
-        var bounds = new DngSharp.Dng.Sdk.Primitives.DngRect(0, 0, 4, 4);
-        var stage3 = new SimpleImage(bounds, 3, PixelType.Float32);
-        var values = stage3.Buffer.AsTypedSpan<float>();
-        for (int i = 0; i < values.Length; i++) values[i] = 0.25f + i * 0.25f;
-        var negative = new PreparedNegative { Stage3 = stage3, Shared = new DngSharp.Dng.Sdk.Metadata.DngShared() };
-        var plan = PlanOf(negative, Options(-2, 0.5));
-        var scaled = Snapshot(plan.Negative.Stage3);
-        // Every plane scaled, plus the small black-point offset, the same at every pixel: nothing is rebuilt or clipped.
-        for (uint plane = 0; plane < 3; plane++)
+        var negative = WithPatch(4f);
+        double Luma(double share)
         {
-            int first = At(stage3, 0, 0, plane);
-            for (int row = 0; row < 4; row++)
-            for (int col = 0; col < 4; col++)
-            {
-                int i = At(stage3, row, col, plane);
-                Assert.Equal(scaled[first] - values[first] * 0.5, scaled[i] - values[i] * 0.5, 5);
-                Assert.InRange(scaled[i] - values[i] * 0.5, 0, 0.01);
-            }
+            var (r, g, b) = PatchMean(Develop(-2, share, negative));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
         }
+
+        double linear = Luma(1), native = Luma(0), threeQuarters = Luma(0.75);
+        Assert.True(linear <= threeQuarters && threeQuarters <= native, $"share 1 {linear}, 0.75 {threeQuarters}, 0 {native}");
     }
 
     // An HDR edit (HDREditMode 1) at -2, on golden samples clipped at 1 and on a reference HDR merge, which is
@@ -214,18 +229,47 @@ public class NegativeExposureShareTests
 
     private static void AssertBetween(PreparedNegative negative, DevelopSettings settings, IReadOnlyList<string>? LookDirectories, double? exposure = -2)
     {
-        double Mean(double share)
+        DecodedImage Render(double share)
         {
             var overrides = new Dictionary<string, string> { ["HDREditMode"] = "1" };
             if (exposure is { } e) overrides["Exposure2012"] = e.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var options = new DngDecodeOptions(ApplyXmpDevelop: true, Overrides: overrides, LookDirectories: LookDirectories,
                 Tuning: DevelopTuning.Defaults.With(Share, share));
-            return NegativeExposureShareTests.Mean(DngDevelop.Render(negative, settings, options, backend: null, _ => { }));
+            return DngDevelop.Render(negative, settings, options, backend: null, _ => { });
         }
 
+        var linear = Render(1);
+        var native = Render(0);
+        var threeQuarters = Render(0.75);
+
         // Within half a code of the range the two ends span: on a dark sample the ends can be that close, in either order.
-        double linear = Mean(1), native = Mean(0), threeQuarters = Mean(0.75);
-        Assert.True(Math.Min(linear, native) - 0.5 <= threeQuarters && threeQuarters <= Math.Max(linear, native) + 0.5,
-            $"share 1 {linear}, 0.75 {threeQuarters}, 0 {native}");
+        static void Between(string what, double one, double zero, double middle) =>
+            Assert.True(Math.Min(one, zero) - 0.5 <= middle && middle <= Math.Max(one, zero) + 0.5,
+                $"{what}: share 1 {one}, 0.75 {middle}, 0 {zero}");
+
+        Between("whole image", Mean(linear), Mean(native), Mean(threeQuarters));
+
+        // The brightest tenth of the pixels at share 1, so that a darkening of the highlights alone shows too.
+        var luma = Luma(linear);
+        double threshold = luma.Order().ElementAt((int)(luma.Length * 0.9));
+        bool[] bright = [.. luma.Select(v => v >= threshold)];
+        double RegionMean(DecodedImage image)
+        {
+            var values = Luma(image);
+            return values.Where((_, i) => bright[i]).Average();
+        }
+
+        Between("brightest tenth", RegionMean(linear), RegionMean(native), RegionMean(threeQuarters));
+    }
+
+    private static double[] Luma(DecodedImage image)
+    {
+        var luma = new double[image.Width * image.Height];
+        for (int i = 0; i < luma.Length; i++)
+        {
+            luma[i] = 0.2126 * image.Pixels[3 * i] + 0.7152 * image.Pixels[3 * i + 1] + 0.0722 * image.Pixels[3 * i + 2];
+        }
+
+        return luma;
     }
 }
