@@ -52,19 +52,24 @@ public class DevelopRendererTests
 
     private static (bool Linear, bool Recover) Modes(DevelopPlan p) => (p.Settings.LinearNegativeExposure, p.Settings.RecoverHighlights);
 
+    // The linear mode in full: Tone.NegativeExposureLinearShare at 1 (the default splits the exposure).
+    private static readonly DevelopTuning ShareOne = DevelopTuning.Defaults.With("Tone.NegativeExposureLinearShare", 1);
+
     [GoldenFact]
     public void Develop_negative_exposure_renders_linearly()
     {
-        Assert.Equal((true, true), Modes(PlanOf(Settings(("Exposure2012", -1)))));
-        Assert.Equal((false, false), Modes(PlanOf(Settings(("Exposure2012", 0.5)))));
-        Assert.Equal((false, false), Modes(PlanOf(Settings(("Exposure2012", 0)))));
+        Assert.Equal((true, true), Modes(PlanOf(Settings(("Exposure2012", -1)), ShareOne)));
+        Assert.Equal((false, false), Modes(PlanOf(Settings(("Exposure2012", 0.5)), ShareOne)));
+        Assert.Equal((false, false), Modes(PlanOf(Settings(("Exposure2012", 0)), ShareOne)));
+        // At the default share the exposure is split: recovery on, the linear mode off.
+        Assert.Equal((false, true), Modes(PlanOf(Settings(("Exposure2012", -1)))));
     }
 
     [GoldenFact]
     public void Adopted_mode_follows_the_combined_exposure()
     {
-        Assert.Equal((true, true), Modes(DevelopRenderer.Plan(N, Settings(("Exposure2012", 0)), new(ApplyXmpDevelop: true, Exposure: -2, LookDirectories: []))));
-        Assert.Equal((false, false), Modes(DevelopRenderer.Plan(N, Settings(("Exposure2012", -0.5)), new(ApplyXmpDevelop: true, Exposure: 1, LookDirectories: []))));
+        Assert.Equal((true, true), Modes(DevelopRenderer.Plan(N, Settings(("Exposure2012", 0)), new(ApplyXmpDevelop: true, Exposure: -2, LookDirectories: [], Tuning: ShareOne))));
+        Assert.Equal((false, false), Modes(DevelopRenderer.Plan(N, Settings(("Exposure2012", -0.5)), new(ApplyXmpDevelop: true, Exposure: 1, LookDirectories: [], Tuning: ShareOne))));
     }
 
     [GoldenFact]
@@ -91,8 +96,8 @@ public class DevelopRendererTests
     [GoldenFact]
     public void Set_override_exposure_decides_the_mode()
     {
-        Assert.Equal((true, true), Modes(PlanWithOverrides(Settings(("Exposure2012", 0.7)), ("Exposure2012", "-1"))));
-        Assert.Equal((false, false), Modes(PlanWithOverrides(Settings(("Exposure2012", -0.7)), ("Exposure2012", "1"))));
+        Assert.Equal((true, true), Modes(PlanWithOverrides(Settings(("Exposure2012", 0.7)), ShareOne, ("Exposure2012", "-1"))));
+        Assert.Equal((false, false), Modes(PlanWithOverrides(Settings(("Exposure2012", -0.7)), ShareOne, ("Exposure2012", "1"))));
     }
 
     [GoldenFact]
@@ -166,7 +171,8 @@ public class DevelopRendererTests
         Assert.Equal(new CropStep(0.1, 0.1, 0.9, 0.9, 5).Apply(upright, _ => { }).Pixels, angled.Pixels);
     }
 
-    private static DevelopPlan PlanOf(DevelopSettings s) => DevelopRenderer.Plan(N, s, new(ApplyXmpDevelop: true, LookDirectories: []));
+    private static DevelopPlan PlanOf(DevelopSettings s, DevelopTuning? tuning = null) =>
+        DevelopRenderer.Plan(N, s, new(ApplyXmpDevelop: true, LookDirectories: [], Tuning: tuning));
 
     [GoldenFact]
     public void A_legacy_pv2010_packet_is_reported_as_unrecognised_with_a_process_version_note()
@@ -208,10 +214,13 @@ public class DevelopRendererTests
     }
 
     // As the decoder does: the overrides are applied on top of the file's settings and also passed in the options.
-    private static DevelopPlan PlanWithOverrides(DevelopSettings file, params (string, string)[] overrides)
+    private static DevelopPlan PlanWithOverrides(DevelopSettings file, params (string, string)[] overrides) =>
+        PlanWithOverrides(file, null, overrides);
+
+    private static DevelopPlan PlanWithOverrides(DevelopSettings file, DevelopTuning? tuning, params (string, string)[] overrides)
     {
         var o = overrides.ToDictionary(v => v.Item1, v => v.Item2);
-        return DevelopRenderer.Plan(N, file.With(o), new(Overrides: o, LookDirectories: []));
+        return DevelopRenderer.Plan(N, file.With(o), new(Overrides: o, LookDirectories: [], Tuning: tuning));
     }
 
     private static DevelopSettings Xmp(string crsAttributes, string children = "") => DevelopSettings.Parse(Encoding.UTF8.GetBytes($"""

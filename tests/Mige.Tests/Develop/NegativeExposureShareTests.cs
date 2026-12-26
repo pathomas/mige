@@ -53,10 +53,10 @@ public class NegativeExposureShareTests
     private static double Mean(DecodedImage image) => image.Pixels.Average(b => (double)b);
 
     [Fact]
-    public void Share_is_a_tuning_entry_defaulting_to_one()
+    public void Share_is_a_tuning_entry_defaulting_to_the_fitted_value()
     {
         var parameter = Assert.Single(DevelopTuning.Known, p => p.Name == Share);
-        Assert.Equal((1.0, 0.0, 1.0), (parameter.Default, parameter.Min, parameter.Max));
+        Assert.Equal((0.65, 0.0, 1.0), (parameter.Default, parameter.Min, parameter.Max));
     }
 
     [GoldenFact]

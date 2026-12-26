@@ -264,8 +264,10 @@ public sealed class DevelopDecodeTests : IDisposable
 
         Sidecar(a, """crs:Exposure2012="-1.00" crs:ShadowTint="+10" """);
         var notes = new List<string>();
-        var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: []), notes), a);
-        // The sidecar's exposure, not the file's +0.50; a negative develop exposure renders in both modes.
+        // Share 1: the linear mode in full, which the comparison below renders without develop.
+        var img = Run(Dec(new(ApplyXmpDevelop: true, LookDirectories: [],
+            Tuning: DevelopTuning.Defaults.With("Tone.NegativeExposureLinearShare", 1)), notes), a);
+        // The sidecar's exposure, not the file's +0.50; at share 1 a negative develop exposure renders in both modes.
         Assert.Equal(Run(Dec(new(Exposure: -1.0, LinearNegativeExposure: true, RecoverHighlights: true)), b).Pixels, img.Pixels);
         Assert.Equal("Dng decoder: 01_jxl_linear_raw_integer.dng: Camera Raw settings not applied: ShadowTint", Assert.Single(notes));
     }

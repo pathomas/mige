@@ -384,8 +384,9 @@ public static class DevelopRenderer
         // as the render's recovery does at both shares 0 and 1 (RecoverHighlights is on whenever the develop
         // exposure is negative): scaled first, a blown pixel would sit below the camera-white clip and recovery's
         // thresholds and render with the camera's cast (IMG_0908-HDR at share 0.75: MeanDeltaE 6.18 at share 1,
-        // 17.25 without the rebuild). The rebuild is not a clip: a channel that is not saturated keeps its value,
-        // above 1 included. After the gain, the render's own rebuild sees the result again. It is nearly
+        // 17.25 without the rebuild). Channels below the saturation band are unchanged; saturated ones,
+        // values above 1 included, are rebuilt as the render does at either end. After the gain, the render's own
+        // rebuild sees the result again. It is nearly
         // idempotent: it touches only channels still above recovery's start (0.9) after the gain, and moves them
         // towards the same mean of the unsaturated channels the first rebuild used, which a rebuilt channel already
         // reaches; a rebuilt blown pixel moves at most 1 - gain towards white, neutrally (a test checks share 0.02).

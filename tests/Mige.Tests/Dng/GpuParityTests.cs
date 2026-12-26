@@ -30,7 +30,9 @@ public class GpuParityTests
         using var file = File.OpenRead(GoldenData.SamplePath("21_orientation_6"));
         var n = DngDevelop.Prepare(file);
         var settings = DevelopSettings.Empty.With(new Dictionary<string, string> { ["Exposure2012"] = "-1" });
-        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []);
+        // The linear mode in full (share 1; the default splits the exposure).
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: [],
+            Tuning: DevelopTuning.Defaults.With("Tone.NegativeExposureLinearShare", 1));
         using var gpu = new GpuDngRenderBackend();
         Assert.True(gpu.IsAvailable, "GPU backend reports no device");
 
