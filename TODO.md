@@ -66,25 +66,25 @@ items), which the 266-file reference set does not have.
 
 ## 2. DevelopFit
 
-- [ ] **Memory, deferred from M12** (`docs/develop-fit-memory-2026-12.md`,
-  section 5; figures for 24 MP files). Planned as M13. Reassessed after M12:
-  full-size cases are streamed and about 90% of cases are now proxies, so
-  what is left is the proxy's size and the GC churn of each render.
-  - [ ] #5 **Pooled post-step scratch** for `ColorNoiseStep`,
-    `LocalToneStep`, `SharpenStep` and `CropStep` (`PostPixels`,
-    `GuidedFilter`, `GaussianBlur`), never mutating the input. About 1.7 of
-    the 2.16 GB allocated per full-size render (about 110 of 154 MB per proxy
-    render). Not held memory but the churn behind the process sitting 3–4 GB
-    above the budget at its peak; it helps plain conversions too. In
-    `Mige.Codecs.Dng`, bit-exact, guarded by the golden tests.
-  - [ ] #7 **UInt16 proxy mask** instead of Float32 in
-    `ProxyNegative.BoxAverage`: 2.9 MB per proxy with a mask (27.2 → 24.4 MB,
-    −11%). Error below 1e-5; check that the GPU backend takes a UInt16 mask.
-  - [ ] #4 **Half Stage 3 for proxies:** hold a proxy's Stage 3 as float16 and
-    expand it per render. 8.6 MB per proxy (about a third of it). Not
-    bit-exact (relative error ≤ 2⁻¹¹), so it changes proxy scores. Since M12
-    it no longer applies to full-size cases, which are streamed; the smallest
-    gain of the three.
+- [x] **Memory, deferred from M12** (`docs/develop-fit-memory-2026-12.md`,
+  section 5 and "M13 result"). Done in M13: on the whole Contrast2012
+  one-value sweep the budget counts 1.86 GB instead of 2.96 GB, and private
+  bytes peak at 5.6 GB (mean 3.3 GB) instead of 7.0 GB (3.9 GB), in the same
+  time and with the same MeanDeltaE.
+  - [x] #5 **Post-step scratch lent within a render** (`PlaneScratch`:
+    `GuidedFilter`, `GaussianBlur`, `LocalContrastStep`, `DehazeStep`),
+    bit-identical: a six-step chain at 1200×800 allocates 139.4 instead of
+    246.9 MB (56.5%).
+  - [x] #7 **UInt16 proxy mask:** 5.7 → 2.9 MB per 24 MP proxy with a mask;
+    the GPU takes it.
+  - [x] #4 **Half Stage 3 for proxies:** 17.2 → 8.6 MB per 24 MP proxy,
+    expanded into one reused Float32 image (not counted by the budget). A
+    proxy averages 15.3 MB instead of 26.6 MB. Identical results on the
+    7-case fit; on the group 45 of 100 proxy scores moved, by at most 0.0003.
+- [ ] **Memory follow-ups from M13:** lend `GrainStep`'s noise and delta
+  planes from `PlaneScratch` too; a `--resume` refusal test for a changed
+  `proxy-stage3` part; assert that `PlaneScratch` scopes are disposed in
+  order (last in, first out).
 - [ ] **Tests to add:** an end-to-end check of `--linear-negative-exposure` in
   `RunnerTests` (only its pass-through is tested); `--resume` refusals for a
   changed backend, `--look-dir` or assembly MVID, and for a damaged middle row
@@ -93,8 +93,7 @@ items), which the 266-file reference set does not have.
   (`Prepared`, `PrepareCase`, `ChooseProxy`, `RenderHeld`, `HeldBytes`,
   `ImageBytes`, `Compact`, `ProxiesSharpen`) out of `Runner.cs` (1099 lines)
   into its own file; assert in `RenderHeld` that a streamed case has no crop
-  and is not unsharpened; `develop-fit.md`'s "3–4 GB above the budget" is
-  true of the peak only (the mean is about 0.8 GB above).
+  and is not unsharpened.
 
 ## 3. GPU and speed
 

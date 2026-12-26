@@ -225,7 +225,8 @@ folder, the selected case names in order, the proxy factor, the objective, the
 fitted names, every `--tune`, `--set`, `--where`, `--exclude-name` and
 `--exclude-setting` value, `--keep-duplicates`, the `--look-dir` folders,
 `--linear-negative-exposure` and `--recover-highlights` (when given),
-`proxy-sharpening on` or `off` (see "Proxies"), every `DevelopTuning.Known`
+`proxy-sharpening on` or `off` (see "Proxies"), `proxy-stage3 half` or
+`float` (how a proxy holds its Stage 3; see "Memory limit"), every `DevelopTuning.Known`
 name with its `Default`, `Min` and `Max` (a candidate's key holds only the overrides), the render backend actually used
 (`CPU`, or the GPU device), the build (MVID) of the `DevelopFit`,
 `Mige.Codecs.Dng`, `Mige.Codecs.Dng.Gpu` and DngSharp assemblies, and the
@@ -465,7 +466,8 @@ average of the full image, and the average all but cancels full-size
 sharpening, so a sharpened proxy is not the downscale of a sharpened full
 render: sharpening was the main reason a proxy failed the 1.0 ΔE check. The
 full-size cases and the closing full-size run keep it. `scores.csv`'s identity
-records which way the proxies rendered (`proxy-sharpening on|off`).
+records which way the proxies rendered (`proxy-sharpening on|off`) and how
+they hold their Stage 3 (`proxy-stage3 half|float`, see "Memory limit").
 
 `exact` means "within that limit", not identical to full size:
 
@@ -490,9 +492,22 @@ with the usage error `the prepared cases need more than <N> GB (reached at
 case <i> of <n>)` when what it keeps passes 8 GB, or what `--memory-budget`
 gives. What counts is what a case really keeps:
 
-- **A proxy** holds its downscaled Stage 3 (width × height × 3 × 4 bytes),
-  its masks (the transparency mask as Float32, any semantic masks) and its
-  downscaled decoded reference: about 27 MB for a 24 MP HDR merge at factor 4.
+- **A proxy** holds its downscaled Stage 3 as float16 (`Half`, width ×
+  height × 3 × 2 bytes), its masks (the transparency mask as UInt16, any
+  semantic masks) and its downscaled decoded reference: about 15.5 MB for a
+  24 MP HDR merge at factor 4 (27 MB in M12, with a Float32 Stage 3 and mask).
+  Before each render the Stage 3 is expanded into one Float32 image, which the
+  session reuses while the cases rendered one after another have the same
+  size; that one image is not counted by the budget. A Stage 3 with a NaN or a
+  value beyond float16's range (magnitude above 65504) keeps Float32; nothing
+  marks such a case, whose `Proxy` stays `exact`. Float16 is not bit-exact
+  (relative error at most 2⁻¹¹), so a proxy's score can move by a code here
+  and there: on the 7-case Contrast2012 fit the fitted value, the closing
+  MeanDeltaE and every case's score to 4 decimals were identical to M12's,
+  and the unit test's 384-pixel proxy stays within 0.01 MeanDeltaE (a single
+  1-code change moves a mean that small by that much). The identity records
+  `proxy-stage3 half`. The UInt16 mask's error is below 1e-5, and the GPU
+  backend takes it.
 - **A full-size case** (a `full:` row, or every case at `--proxy 1`) is
   **streamed**: only its settings and its reference JPEG's bytes (about
   18 MB for the set's 24 MP references) are kept, and it is prepared and
@@ -512,17 +527,25 @@ cases, 21 of them streamed) as a one-value sweep within the default 8 GB, in
 `--files`), raise `--proxy` or raise `--memory-budget`. A plain run holds one file at a time.
 
 The process needs more than the budget: each render allocates short-lived
-buffers (about 2.2 GB for a 24 MP full-size render, 0.15 GB for a proxy).
-DevelopFit's runtimeconfig sets `System.GC.ConserveMemory` to 7, and one
-compacting collection runs after preparation. The process still runs above the
-budget: on the whole Contrast2012 sweep the budget counted about 3.1 GB of held
-data, while the process averaged 3.9 GB and peaked at 7.0 GB of private bytes,
-so it sits 3–4 GB above what the budget counts (the renders in flight and the
-free GC space they leave). Size `--memory-budget` with that headroom in mind.
-The 7-case Contrast2012 fit peaked at 3.3 GB of private bytes (12.2 GB before
-M12). See `docs/develop-fit-memory-2026-12.md`, "M12 result". No heap limit
-is needed; `DOTNET_GCHeapHardLimit` only caps the heap and turns overcommit
-into an out-of-memory failure.
+buffers (about 2.2 GB for a 24 MP full-size render before M13, 0.15 GB for a
+proxy). Since M13 the post steps reuse their scratch planes within a render
+(`PlaneScratch`: `GuidedFilter`, `GaussianBlur`, Clarity/Texture and Dehaze
+lend their temporaries to the steps after them), which takes a six-step chain
+from 246.9 to 139.4 MB of allocations at 1200×800 with bit-identical output;
+the scope keeps a few planes alive until the render ends. DevelopFit's
+runtimeconfig sets `System.GC.ConserveMemory` to 7, and one compacting
+collection runs after preparation. The process still runs above the budget.
+On the whole Contrast2012 sweep (M13) the budget counted 1.86 GB of held data
+(2.96 GB in M12, with Float32 proxies); during the sweep the process averaged
+4.6 GB and peaked at 5.6 GB of private bytes, so about 2.7 GB above what the
+budget counts on average and 3.7 GB at the peak (the render in flight, the
+free GC space renders leave, and the one expansion image). Over the whole run,
+scan and preparation included, it averaged 3.3 GB. Size `--memory-budget`
+with that headroom in mind. The 7-case Contrast2012 fit peaked at 3.3 GB of
+private bytes (12.2 GB before M12). See `docs/develop-fit-memory-2026-12.md`,
+"M12 result" and "M13 result". No heap limit is needed;
+`DOTNET_GCHeapHardLimit` only caps the heap and turns overcommit into an
+out-of-memory failure.
 
 ## Adopting a fit
 

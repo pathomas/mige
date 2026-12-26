@@ -290,3 +290,58 @@ judge.
 Raw outputs: `scratchpad\m12-t4-fit7`, `scratchpad\m12-t4-group` (each with `.samples.csv`, `.stdout.txt`,
 `.stderr.txt`), `scratchpad\m12-phases.py` (the phase split), and Task 3's `scratchpad\m12-t3-fit16-before` and
 `scratchpad\m12-t3-fit16`.
+
+## M13 result
+
+M13 (`docs/superpowers/plans/2026-12-26-m13-fit-memory-2.md`) did the three deferred proposals:
+
+- **Task 1 (#5).** A per-render `PlaneScratch` scope in `DngDevelop` lends the non-escaping temporaries of
+  `GuidedFilter`, `GaussianBlur`, `LocalContrastStep` and `DehazeStep` to the steps after them. Renders are
+  bit-identical. A six-step chain (ColorNoise, LuminanceNoise, Dehaze, Clarity/Texture, LocalTone, Sharpen) at
+  1200×800 allocates 139.4 MB instead of 246.9 MB (56.5%). The scope keeps the planes it has lent alive until the
+  render ends (about 5 planes, about 480 MB at 24 MP).
+- **Task 2 (#7).** A proxy's transparency mask is UInt16, not Float32 (5.7 → 2.9 MB per 24 MP proxy with a mask, 2.9 MB
+  saved; 94 of the group's 100 proxies have one). The GPU backend takes it.
+- **Task 3 (#4).** A proxy's Stage 3 is held as `Half` and expanded into one reused Float32 image of the session
+  before each render; that image is not counted by the budget. A value outside Half's range keeps the case in
+  Float32 (none did in either run). Identity part `proxy-stage3 half|float`. Saves 8.6 MB per 24 MP proxy.
+
+### Memory
+
+Measured as in M12 (`scratchpad\m13-sample.ps1`, a copy of `m12-sample.ps1` pointed at `scratchpad\m13bin`, a
+Release build of `5ca133e`; phases split by `progress.log` with `scratchpad\m12-phases.py`), with the same two
+commands as "M12 result", one after the other. Both runs rendered on the GPU (`Cuda device 'NVIDIA GeForce RTX
+3060'`) with no GPU fallback note. Private bytes, peak / mean, GB.
+
+| 7-case fit | Scan | Prepare | Fit (13 candidates) | Closing | Whole run | Mean candidate | Proxies exact / full |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| M12 | 1.8 / 1.5 | 3.1 / 2.2 | 3.3 / 2.1 | 3.0 / 2.6 | 3.3 / 2.0 | 6.82 s | 5 / 2 (streamed) |
+| **M13** | 1.8 / 1.5 | **2.6 / 2.1** | 3.2 / 2.0 | 3.2 / 2.7 | **3.2 / 1.9** | 6.95 s | 5 / 2 (streamed) |
+
+The fit reached the same fitted value (`Tone.ContrastStrength` 0.980633) and the same closing full-size MeanDeltaE,
+4.2148, and its `results.csv` is identical to M12's. The run took 204 s (M12: 202 s). Its peak is set by the two
+streamed full-size cases and the closing full-size run, which M13 changes only through #5, so it barely moves; the
+budget counts 103 MB (5 proxies at 15.0 MB on average, 2 streamed references of 27.6 MB together), against 157 MB
+with M12's Float32 proxies.
+
+| Whole group, one-value sweep | Scan | Prepare | Sweep (1 candidate) | Whole run | Time |
+|---|---:|---:|---:|---:|---:|
+| M12 | 1.8 / 1.7 | 6.7 / 3.8 | 7.0 / 6.2 | 7.0 / 3.9 | 642 s (sweep candidate 84.5 s) |
+| **M13** | 1.8 / 1.5 | **5.0 / 3.3** | **5.6 / 4.6** | **5.6 / 3.3** | 636 s (sweep candidate 84.1 s) |
+
+- Peak working set 5.1 GB (M12: 6.7 GB).
+- The same 125 cases, 121 compared, 115 files scored, MeanDeltaE 4.5651 as in M12. The same 100 exact proxies
+  and 21 streamed cases; no proxy decision changed (the closest, IMG_0815-Enhanced-NR, went from `1 > 1` to
+  `1.001 > 1`). The streamed cases' scores are identical. 45 of the 100 proxies' MeanDeltaE moved, by at most
+  0.0003.
+- **The budget counts 1.86 GB** (`HeldBytes` summed over the 121 compared cases by `scratchpad\m13heldprobe`: the
+  100 proxies 1.49 GB, 15.3 MB each on average; the 21 streamed references 376 MB). The same cases held as in M12
+  count 2.96 GB (26.6 MB per proxy), so M12's "about 3.1 GB" was a slight overestimate from 27 MB a proxy.
+- During the sweep the process sits about 2.7 GB above what the budget counts on average and 3.7 GB at the peak
+  (M12: about 3.2 and 4.1 GB). The held data fell by 1.1 GB, the sweep's mean by 1.65 GB and its peak by 1.5 GB;
+  the part beyond the held data is most likely #5's smaller churn (not measured on its own).
+- Time is unchanged (−1%).
+
+Raw outputs: `scratchpad\m13-t4-fit7`, `scratchpad\m13-t4-group` (each with `.samples.csv`, `.stdout.txt`,
+`.stderr.txt`, `.summary.txt` and `.held.txt`, the per-case `HeldBytes`), `scratchpad\m13-t4-run.ps1` (the two
+commands) and `scratchpad\m13heldprobe`.
