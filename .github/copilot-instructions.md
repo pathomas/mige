@@ -92,7 +92,9 @@ It plugs into one of four places, the first three of which run on both backends:
    develop render a negative exposure (`--exposure` plus `Exposure2012`)
    renders linearly (`LinearNegativeExposure`), as Camera Raw's Exposure does,
    and with highlight recovery (`RecoverHighlights`); renders without develop
-   stay native.
+   stay native. Below `Tone.NegativeExposureLinearShare` 1 the exposure is
+   split: that share is a uniform Stage 3 gain (with the white-balance gains)
+   and the rest a native render exposure, linear mode off.
 2. A profile override: a copy of the camera profile with a changed tone curve
    or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone curve
    is one (`Develop/Tone`): `ToneSliders`, `ToneCurvePanel` (parametric and

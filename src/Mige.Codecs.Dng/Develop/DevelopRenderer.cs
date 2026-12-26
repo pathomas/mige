@@ -1,5 +1,7 @@
 using System.Globalization;
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
+using DngSharp.Dng.Sdk.Pixels;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng.Develop.Balance;
 using Mige.Codecs.Dng.Develop.Color;
@@ -58,11 +60,21 @@ public static class DevelopRenderer
         // white point and bring highlights back. A develop render that darkens uses both of dngSharp's modes, the
         // closest 0.2.2 offers; they overcorrect (docs/develop-baseline-2026-12.md, M11 Part B).
         bool developDarkens = develop && exposure < 0;
+        // Below share 1, the share Tone.NegativeExposureLinearShare of the darkening is a uniform Stage 3 gain
+        // instead, which darkens linearly, values above white included, and the rest renders natively (with
+        // recovery). Share 1 keeps dngSharp's linear mode exactly: the gain path differs from it by up to 24 codes
+        // on the golden samples at -2 (its shadow ramp, highlight recovery and gain-map tables work on the scaled
+        // values). The --linear-negative-exposure switch, and a Stage 3 that is not Float32, keep the whole of it
+        // in the linear mode.
+        double share = options.EffectiveTuning["Tone.NegativeExposureLinearShare"];
+        bool split = developDarkens && share < 1 && !options.LinearNegativeExposure
+            && negative.Stage3.PixelType == PixelType.Float32;
+        double linearGain = split ? Math.Pow(2, share * exposure) : 1;
         var renderSettings = new RenderSettings
         {
-            Exposure = exposure,
+            Exposure = split ? (1 - share) * exposure : exposure,
             RecoverHighlights = options.RecoverHighlights || developDarkens,
-            LinearNegativeExposure = options.LinearNegativeExposure || developDarkens,
+            LinearNegativeExposure = options.LinearNegativeExposure || (developDarkens && !split),
         };
 
         if (!develop)
@@ -350,6 +362,13 @@ public static class DevelopRenderer
             notes.Add(wb.Note);
         }
 
+        // The linear share of a negative exposure, with the white-balance gains: before any clip, so values above
+        // white come down with the rest.
+        if (linearGain != 1)
+        {
+            balanced = ScaleStage3(balanced, linearGain, inPlace: !ReferenceEquals(balanced, negative));
+        }
+
         // A preset sets the white by itself. Temperature and Tint stored next to it are part of the preset, but
         // one given with --set is not applied, so it stays listed.
         if (wb.Applied)
@@ -381,6 +400,23 @@ public static class DevelopRenderer
         }
 
         return new DevelopPlan(balanced, renderSettings, steps.OrderBy(Position).ToList(), unapplied, notes, Unrecognised(settings));
+    }
+
+    // Every Stage 3 value times gain, in a copy unless the negative's Stage 3 is already one of this plan's own.
+    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, bool inPlace)
+    {
+        var source = n.Stage3;
+        var image = source;
+        if (!inPlace)
+        {
+            image = new SimpleImage(source.Bounds, source.Planes, source.PixelType);
+            source.Buffer.AsByteSpan().CopyTo(image.Buffer.AsByteSpan());
+        }
+
+        float g = (float)gain;
+        var values = image.Buffer.AsTypedSpan<float>();
+        for (int i = 0; i < values.Length; i++) values[i] *= g;
+        return inPlace ? n : n.WithStage3(image);
     }
 
     private static int Position(IPostRenderStep step)

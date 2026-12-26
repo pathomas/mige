@@ -27,6 +27,9 @@ public sealed class DevelopTuning
         new("Tone.HighlightsStart", 0.864, 0, 0.95, "Gamma value below which Highlights2012 changes nothing."),
         new("Tone.ContrastStrength", 0.207, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
+        new("Tone.NegativeExposureLinearShare", 1, 0, 1,
+            "Share of a negative develop exposure applied as a linear Stage 3 gain; the rest is dngSharp's native tone."
+            + " At 1, dngSharp's linear mode (M11 Part B). Not fitted yet."),
         new("Hdr.SdrStrength", 0.17, 0, 0.5, "Peak darkening of the SDR rendering of an HDR edit."),
         new("Hdr.SdrStart", 0.227, 0, 0.9, "Gamma value below which the HDR edit's SDR curve changes nothing."),
         new("Hdr.SdrEnd", 1.81, 1, 2, "End of the HDR edit's SDR bump; above 1 it also lowers white."),
