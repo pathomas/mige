@@ -211,6 +211,51 @@ public static class ProxyNegative
     }
 
     /// <summary>
+    /// The samples of a Float32 <paramref name="stage3"/> as <see cref="Half"/>, in the buffer's planar order, or
+    /// null when one is NaN or beyond Half's range (magnitude above 65504), which a Half would not hold.
+    /// </summary>
+    internal static Half[]? ToHalf(SimpleImage stage3)
+    {
+        ArgumentNullException.ThrowIfNull(stage3);
+        if (stage3.PixelType != PixelType.Float32)
+            throw new NotSupportedException($"A proxy holds a Float32 Stage 3 image as Half, not {stage3.PixelType}.");
+
+        ReadOnlySpan<float> samples = stage3.Buffer.AsTypedSpan<float>();
+        var result = new Half[samples.Length];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            float value = samples[i];
+            // Written so that NaN fails too.
+            if (!(Math.Abs(value) <= (float)Half.MaxValue)) return null;
+            result[i] = (Half)value;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="samples"/> (from <see cref="ToHalf"/>) into <paramref name="target"/>, a Float32
+    /// image of the bounds and planes they were taken from.
+    /// </summary>
+    internal static void Expand(Half[] samples, SimpleImage target)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.PixelType != PixelType.Float32)
+            throw new ArgumentException($"Expands into a Float32 image, not {target.PixelType}.", nameof(target));
+        if (target.Buffer.AsTypedSpan<float>().Length != samples.Length)
+            throw new ArgumentException("The image does not have one sample for each Half.", nameof(target));
+
+        const int Chunk = 1 << 16;
+        Parallel.For(0, (samples.Length + Chunk - 1) / Chunk, chunk =>
+        {
+            Span<float> to = target.Buffer.AsTypedSpan<float>();
+            int end = Math.Min(samples.Length, (chunk + 1) * Chunk);
+            for (int i = chunk * Chunk; i < end; i++) to[i] = (float)samples[i];
+        });
+    }
+
+    /// <summary>
     /// The reference image box-averaged by <paramref name="factor"/>, rounding half up.
     /// Returns <paramref name="jpeg"/> itself for a factor of 1.
     /// </summary>

@@ -195,6 +195,75 @@ public sealed class ProxyNegativeTests
     }
 
     [Fact]
+    public void A_uint16_mask_rounds_its_midpoint_away_from_zero()
+    {
+        // One factor 2 block of a UInt16 mask, {0, 0, 0, 2}: the mean is 0.5 / 65535 exactly, 0.5 on the UInt16
+        // scale, which rounds to 1 away from zero and to 0 to even.
+        var bounds = new DngRect(0, 0, 2, 2);
+        var mask = new SimpleImage(bounds, 1, PixelType.UInt16);
+        new ushort[] { 0, 0, 0, 2 }.CopyTo(mask.Buffer.AsTypedSpan<ushort>());
+
+        SimpleImage result = ProxyNegative.Downscale(Negative(bounds, mask: mask), 2).Mask!;
+
+        Assert.Equal(PixelType.UInt16, result.PixelType);
+        Assert.Equal(new ushort[] { 1 }, result.Buffer.AsTypedSpan<ushort>().ToArray());
+    }
+
+    [Fact]
+    public void Half_round_trips_within_its_precision()
+    {
+        float[] values = [0, 1e-3f, 0.5f, 1, 4, 16];
+        var image = new SimpleImage(new DngRect(0, 0, 1, 2), 3, PixelType.Float32);
+        Span<float> samples = image.Buffer.AsTypedSpan<float>();
+        for (int i = 0; i < samples.Length; i++) samples[i] = values[i];
+
+        Half[] half = ProxyNegative.ToHalf(image)!;
+        var back = new SimpleImage(image.Bounds, image.Planes, PixelType.Float32);
+        ProxyNegative.Expand(half, back);
+
+        Assert.Equal(values.Length, half.Length);
+        ReadOnlySpan<float> expanded = back.Buffer.AsTypedSpan<float>();
+        for (int i = 0; i < values.Length; i++)
+        {
+            Assert.True(Math.Abs(expanded[i] - values[i]) <= values[i] * Math.Pow(2, -11), $"{values[i]} came back as {expanded[i]}");
+        }
+    }
+
+    // 02's proxy has values down in Half's subnormal range (below 6.1e-5).
+    [GoldenTheory]
+    [InlineData("21_orientation_1")]
+    [InlineData("02_jxl_linear_raw_float")]
+    public void A_half_stage3_renders_within_one_code(string sample)
+    {
+        using var stream = File.OpenRead(GoldenData.SamplePath(sample));
+        PreparedNegative proxy = ProxyNegative.Downscale(DngDevelop.Prepare(stream), 4);
+        var expanded = new SimpleImage(proxy.Stage3.Bounds, proxy.Stage3.Planes, PixelType.Float32);
+
+        ProxyNegative.Expand(ProxyNegative.ToHalf(proxy.Stage3)!, expanded);
+
+        DiffStats stats = ImageDiff.Compare(Render(proxy.WithStage3(expanded)), Render(proxy));
+        Assert.True(stats.Max <= 1, $"{sample}: Half vs Float32 Stage 3: max {stats.Max}, mean {stats.Mean:0.000}");
+    }
+
+    [Theory]
+    [InlineData(70000f)]
+    [InlineData(-70000f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void An_out_of_range_stage3_stays_float(float value)
+    {
+        var image = new SimpleImage(new DngRect(0, 0, 2, 2), 3, PixelType.Float32);
+        Span<float> samples = image.Buffer.AsTypedSpan<float>();
+        samples.Fill(0.25f);
+        samples[7] = value;
+
+        Assert.Null(ProxyNegative.ToHalf(image));
+
+        samples[7] = 65504; // Half.MaxValue
+        Assert.Equal((Half)65504, ProxyNegative.ToHalf(image)![7]);
+    }
+
+    [Fact]
     public void A_uint16_mask_renders_as_the_float_mask()
     {
         var (proxy, floatProxy) = MaskedProxies();

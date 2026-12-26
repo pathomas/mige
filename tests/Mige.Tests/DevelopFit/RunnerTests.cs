@@ -475,6 +475,44 @@ public sealed class RunnerTests : IDisposable
     }
 
     [GoldenFact]
+    public void A_half_proxy_scores_close_to_a_float_one()
+    {
+        Case("a", Plain);
+        string half = Path.Combine(_root, "half"), single = Path.Combine(_root, "float");
+        string[] sweep = ["--sweep", "Tone.ContrastStrength=0.5:0.5:1"];
+
+        Assert.Equal(0, RunInto(half, new RunnerSettings { HalfProxyStage3 = true }, sweep));
+        Assert.Equal(0, RunInto(single, new RunnerSettings { HalfProxyStage3 = false }, sweep));
+
+        Assert.Equal("exact", Assert.Single(Csv("../half/results.csv"))["Proxy"]);
+        Assert.Equal("exact", Assert.Single(Csv("../float/results.csv"))["Proxy"]);
+        double halfScore = Number(Assert.Single(Csv("../half/sweep-Tone.ContrastStrength.csv"))["MeanDeltaE"]);
+        double floatScore = Number(Assert.Single(Csv("../float/sweep-Tone.ContrastStrength.csv"))["MeanDeltaE"]);
+        // The plan's bound was 0.001. This case's proxy is 24x16 pixels: a Half sample moves a render by at most one
+        // code (A_half_stage3_renders_within_one_code), and each pixel that flips moves the mean by about 1/384 of
+        // its ΔE, so the two scores differ by 0.0043. The reference set's figure is measured in the commit.
+        Assert.InRange(Math.Abs(halfScore - floatScore), 0, 0.01);
+    }
+
+    [GoldenFact]
+    public void A_half_proxy_is_budgeted_at_two_bytes()
+    {
+        Case("a", Plain);
+        PreparedNegative proxy = ProxyNegative.Downscale(Prepare(Plain), 4);
+        var reference = ProxyNegative.DownscaleReference(ColorMetrics.LoadJpeg(Path.Combine(Set, "a.jpg"), out _), 4);
+        Half[] samples = ProxyNegative.ToHalf(proxy.Stage3)!;
+        long asFloat = Runner.HeldBytes(proxy, reference);
+        long asHalf = Runner.HeldBytes(proxy, reference, samples);
+        Assert.Equal(asFloat - Runner.ImageBytes(proxy.Stage3) / 2, asHalf);
+        var budget = new RunnerSettings { MemoryBudgetBytes = (asHalf + asFloat) / 2 };
+        string[] sweep = ["--sweep", "Tone.ContrastStrength=0.5:0.5:1"];
+
+        Assert.Equal(0, Run(budget with { HalfProxyStage3 = true }, sweep));
+        Assert.Equal(2, Run(budget with { HalfProxyStage3 = false }, sweep));
+        Assert.Contains("the prepared cases need more than", _error.ToString());
+    }
+
+    [GoldenFact]
     public void A_streamed_case_that_cannot_be_read_fails_its_candidate()
     {
         Case("c", Masked);
@@ -824,6 +862,8 @@ public sealed class RunnerTests : IDisposable
         Assert.Contains("# part case a", parts);
         Assert.Contains("# part backend CPU", parts);
         Assert.Contains("# part fit Tone.ContrastStrength", parts);
+        // A proxy's Stage 3 is held as float16 by default, and the part follows proxy-sharpening.
+        Assert.Equal(Array.IndexOf(parts, "# part proxy-sharpening off") + 1, Array.IndexOf(parts, "# part proxy-stage3 half"));
         // The commit without "-dirty": an edited doc must not refuse a resume; the assemblies' MVIDs name the code.
         Assert.DoesNotContain("-dirty", Assert.Single(parts, p => p.StartsWith("# part commit ", StringComparison.Ordinal)));
         Assert.Contains(parts, p => p.StartsWith("# part assembly Mige.Codecs.Dng ", StringComparison.Ordinal));

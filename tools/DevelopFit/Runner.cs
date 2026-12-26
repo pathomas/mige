@@ -5,6 +5,8 @@ using System.Text;
 using DngSharp.Dng.Sdk.Gpu;
 using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
+using DngSharp.Dng.Sdk.Pixels;
+using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
@@ -41,6 +43,13 @@ public sealed record RunnerSettings
     /// whole, as a proxy is held. A test seam: the scores are the same either way.
     /// </summary>
     internal bool StreamFullSize { get; init; } = true;
+
+    /// <summary>
+    /// True to hold a proxy's Stage 3 image as <see cref="Half"/> samples, expanded into one reused Float32 image
+    /// before each render; a proxy with a sample that Half cannot hold keeps Float32. False holds every proxy's
+    /// Stage 3 as Float32. A test seam: the scores move by tiny amounts.
+    /// </summary>
+    internal bool HalfProxyStage3 { get; init; } = true;
 
     /// <summary>
     /// Called with a case's name before a sweep or a fit renders it to score a value or a candidate. A test throws
@@ -258,9 +267,13 @@ public static class Runner
         (long)image.Bounds.W * image.Bounds.H * image.Planes * image.Buffer.PixelSize;
 
     // What a case held for a sweep or fit keeps in memory.
-    internal static long HeldBytes(PreparedNegative negative, DecodedImage reference)
+    internal static long HeldBytes(PreparedNegative negative, DecodedImage reference) => HeldBytes(negative, reference, null);
+
+    // As above, with the Stage 3 held as stage3Half (2 bytes a sample) in place of the negative's placeholder.
+    internal static long HeldBytes(PreparedNegative negative, DecodedImage reference, Half[]? stage3Half)
     {
-        long bytes = ImageBytes(negative.Stage3) + reference.Pixels.Length;
+        long stage3 = stage3Half is null ? ImageBytes(negative.Stage3) : (long)stage3Half.Length * 2;
+        long bytes = stage3 + reference.Pixels.Length;
         if (negative.Mask is { } mask) bytes += ImageBytes(mask);
         foreach (var semantic in negative.SemanticMasks) bytes += ImageBytes(semantic.Image);
         return bytes;
@@ -394,6 +407,16 @@ public static class Runner
 
         /// <summary>The bytes of a streamed case's reference JPEG; null for a case held whole.</summary>
         public byte[]? ReferenceJpeg { get; init; }
+
+        /// <summary>
+        /// A proxy's Stage 3 samples as Half (<see cref="RunnerSettings.HalfProxyStage3"/>), or null. When set,
+        /// <see cref="Negative"/>'s Stage 3 is a 1x1 placeholder with the same planes, never rendered, and the
+        /// image has <see cref="Stage3Bounds"/>.
+        /// </summary>
+        public Half[]? Stage3Half { get; init; }
+
+        /// <summary>The bounds of the Stage 3 image that <see cref="Stage3Half"/> holds.</summary>
+        public DngRect Stage3Bounds { get; init; }
     }
 
     private readonly record struct PixelArea(int Left, int Top, int Right, int Bottom);
@@ -404,6 +427,10 @@ public static class Runner
     {
         private readonly HashSet<string> _renderNotes = new(StringComparer.Ordinal);
         private Progress _progress = null!;
+
+        // The Float32 image a Half Stage 3 is expanded into before a render: the most recent size, reused while the
+        // cases rendered one after another have that size.
+        private SimpleImage? _expanded;
 
         private string Out(string file) => Path.Combine(options.OutFolder, file);
 
@@ -584,7 +611,7 @@ public static class Runner
             // A full-size case is prepared again for each render; Prepare is deterministic, so it scores the same.
             return ReferenceEquals(held.Negative, negative) && limits.StreamFullSize
                 ? (row, new Prepared(item, null, settings, null, null) { ReferenceJpeg = jpeg }, jpeg.Length)
-                : (row, held, HeldBytes(held.Negative!, held.Reference!));
+                : (row, held, HeldBytes(held.Negative!, held.Reference!, held.Stage3Half));
         }
 
         // What to hold for a case: its proxy, when that renders close enough to the downscaled full
@@ -631,6 +658,8 @@ public static class Runner
                     Uncropped = crop is not null,
                     Unsharpened = unsharpened,
                 };
+                // Before the check, so that it renders what is held.
+                if (limits.HalfProxyStage3) proxy = WithHalfStage3(proxy);
                 var check = ColorMetrics.Compare(RenderHeld(proxy, baseline).Image, ProxyNegative.DownscaleReference(full, factor, offsetX, offsetY));
                 if (check.Status != "Compared") return (fullSize, $"full:proxy {check.Reason}");
 
@@ -644,6 +673,32 @@ public static class Runner
             {
                 return (fullSize, $"full:proxy render failed: {ex.Message}");
             }
+        }
+
+        // The proxy holding its Stage 3 as Half, or the proxy itself when a sample is beyond Half's range or NaN.
+        private static Prepared WithHalfStage3(Prepared proxy)
+        {
+            SimpleImage stage3 = proxy.Negative!.Stage3;
+            if (ProxyNegative.ToHalf(stage3) is not { } samples) return proxy;
+
+            var placeholder = new SimpleImage(new DngRect(0, 0, 1, 1), stage3.Planes, PixelType.Float32);
+            return proxy with { Negative = proxy.Negative.WithStage3(placeholder), Stage3Half = samples, Stage3Bounds = stage3.Bounds };
+        }
+
+        // The negative to render for a held case: with a Half Stage 3, a copy with it expanded into _expanded.
+        private PreparedNegative Expanded(Prepared held)
+        {
+            if (held.Stage3Half is not { } samples) return held.Negative!;
+
+            uint planes = held.Negative!.Stage3.Planes;
+            if (_expanded is null || _expanded.Bounds != held.Stage3Bounds || _expanded.Planes != planes)
+            {
+                _expanded = null; // the old image can go before the new one is allocated
+                _expanded = new SimpleImage(held.Stage3Bounds, planes, PixelType.Float32);
+            }
+
+            ProxyNegative.Expand(samples, _expanded);
+            return held.Negative.WithStage3(_expanded);
         }
 
         // The render of a held case and the reference to compare it with. A streamed case is prepared and decoded
@@ -666,7 +721,7 @@ public static class Runner
                 return (Render(held.Case, PrepareNegative(held.Case.DngPath), held.Settings, render), reference);
             }
 
-            var image = Render(held.Case, held.Negative!, held.Settings, render);
+            var image = Render(held.Case, Expanded(held), held.Settings, render);
             return (held.Crop is { } area ? Cut(image, area) : image, held.Reference!);
         }
 
@@ -946,6 +1001,7 @@ public static class Runner
             foreach (var item in cases) yield return $"case {item.Name}";
             yield return $"proxy {options.Proxy}";
             yield return $"proxy-sharpening {(ProxiesSharpen(options) ? "on" : "off")}";
+            yield return $"proxy-stage3 {(limits.HalfProxyStage3 ? "half" : "float")}";
             yield return $"objective {options.Objective}";
             yield return $"fit {string.Join(',', options.Fit)}";
             foreach (var (name, value) in options.Tuning.Overrides.OrderBy(p => p.Key, StringComparer.Ordinal))
