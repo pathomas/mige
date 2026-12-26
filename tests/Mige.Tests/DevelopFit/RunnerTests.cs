@@ -1299,6 +1299,35 @@ public sealed class RunnerTests : IDisposable
         Assert.False(Directory.Exists(Out));
     }
 
+    // What a fit writes for a candidate without a usable score is not damage: the detail guard refused it, a case
+    // failed, or none rendered. Each is read back, before, between and after ordinary rows.
+    [Fact]
+    public void Scores_with_an_infinite_objective_load_as_written()
+    {
+        var written = new (string Key, ScoreEntry Score)[]
+        {
+            ("Tone.ContrastStrength=0.1", new(double.PositiveInfinity, 3.5, true, 1.25)),
+            ("Tone.ContrastStrength=0.2", new(0.5, 3.25, true, 1.5)),
+            ("Tone.ContrastStrength=0.3", new(double.PositiveInfinity, 3.5, false, 1.75)),
+            ("Tone.ContrastStrength=0.4", new(double.PositiveInfinity, double.NaN, false, 0)),
+            ("Tone.ContrastStrength=0.5", new(0.25, 3.125, true, 2)),
+            ("Tone.ContrastStrength=0.6", new(double.PositiveInfinity, double.NaN, false, 0.5)),
+        };
+        string[] parts = ["case a"];
+        string identity = ScoresFile.Identity(parts);
+        string path = Path.Combine(_root, ScoresFile.FileName);
+        using (var scores = ScoresFile.Create(path, identity, parts, written.Take(1).ToDictionary(w => w.Key, w => w.Score)))
+        {
+            foreach (var (key, score) in written.Skip(1)) ScoresFile.Append(scores, key, score);
+        }
+
+        string[] lines = File.ReadAllLines(path);
+        Assert.Contains(lines, l => l.Contains(",Infinity,3.5,True,", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains(",Infinity,3.5,False,", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains(",Infinity,NaN,False,", StringComparison.Ordinal));
+        Assert.Equal(written.ToDictionary(w => w.Key, w => w.Score), ScoresFile.Load(_root, identity, parts));
+    }
+
     [GoldenFact]
     public void Fit_into_a_folder_with_scores_needs_resume()
     {

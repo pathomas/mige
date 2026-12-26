@@ -276,8 +276,8 @@ A crash can cut the last row of `scores.csv` short. `--resume` drops such a
 row and scores that candidate again; a damaged row anywhere else is a usage
 error, `--resume: <file> line <n> is not a score row`. Damaged also means a row
 that parses but that no fit writes: two rows run together, a key that is not
-`Name=value;...` with known names, a NaN or negative score, or a finite
-objective for a candidate that is not complete.
+`Name=value;...` with known names, a NaN objective, a negative score, or a
+finite objective for a candidate that is not complete.
 
 ## Output
 
@@ -540,8 +540,8 @@ The process needs more than the budget: each render allocates short-lived
 buffers (before M13, about 2.2 GB for a 24 MP full-size render and 0.15 GB for
 a proxy). Since M13 the post steps reuse their scratch planes within a render
 (`PlaneScratch`: `GuidedFilter`, `GaussianBlur`, Clarity/Texture, Dehaze and grain
-lend their temporaries to the steps after them), which takes a six-step chain
-from 246.9 to 139.4 MB of allocations at 1200×800 with bit-identical output;
+lend their temporaries to the steps after them), which takes a seven-step chain
+from about 285 to about 155 MB of allocations at 1200×800 with bit-identical output;
 the scope keeps a few planes alive until the render ends. DevelopFit's
 runtimeconfig sets `System.GC.ConserveMemory` to 7, and one compacting
 collection runs after preparation. The process still runs above the budget.
