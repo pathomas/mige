@@ -104,6 +104,25 @@ public class NegativeExposureShareTests
         Assert.Same(N.Stage3, forced.Negative.Stage3);
     }
 
+    // dngSharp's render recovers highlights only in the SDR native order without overrange, which an HDR profile
+    // (overrange) is not: neither share 0 nor share 1 rebuilds there, so the split, whose gain path rebuilds first,
+    // is not used and the whole exposure renders in the linear mode, as share 1 does.
+    [GoldenFact]
+    public void An_hdr_profile_keeps_the_whole_exposure_linear()
+    {
+        var hdr = N.Profile!.CopyForEdit();
+        hdr.DynamicRange = DngSharp.Dng.Sdk.Imaging.Profile.ProfileDynamicRange.HighDynamicRange;
+        var negative = Tone.ProfileToneCurveTests.Relabel(N, hdr, outputReferred: false);
+        Assert.True(DngRenderer.IsHdrOutput(negative, new RenderSettings()));
+
+        var plan = PlanOf(negative, Options(-2, 0.65));
+        Assert.Equal((-2.0, true, true), (plan.Settings.Exposure, plan.Settings.LinearNegativeExposure, plan.Settings.RecoverHighlights));
+        Assert.Same(negative.Stage3, plan.Negative.Stage3);
+
+        // So the render is share 1's exactly.
+        Assert.Equal(Develop(-2, 1, negative).Pixels, Develop(-2, 0.65, negative).Pixels);
+    }
+
     [GoldenFact]
     public void The_gain_goes_onto_the_white_balanced_copy_and_leaves_the_input_alone()
     {

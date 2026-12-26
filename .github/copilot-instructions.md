@@ -94,9 +94,10 @@ It plugs into one of four places, the first three of which run on both backends:
    `Tone.NegativeExposureLinearShare` (default 0.65, fitted on the reference
    set in M11 Part D) is a uniform Stage 3 gain (with the white-balance gains,
    after a highlight rebuild and with a black-point offset) and the rest a
-   native render exposure, `LinearNegativeExposure` off. At share 1, or with
-   `--linear-negative-exposure`, the whole exposure renders in dngSharp's
-   linear mode instead. Renders without develop stay native.
+   native render exposure, `LinearNegativeExposure` off. At share 1, with
+   `--linear-negative-exposure`, or with an HDR (overrange) profile, where
+   dngSharp's render does not recover highlights, the whole exposure renders
+   in dngSharp's linear mode instead. Renders without develop stay native.
 2. A profile override: a copy of the camera profile with a changed tone curve
    or look (HSV) table, via `RenderSettings.ProfileOverride`. The tone curve
    is one (`Develop/Tone`): `ToneSliders`, `ToneCurvePanel` (parametric and

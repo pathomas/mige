@@ -69,8 +69,15 @@ public static class DevelopRenderer
         // on the golden samples at -2 (its shadow ramp, highlight recovery and gain-map tables work on the scaled
         // values). The --linear-negative-exposure switch keeps the whole of it in the linear mode, and so does a
         // Stage 3 that is not Float32, which Prepare never gives.
+        // So does an HDR (overrange) profile: dngSharp's render recovers highlights only in the SDR native order
+        // without overrange (Stage3Renderer: recoverHighlights && native && !overrange; the GPU declines HDR
+        // profiles), and both backends always render in the native order, so overrange (IsHdrOutput, the same
+        // profile test BuildInputs makes) is the one case where neither share 0 nor share 1 recovers. The gain path's
+        // rebuild below would then make the split leave the range the two ends span. Profile overrides are copies of
+        // the camera profile and keep its dynamic range.
         double share = options.EffectiveTuning["Tone.NegativeExposureLinearShare"];
-        bool split = developDarkens && share < 1 && !options.LinearNegativeExposure;
+        bool renderRecovers = !DngRenderer.IsHdrOutput(negative, new RenderSettings());
+        bool split = developDarkens && share < 1 && !options.LinearNegativeExposure && renderRecovers;
         if (split)
         {
             Debug.Assert(negative.Stage3.PixelType == PixelType.Float32, "Prepare gives a Float32 Stage 3");
@@ -382,7 +389,8 @@ public static class DevelopRenderer
 
         // The linear share of a negative exposure, with the white-balance gains. The highlights are rebuilt first,
         // as the render's recovery does at both shares 0 and 1 (RecoverHighlights is on whenever the develop
-        // exposure is negative): scaled first, a blown pixel would sit below the camera-white clip and recovery's
+        // exposure is negative, and the split is used only where the render recovers: SDR, native order, no
+        // overrange; see above): scaled first, a blown pixel would sit below the camera-white clip and recovery's
         // thresholds and render with the camera's cast (IMG_0908-HDR at share 0.75: MeanDeltaE 6.18 at share 1,
         // 17.25 without the rebuild). Channels below the saturation band are unchanged; saturated ones,
         // values above 1 included, are rebuilt as the render's recovery does at shares 0 and 1. After the gain,
@@ -398,6 +406,7 @@ public static class DevelopRenderer
         // so it renders slightly above 0, at most about 1 code.
         if (linearGain != 1)
         {
+            Debug.Assert(!DngRenderer.IsHdrOutput(balanced, renderSettings), "the split is used only where the render recovers");
             var white = Stage3Renderer.ResolveCameraWhite(renderSettings.ProfileOverride ?? negative.Profile, negative.Shared);
             var inputs = DngRenderer.BuildInputs(balanced, renderSettings);
             var offset = BlackOffset(inputs.CameraToXyzD50, inputs.Ramp.Black * (1 - linearGain));

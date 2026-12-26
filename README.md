@@ -657,7 +657,8 @@ Under develop (`--xmp-develop`, `--look-dir` or `--set`), a negative develop
 exposure (`--exposure` plus `Exposure2012`) is split, even when the file has no
 XMP: by default a share of 0.65 is a linear gain and the rest a native render
 exposure, with highlight recovery on; `--linear-negative-exposure` (or a share
-of 1) renders all of it linearly. A render without develop stays native.
+of 1, or an HDR profile, where dngSharp does not recover highlights) renders
+all of it linearly. A render without develop stays native.
 Otherwise a DNG with no XMP renders as without the flag. Numbers may be written
 with a leading `+` (`+0.50`), as Camera Raw does, as an attribute or an element.
 
