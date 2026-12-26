@@ -122,7 +122,11 @@ It plugs into one of four places, the first three of which run on both backends:
    added to R, G and B, size scaling by `max(W,H)/6000`, slider reading with
    clamp-and-note), `GuidedFilter` (the edge-aware filter; guide and input the
    same memory takes a faster path with the same bits) and `GaussianBlur`
-   (`Develop/Detail`). Grain is seeded from `DngDecodeOptions.SourceName` (the
+   (`Develop/Detail`). `PlaneScratch` (`Develop/Post`) lends float planes within
+   one render, and `DngDevelop.ApplyPostSteps` opens a per-thread scope: rent
+   only a temporary that never leaves its method (not returned, kept in a
+   result or captured), write every element before reading it, and return it
+   before the method ends. Grain is seeded from `DngDecodeOptions.SourceName` (the
    decoder sets the file name, DevelopFit the case's): FNV-1a 32-bit over the
    UTF-8 of the lower-case name (0 without one), counter-based noise, never
    `string.GetHashCode`. Local Highlights/Shadows: a share `Local.ToneBlend` of

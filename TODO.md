@@ -85,14 +85,21 @@ items), which the 266-file reference set does not have.
   planes from `PlaneScratch` too; a `--resume` refusal test for a changed
   `proxy-stage3` part; assert that `PlaneScratch` scopes are disposed in
   order (last in, first out).
+- [ ] **Measure the batch-mode peak with `PlaneScratch`:** CLI batch mode runs
+  ProcessorCount/2 conversions at once, and each one's scope keeps up to about
+  5 planes alive through its post chain (about 480 MB at 24 MP, about 1.2 GB at
+  60 MP), so large files with Clarity or Dehaze could peak higher than before
+  M13. Measure the peak working set before and after on 60 MP files; if it is
+  higher, release a scope's free list between steps, or cap it.
 - [ ] **Tests to add:** an end-to-end check of `--linear-negative-exposure` in
   `RunnerTests` (only its pass-through is tested); `--resume` refusals for a
   changed backend, `--look-dir` or assembly MVID, and for a damaged middle row
   of `scores.csv`.
 - [ ] **Tidy-up from the M12 reviews:** move the held/streamed case code
   (`Prepared`, `PrepareCase`, `ChooseProxy`, `RenderHeld`, `HeldBytes`,
-  `ImageBytes`, `Compact`, `ProxiesSharpen`) out of `Runner.cs` (1099 lines)
-  into its own file; assert in `RenderHeld` that a streamed case has no crop
+  `ImageBytes`, `Compact`, `ProxiesSharpen`, `WithHalfStage3`, `Expanded`,
+  `_expanded`, the `Stage3Half`/`Stage3Bounds` fields) out of `Runner.cs`
+  (1155 lines) into its own file; assert in `RenderHeld` that a streamed case has no crop
   and is not unsharpened.
 
 ## 3. GPU and speed

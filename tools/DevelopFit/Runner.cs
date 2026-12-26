@@ -267,6 +267,10 @@ public static class Runner
         (long)image.Bounds.W * image.Bounds.H * image.Planes * image.Buffer.PixelSize;
 
     // What a case held for a sweep or fit keeps in memory.
+    /// <summary>
+    /// The held bytes of a case that counts the negative's own Stage 3. A Half proxy's negative holds only a 1x1
+    /// placeholder, so its caller must use the overload that takes the Half samples.
+    /// </summary>
     internal static long HeldBytes(PreparedNegative negative, DecodedImage reference) => HeldBytes(negative, reference, null);
 
     // As above, with the Stage 3 held as stage3Half (2 bytes a sample) in place of the negative's placeholder.

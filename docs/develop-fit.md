@@ -501,10 +501,10 @@ gives. What counts is what a case really keeps:
   size; that one image is not counted by the budget. A Stage 3 with a NaN or a
   value beyond float16's range (magnitude above 65504) keeps Float32; nothing
   marks such a case, whose `Proxy` stays `exact`. Float16 is not bit-exact
-  (relative error at most 2⁻¹¹), so a proxy's score can move by a code here
-  and there: on the 7-case Contrast2012 fit the fitted value, the closing
+  (relative error at most 2⁻¹¹), so a proxy's pixels move by a code here
+  and there and its score (MeanDeltaE) moves slightly as a result: on the 7-case Contrast2012 fit the fitted value, the closing
   MeanDeltaE and every case's score to 4 decimals were identical to M12's,
-  and the unit test's 384-pixel proxy stays within 0.01 MeanDeltaE (a single
+  and the unit test's 24×16 (384-pixel) test proxy stays within 0.01 MeanDeltaE (a single
   1-code change moves a mean that small by that much). The identity records
   `proxy-stage3 half`. The UInt16 mask's error is below 1e-5, and the GPU
   backend takes it.
@@ -527,8 +527,8 @@ cases, 21 of them streamed) as a one-value sweep within the default 8 GB, in
 `--files`), raise `--proxy` or raise `--memory-budget`. A plain run holds one file at a time.
 
 The process needs more than the budget: each render allocates short-lived
-buffers (about 2.2 GB for a 24 MP full-size render before M13, 0.15 GB for a
-proxy). Since M13 the post steps reuse their scratch planes within a render
+buffers (before M13, about 2.2 GB for a 24 MP full-size render and 0.15 GB for
+a proxy). Since M13 the post steps reuse their scratch planes within a render
 (`PlaneScratch`: `GuidedFilter`, `GaussianBlur`, Clarity/Texture and Dehaze
 lend their temporaries to the steps after them), which takes a six-step chain
 from 246.9 to 139.4 MB of allocations at 1200×800 with bit-identical output;
@@ -542,7 +542,7 @@ budget counts on average and 3.7 GB at the peak (the render in flight, the
 free GC space renders leave, and the one expansion image). Over the whole run,
 scan and preparation included, it averaged 3.3 GB. Size `--memory-budget`
 with that headroom in mind. The 7-case Contrast2012 fit peaked at 3.3 GB of
-private bytes (12.2 GB before M12). See `docs/develop-fit-memory-2026-12.md`,
+private bytes in M13 (12.2 GB before M12). See `docs/develop-fit-memory-2026-12.md`,
 "M12 result" and "M13 result". No heap limit is needed;
 `DOTNET_GCHeapHardLimit` only caps the heap and turns overcommit into an
 out-of-memory failure.

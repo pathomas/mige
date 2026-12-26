@@ -316,7 +316,7 @@ commands as "M12 result", one after the other. Both runs rendered on the GPU (`C
 | 7-case fit | Scan | Prepare | Fit (13 candidates) | Closing | Whole run | Mean candidate | Proxies exact / full |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | M12 | 1.8 / 1.5 | 3.1 / 2.2 | 3.3 / 2.1 | 3.0 / 2.6 | 3.3 / 2.0 | 6.82 s | 5 / 2 (streamed) |
-| **M13** | 1.8 / 1.5 | **2.6 / 2.1** | 3.2 / 2.0 | 3.2 / 2.7 | **3.2 / 1.9** | 6.95 s | 5 / 2 (streamed) |
+| **M13** | 1.8 / 1.5 | **2.6 / 2.1** | 3.3 / 2.0 | 3.3 / 2.7 | **3.3 / 1.9** | 6.95 s | 5 / 2 (streamed) |
 
 The fit reached the same fitted value (`Tone.ContrastStrength` 0.980633) and the same closing full-size MeanDeltaE,
 4.2148, and its `results.csv` is identical to M12's. The run took 204 s (M12: 202 s). Its peak is set by the two
