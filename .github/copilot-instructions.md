@@ -143,7 +143,7 @@ It plugs into one of four places, the first three of which run on both backends:
    `HighlightsStrength` 0.158 and `ShadowsStrength` 0.0567, with M4's
    `HighlightsStart` 0.567, `ShadowsEnd` 0.613 and `BlacksStrength` 0.122).
    The share (0.652), its radius and epsilon and the two strengths were
-   fitted together on the reference set (M9 Part A); M11 Part B and then Part C
+   fitted together on the reference set (M9 Part A); M11 Parts B, C and then D
    refitted the `Tone.*` values, the two strengths among them, with the share
    unchanged.
 

@@ -17,15 +17,15 @@ public sealed class DevelopTuning
     /// <summary>Every coefficient there is. A new one is added to this list.</summary>
     public static IReadOnlyList<TuningParameter> Known { get; } = Array.AsReadOnly<TuningParameter>(
     [
-        new("Tone.WhitesStrength", 0.154, 0, 1, "How far Whites2012 at 100 moves white."),
-        new("Tone.WhitesPower", 1.33, 1, 8, "How tightly Whites2012 stays at the bright end."),
-        new("Tone.BlacksStrength", 0.164, 0, 1, "How far Blacks2012 at 100 moves black."),
+        new("Tone.WhitesStrength", 0.177, 0, 1, "How far Whites2012 at 100 moves white."),
+        new("Tone.WhitesPower", 1.02, 1, 8, "How tightly Whites2012 stays at the bright end."),
+        new("Tone.BlacksStrength", 0.138, 0, 1, "How far Blacks2012 at 100 moves black."),
         new("Tone.BlacksPower", 1.02, 1, 8, "How tightly Blacks2012 stays at the dark end."),
-        new("Tone.ShadowsStrength", 0.129, 0, 0.5, "Peak change of Shadows2012 at 100 (refitted in M11 Part C)."),
-        new("Tone.ShadowsEnd", 0.896, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
-        new("Tone.HighlightsStrength", 0.0664, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted in M11 Part C)."),
-        new("Tone.HighlightsStart", 0.864, 0, 0.95, "Gamma value below which Highlights2012 changes nothing."),
-        new("Tone.ContrastStrength", 0.207, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
+        new("Tone.ShadowsStrength", 0.113, 0, 0.5, "Peak change of Shadows2012 at 100 (refitted in M11 Part D)."),
+        new("Tone.ShadowsEnd", 0.874, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
+        new("Tone.HighlightsStrength", 0.0598, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted in M11 Part D)."),
+        new("Tone.HighlightsStart", 0.861, 0, 0.95, "Gamma value below which Highlights2012 changes nothing."),
+        new("Tone.ContrastStrength", 0.642, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
         new("Tone.NegativeExposureLinearShare", 0.65, 0, 1,
             "Share of a negative develop exposure applied as a linear Stage 3 gain; the rest is dngSharp's native tone."
