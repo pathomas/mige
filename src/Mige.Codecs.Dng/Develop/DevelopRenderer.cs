@@ -386,8 +386,9 @@ public static class DevelopRenderer
         // thresholds and render with the camera's cast (IMG_0908-HDR at share 0.75: MeanDeltaE 6.18 at share 1,
         // 17.25 without the rebuild). Channels below the saturation band are unchanged; saturated ones,
         // values above 1 included, are rebuilt as the render's recovery does at shares 0 and 1. After the gain,
-        // the render's own rebuild sees the result again. It is nearly idempotent: it touches only channels still above recovery's start (0.9) after the gain, and moves them
-        // towards the same mean of the unsaturated channels the first rebuild used, which a rebuilt channel already
+        // the render's own rebuild sees the result again. It is nearly idempotent: it touches only channels
+        // still above recovery's start (0.9) after the gain, and moves them towards
+        // the same mean of the unsaturated channels the first rebuild used, which a rebuilt channel already
         // reaches; a rebuilt blown pixel moves at most 1 - gain towards white, neutrally (a test checks share 0.02).
         // The render's shadow ramp subtracts its black point after the gain, where it would weigh 1/gain as much as
         // in the linear mode and darken the shadows below both shares 0 and 1. A neutral offset of black * (1 - gain),

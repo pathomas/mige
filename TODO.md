@@ -148,7 +148,7 @@ items), which the 266-file reference set does not have.
   white-balance override in `RenderSettings` (Mige must use `ProfileEdits`
   gains, since `DngShared` has no public copy for `SetAsShotNeutral`).
 - [ ] **On the next package bump:** check
-  `tests/Mige.Tests/Dng/GpuParityTests.cs:41`, which repeats dngSharp's
+  `tests/Mige.Tests/Dng/GpuParityTests.cs:48`, which repeats dngSharp's
   total-exposure gate for linear negative exposure.
 - [ ] The Debug speed tests (M6 sharpening, M9 post steps) have about 10%
   headroom; switch to a Release-only assert if they flake.
