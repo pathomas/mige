@@ -53,8 +53,14 @@ public sealed class RunnerTests : IDisposable
     // A sample and, as its "Camera Raw JPEG", its own plain render, so the expected errors are small.
     private void Case(string name, string sample)
     {
+        Processed(sample, Path.Combine(Set, name + ".dng"));
+        ReferenceJpeg(name);
+    }
+
+    // The case's own render with its sidecar as it is now, as its reference.
+    private void ReferenceJpeg(string name)
+    {
         string dng = Path.Combine(Set, name + ".dng");
-        Processed(sample, dng);
         using var stream = File.OpenRead(dng);
         var decoder = new DngImageDecoder(null, options: new DngDecodeOptions(ApplyXmpDevelop: true));
         var image = decoder.Decode(stream, new DecodeContext(dng));
@@ -408,11 +414,11 @@ public sealed class RunnerTests : IDisposable
         Assert.Empty(negative.SemanticMasks);
 
         var bounds = negative.Stage3.Bounds;
-        Assert.Equal((long)bounds.W * bounds.H * 3 * 4 + 300, Runner.HeldBytes(negative, reference));
+        Assert.Equal((long)bounds.W * bounds.H * 3 * 4 + 300, HeldCases.HeldBytes(negative, reference));
 
         var area = new DngRect(0, 0, 4, 5);
-        Assert.Equal(20, Runner.ImageBytes(new SimpleImage(area, 1, PixelType.UInt8)));
-        Assert.Equal(40, Runner.ImageBytes(new SimpleImage(area, 1, PixelType.UInt16)));
+        Assert.Equal(20, HeldCases.ImageBytes(new SimpleImage(area, 1, PixelType.UInt8)));
+        Assert.Equal(40, HeldCases.ImageBytes(new SimpleImage(area, 1, PixelType.UInt16)));
     }
 
     // --proxy 1 holds the case at full size: Stage 3 alone fits this budget, Stage 3 and reference do not.
@@ -439,9 +445,9 @@ public sealed class RunnerTests : IDisposable
         var reference = new DecodedImage(10, 10, new byte[300]);
         Assert.NotEmpty(negative.SemanticMasks);
 
-        long masks = (negative.Mask is { } mask ? Runner.ImageBytes(mask) : 0)
-            + negative.SemanticMasks.Sum(m => Runner.ImageBytes(m.Image));
-        Assert.Equal(Runner.ImageBytes(negative.Stage3) + masks + 300, Runner.HeldBytes(negative, reference));
+        long masks = (negative.Mask is { } mask ? HeldCases.ImageBytes(mask) : 0)
+            + negative.SemanticMasks.Sum(m => HeldCases.ImageBytes(m.Image));
+        Assert.Equal(HeldCases.ImageBytes(negative.Stage3) + masks + 300, HeldCases.HeldBytes(negative, reference));
     }
 
     // The one-case set of Proxy_failing_the_check_renders_full_size_and_is_reported: the case falls back to full size.
@@ -481,12 +487,48 @@ public sealed class RunnerTests : IDisposable
         Case("c", Masked);
         var negative = Prepare(Masked);
         var reference = ColorMetrics.LoadJpeg(Path.Combine(Set, "c.jpg"), out _);
-        long budget = Runner.HeldBytes(negative, reference) - 1;
+        long budget = HeldCases.HeldBytes(negative, reference) - 1;
         string[] sweep = ["--sweep", "Tone.ContrastStrength=0.5:0.5:1"];
 
         Assert.Equal(0, Run(FullSize(stream: true) with { MemoryBudgetBytes = budget }, sweep));
         Assert.Equal(2, Run(FullSize(stream: false) with { MemoryBudgetBytes = budget }, sweep));
         Assert.Contains("the prepared cases need more than", _error.ToString());
+    }
+
+    // A cropped case has the most to go wrong: its proxy is uncropped, unsharpened and cut, its streamed form is not.
+    [GoldenFact]
+    public void A_streamed_case_keeps_its_own_crop_and_sharpening()
+    {
+        Case("c", Masked);
+        Sidecar("c", "crs:Sharpness=\"40\" crs:HasCrop=\"True\" crs:CropTop=\"0.25\" crs:CropLeft=\"0.25\" "
+            + "crs:CropBottom=\"0.75\" crs:CropRight=\"0.75\"");
+        ReferenceJpeg("c");
+        var item = Assert.Single(Mige.DevelopFit.ReferenceSet.Scan(Set));
+        var options = RunnerOptions.Parse([Set, "--out", Out, "--sweep", "Tone.ContrastStrength=0.5:0.5:1"]);
+        var render = Runner.RenderOptions(options, DevelopTuning.Defaults);
+        var renderer = new CaseRenderer(gpu: null, _error);
+
+        var proxy = new HeldCases(options, new RunnerSettings { ProxyErrorLimit = 100 }, renderer)
+            .PrepareCase(item, item.JpegPath!, render, render).Held!;
+        Assert.True(proxy is { ReferenceJpeg: null, Crop: not null, Uncropped: true, Unsharpened: true });
+
+        var cases = new HeldCases(options, new RunnerSettings { ProxyErrorLimit = 0 }, renderer);
+        var streamed = cases.PrepareCase(item, item.JpegPath!, render, render).Held!;
+        Assert.True(streamed is { ReferenceJpeg: not null, Crop: null, Uncropped: false, Unsharpened: false });
+        var (image, reference) = cases.RenderHeld(streamed, render);
+        Assert.Equal((reference.Width, reference.Height), (image.Width, image.Height));
+
+#if DEBUG
+        // The test host turns a failed Debug.Assert into an exception.
+        foreach (var broken in new[]
+        {
+            streamed with { Crop = proxy.Crop }, streamed with { Uncropped = true }, streamed with { Unsharpened = true },
+        })
+        {
+            var failure = Assert.ThrowsAny<Exception>(() => cases.RenderHeld(broken, render));
+            Assert.Contains("a streamed case renders at full size", failure.Message);
+        }
+#endif
     }
 
     [GoldenFact]
@@ -516,9 +558,9 @@ public sealed class RunnerTests : IDisposable
         PreparedNegative proxy = ProxyNegative.Downscale(Prepare(Plain), 4);
         var reference = ProxyNegative.DownscaleReference(ColorMetrics.LoadJpeg(Path.Combine(Set, "a.jpg"), out _), 4);
         Half[] samples = ProxyNegative.ToHalf(proxy.Stage3)!;
-        long asFloat = Runner.HeldBytes(proxy, reference);
-        long asHalf = Runner.HeldBytes(proxy, reference, samples);
-        Assert.Equal(asFloat - Runner.ImageBytes(proxy.Stage3) / 2, asHalf);
+        long asFloat = HeldCases.HeldBytes(proxy, reference);
+        long asHalf = HeldCases.HeldBytes(proxy, reference, samples);
+        Assert.Equal(asFloat - HeldCases.ImageBytes(proxy.Stage3) / 2, asHalf);
         var budget = new RunnerSettings { MemoryBudgetBytes = (asHalf + asFloat) / 2 };
         string[] sweep = ["--sweep", "Tone.ContrastStrength=0.5:0.5:1"];
 
@@ -1079,7 +1121,7 @@ public sealed class RunnerTests : IDisposable
     [InlineData("--sweep Detail.HaloKnee=0.03:0.04:0.01", true)]
     [InlineData("--objective detail --fit Tone.ContrastStrength", true)]
     public void Proxies_sharpen_only_for_detail_runs(string arguments, bool sharpen) =>
-        Assert.Equal(sharpen, Runner.ProxiesSharpen(RunnerOptions.Parse(["set", "--out", "o", .. arguments.Split(' ')])));
+        Assert.Equal(sharpen, HeldCases.ProxiesSharpen(RunnerOptions.Parse(["set", "--out", "o", .. arguments.Split(' ')])));
 
     // The MeanDeltaE column of a one-value sweep on the one-case set, with Sharpness set to `sharpness`.
     private string[] SweepWithSharpness(string sweep, string sharpness, RunnerSettings? settings = null)

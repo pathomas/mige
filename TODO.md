@@ -95,11 +95,9 @@ items), which the 266-file reference set does not have.
   `RunnerTests`; `--resume` refusals for a changed backend, `--look-dir` or
   assembly MVID, and for a damaged middle row of `scores.csv` (one that still
   parsed was accepted; it is refused now).
-- [ ] **Tidy-up from the M12 reviews:** move the held/streamed case code
-  (`Prepared`, `PrepareCase`, `ChooseProxy`, `RenderHeld`, `HeldBytes`,
-  `ImageBytes`, `Compact`, `ProxiesSharpen`, `WithHalfStage3`, `Expanded`,
-  `_expanded`, the `Stage3Half`/`Stage3Bounds` fields) out of `Runner.cs`
-  (1155 lines) into its own file; assert in `RenderHeld` that a streamed case has no crop
+- [x] **Tidy-up from the M12 reviews:** the held/streamed case code is out of
+  `Runner.cs`, in `HeldCases.cs` (loading and rendering a case are in
+  `CaseRenderer.cs`); `RenderHeld` asserts that a streamed case has no crop
   and is not unsharpened.
 
 ## 3. GPU and speed

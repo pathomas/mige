@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime;
 using System.Text;
 using DngSharp.Dng.Sdk.Gpu;
 using DngSharp.Dng.Sdk.Imaging;
@@ -23,7 +22,7 @@ public sealed record RunnerSettings
     /// The largest mean ΔE2000 between a proxy's render and the downscaled full render (both with no
     /// tuning) for which a sweep or fit uses the proxy. Ordinary files measure up to about 0.65 at a
     /// factor of 8; a proxy that goes wrong (hard-edged masks) measures several units. Outside a detail run
-    /// (<see cref="Runner.ProxiesSharpen"/>) the proxy renders without sharpening and the full render with it:
+    /// (<see cref="HeldCases.ProxiesSharpen"/>) the proxy renders without sharpening and the full render with it:
     /// the box average all but cancels sharpening, which a sharpened proxy would keep.
     /// </summary>
     public const double DefaultProxyErrorLimit = 1.0;
@@ -32,8 +31,8 @@ public sealed record RunnerSettings
 
     /// <summary>
     /// The most prepared data a sweep or fit holds in memory: for each case kept, the bytes of its negative's
-    /// Stage 3 image and masks and of its decoded reference (<see cref="Runner.HeldBytes"/>), or for a streamed
-    /// case its JPEG's bytes (<see cref="StreamFullSize"/>).
+    /// Stage 3 image and masks and of its decoded reference
+    /// (<see cref="HeldCases.HeldBytes(PreparedNegative, DecodedImage)"/>), or for a streamed case its JPEG's bytes (<see cref="StreamFullSize"/>).
     /// </summary>
     public long MemoryBudgetBytes { get; init; } = 8L << 30;
 
@@ -81,7 +80,10 @@ public static class Runner
             var baseline = options.Compare is { } folder ? CompareReport.ReadResults(folder) : null;
             var cases = Select(options, output);
             using var gpu = OpenGpu(options.Gpu, error);
-            var session = new Session(args, options, Limits(options, settings ?? new RunnerSettings()), cases, baseline, gpu, output, error);
+            var limits = Limits(options, settings ?? new RunnerSettings());
+            var renderer = new CaseRenderer(gpu, error);
+            var heldCases = new HeldCases(options, limits, renderer);
+            var session = new Session(args, options, limits, cases, baseline, gpu, renderer, heldCases, output, error);
             return session.Run();
         }
         catch (UsageException ex)
@@ -216,7 +218,7 @@ public static class Runner
     {
         try
         {
-            var (negative, settings) = Load(item, render);
+            var (negative, settings) = CaseRenderer.Load(item, render);
             var plan = DevelopRenderer.Plan(negative, settings, render);
             return DngRenderer.IsHdrOutput(plan.Negative, plan.Settings);
         }
@@ -236,62 +238,25 @@ public static class Runner
             LinearNegativeExposure: options.LinearNegativeExposure, RecoverHighlights: options.RecoverHighlights);
     }
 
-    // The negative and the settings the decoder would use for the case, the --set overrides on top.
-    private static (PreparedNegative, DevelopSettings) Load(ReferenceCase item, DngDecodeOptions render)
-    {
-        var negative = PrepareNegative(item.DngPath);
-        // The sidecar notes are already on the case.
-        var settings = XmpSidecar.ReadSettings(item.DngPath, negative.Xmp, _ => { });
-        return (negative, render.Overrides is { } overrides ? settings.With(overrides) : settings);
-    }
-
-    private static PreparedNegative PrepareNegative(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return DngDevelop.Prepare(stream);
-    }
-
-    /// <summary>
-    /// True when the proxies of a run keep sharpening: a run that sweeps or fits a <c>Detail.*</c> coefficient, or
-    /// fits for the detail objective. Other runs render their proxies with <c>Sharpness</c> 0, since a proxy is a box
-    /// average of the full image and the average all but cancels sharpening.
-    /// </summary>
-    internal static bool ProxiesSharpen(RunnerOptions options) =>
-        options.Objective == FitObjective.Detail
-        || options.Fit.Any(IsDetail)
-        || (options.Sweep is { } sweep && IsDetail(sweep.Name));
-
-    private static bool IsDetail(string name) => name.StartsWith("Detail.", StringComparison.Ordinal);
-
-    internal static long ImageBytes(SimpleImage image) =>
-        (long)image.Bounds.W * image.Bounds.H * image.Planes * image.Buffer.PixelSize;
-
-    // What a case held for a sweep or fit keeps in memory.
-    /// <summary>
-    /// The held bytes of a case that counts the negative's own Stage 3. A Half proxy's negative holds only a 1x1
-    /// placeholder, so its caller must use the overload that takes the Half samples.
-    /// </summary>
-    internal static long HeldBytes(PreparedNegative negative, DecodedImage reference) => HeldBytes(negative, reference, null);
-
-    // As above, with the Stage 3 held as stage3Half (2 bytes a sample) in place of the negative's placeholder.
-    internal static long HeldBytes(PreparedNegative negative, DecodedImage reference, Half[]? stage3Half)
-    {
-        long stage3 = stage3Half is null ? ImageBytes(negative.Stage3) : (long)stage3Half.Length * 2;
-        long bytes = stage3 + reference.Pixels.Length;
-        if (negative.Mask is { } mask) bytes += ImageBytes(mask);
-        foreach (var semantic in negative.SemanticMasks) bytes += ImageBytes(semantic.Image);
-        return bytes;
-    }
-
-    // Returns the memory of dropped negatives and renders to the system; the large object heap holds most of it.
-    internal static void Compact()
-    {
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-    }
-
     // Anything a file can cause. Running out of memory and cancellation are not the file's fault.
-    private static bool IsCaseFailure(Exception ex) => ex is not (OperationCanceledException or OutOfMemoryException);
+    internal static bool IsCaseFailure(Exception ex) => ex is not (OperationCanceledException or OutOfMemoryException);
+
+    // What the plan says of the case: whether it renders as HDR, and which settings it leaves out.
+    internal static ResultRow Planned(ResultRow row, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render)
+    {
+        var plan = DevelopRenderer.Plan(negative, settings, render);
+        return row with
+        {
+            Hdr = DngRenderer.IsHdrOutput(plan.Negative, plan.Settings),
+            Unapplied = plan.Unapplied,
+            Unrecognised = plan.Unrecognised,
+        };
+    }
+
+    internal static ResultRow Compared(ResultRow row, ImageComparison metrics) =>
+        metrics.Status == "Compared"
+            ? row with { Status = "Compared", Metrics = metrics, Width = metrics.Width, Height = metrics.Height }
+            : row with { Status = "Skipped", Problem = metrics.Reason };
 
     // Up to `limit` cases of each group, evenly spaced over the group's ordinal list.
     private static List<ReferenceCase> Spread(IReadOnlyList<ReferenceCase> cases, int limit) =>
@@ -394,47 +359,12 @@ public static class Runner
         return (values, best);
     }
 
-    /// <summary>
-    /// A case held for a sweep or fit: its proxy (or full negative) and the reference of the same size. A streamed
-    /// case (<see cref="RunnerSettings.StreamFullSize"/>) has neither, only <see cref="ReferenceJpeg"/>.
-    /// </summary>
-    /// <param name="Settings">For a proxy: without the crop (see <paramref name="Crop"/>) and, when <see cref="Unsharpened"/>, with <c>Sharpness</c> 0.</param>
-    /// <param name="Crop">What to keep of the render, in its pixels, or null for all of it.</param>
-    private sealed record Prepared(
-        ReferenceCase Case, PreparedNegative? Negative, DevelopSettings Settings, DecodedImage? Reference, PixelArea? Crop)
-    {
-        /// <summary>True when the crop was taken out of <see cref="Settings"/>, to be cut from the render.</summary>
-        public bool Uncropped { get; init; }
-
-        /// <summary>True when <see cref="Settings"/> have <c>Sharpness</c> 0: a proxy outside a detail run.</summary>
-        public bool Unsharpened { get; init; }
-
-        /// <summary>The bytes of a streamed case's reference JPEG; null for a case held whole.</summary>
-        public byte[]? ReferenceJpeg { get; init; }
-
-        /// <summary>
-        /// A proxy's Stage 3 samples as Half (<see cref="RunnerSettings.HalfProxyStage3"/>), or null. When set,
-        /// <see cref="Negative"/>'s Stage 3 is a 1x1 placeholder with the same planes, never rendered, and the
-        /// image has <see cref="Stage3Bounds"/>.
-        /// </summary>
-        public Half[]? Stage3Half { get; init; }
-
-        /// <summary>The bounds of the Stage 3 image that <see cref="Stage3Half"/> holds.</summary>
-        public DngRect Stage3Bounds { get; init; }
-    }
-
-    private readonly record struct PixelArea(int Left, int Top, int Right, int Bottom);
-
     private sealed class Session(
         string[] args, RunnerOptions options, RunnerSettings limits, IReadOnlyList<ReferenceCase> cases,
-        Dictionary<string, double>? baseline, GpuDngRenderBackend? gpu, TextWriter output, TextWriter error)
+        Dictionary<string, double>? baseline, GpuDngRenderBackend? gpu,
+        CaseRenderer renderer, HeldCases heldCases, TextWriter output, TextWriter error)
     {
-        private readonly HashSet<string> _renderNotes = new(StringComparer.Ordinal);
         private Progress _progress = null!;
-
-        // The Float32 image a Half Stage 3 is expanded into before a render: the most recent size, reused while the
-        // cases rendered one after another have that size.
-        private SimpleImage? _expanded;
 
         private string Out(string file) => Path.Combine(options.OutFolder, file);
 
@@ -515,8 +445,8 @@ public static class Runner
                 ResultRow row;
                 try
                 {
-                    var (negative, settings) = Load(item, render);
-                    var image = Render(item, negative, settings, render);
+                    var (negative, settings) = CaseRenderer.Load(item, render);
+                    var image = renderer.Render(item, negative, settings, render);
                     if (options.SaveRenders)
                     {
                         File.WriteAllBytes(Out(Path.Combine("renders", item.Name + ".png")),
@@ -563,7 +493,7 @@ public static class Runner
                 {
                     try
                     {
-                        (row, var held, long size) = PrepareCase(item, item.JpegPath, baseline, start);
+                        (row, var held, long size) = heldCases.PrepareCase(item, item.JpegPath, baseline, start);
                         if (held is not null)
                         {
                             bytes += size;
@@ -587,160 +517,8 @@ public static class Runner
                 Add(rows, csv, row, options.Tuning, "prepared");
             }
 
-            Compact(); // preparing leaves the full-size negatives and renders behind
+            HeldCases.Compact(); // preparing leaves the full-size negatives and renders behind
             return (prepared, rows);
-        }
-
-        // One case of PrepareProxies: its row, what to hold (null when it is not compared) and the bytes that holds.
-        // A method of its own, so that nothing roots the full negative, reference and render once it returns.
-        private (ResultRow Row, Prepared? Held, long Bytes) PrepareCase(
-            ReferenceCase item, string jpegPath, DngDecodeOptions baseline, DngDecodeOptions start)
-        {
-            var (negative, settings) = Load(item, baseline);
-            byte[] jpeg = File.ReadAllBytes(jpegPath);
-            var reference = ColorMetrics.DecodeJpeg(jpeg, Path.GetFileName(jpegPath), out string colorSpace);
-            var full = Render(item, negative, settings, baseline);
-            var row = Planned(new ResultRow(item, "Skipped") { RefColorSpace = colorSpace }, negative, settings, start);
-
-            var atFullSize = ColorMetrics.Compare(full, reference);
-            if (atFullSize.Status != "Compared") return (Compared(row with { Width = full.Width, Height = full.Height }, atFullSize), null, 0);
-
-            var (held, decision) = ChooseProxy(item, negative, settings, reference, full, baseline);
-            var (image, heldReference) = RenderHeld(held, start);
-            var metrics = ColorMetrics.Compare(image, heldReference);
-            row = Compared(row, metrics) with { Proxy = decision };
-            if (metrics.Status != "Compared") return (row, null, 0);
-
-            if (options.ToneReport) row = row with { Tone = ToneMetrics.Compare(image, heldReference) };
-            // A full-size case is prepared again for each render; Prepare is deterministic, so it scores the same.
-            return ReferenceEquals(held.Negative, negative) && limits.StreamFullSize
-                ? (row, new Prepared(item, null, settings, null, null) { ReferenceJpeg = jpeg }, jpeg.Length)
-                : (row, held, HeldBytes(held.Negative!, held.Reference!, held.Stage3Half));
-        }
-
-        // What to hold for a case: its proxy, when that renders close enough to the downscaled full
-        // render; else the full negative.
-        private (Prepared Held, string Decision) ChooseProxy(
-            ReferenceCase item, PreparedNegative negative, DevelopSettings settings,
-            DecodedImage reference, DecodedImage full, DngDecodeOptions baseline)
-        {
-            var fullSize = new Prepared(item, negative, settings, reference, Crop: null);
-            int factor = options.Proxy;
-            if (factor == 1) return (fullSize, "exact");
-            if (ProxyNegative.Unsupported(negative, factor) is { } reason) return (fullSize, $"full:{reason}");
-
-            try
-            {
-                // A crop rounded at proxy size would start up to half a proxy pixel away from the full
-                // one. So the proxy is rendered uncropped, and keeps the proxy pixels that lie wholly
-                // inside the full-size crop; the references are averaged over the same pixels.
-                int width = (int)negative.Stage3.Bounds.W, height = (int)negative.Stage3.Bounds.H;
-                if (negative.Orientation is >= 5 and <= 8) (width, height) = (height, width); // turned upright
-                var (x0, y0, x1, y1) = (0, 0, width, height);
-                // Outside a detail run a proxy renders without sharpening (see ProxiesSharpen); the check below
-                // still compares it with the downscaled sharpened full render.
-                bool unsharpened = !ProxiesSharpen(options);
-                var uncropped = unsharpened ? settings.With(new Dictionary<string, string> { ["Sharpness"] = "0" }) : settings;
-                var crop = DevelopRenderer.Plan(negative, settings, baseline).PostSteps.OfType<CropStep>().SingleOrDefault();
-                // Cutting the proxy straight would drop the angle.
-                if (crop is { AngleDegrees: not 0 }) return (fullSize, "full:angled crop");
-                if (crop is not null)
-                {
-                    var rect = crop.PixelRect(width, height);
-                    // A crop smaller than a pixel is ignored, as CropStep ignores it.
-                    if (rect.X1 > rect.X0 && rect.Y1 > rect.Y0) (x0, y0, x1, y1) = rect;
-                    uncropped = uncropped.With(new Dictionary<string, string> { ["HasCrop"] = "False" });
-                }
-
-                var area = new PixelArea((x0 + factor - 1) / factor, (y0 + factor - 1) / factor, x1 / factor, y1 / factor);
-                if (area.Right <= area.Left || area.Bottom <= area.Top) return (fullSize, "full:the crop is smaller than a proxy pixel");
-
-                int offsetX = area.Left * factor - x0, offsetY = area.Top * factor - y0;
-                var proxy = new Prepared(item, ProxyNegative.Downscale(negative, factor), uncropped,
-                    ProxyNegative.DownscaleReference(reference, factor, offsetX, offsetY), area)
-                {
-                    Uncropped = crop is not null,
-                    Unsharpened = unsharpened,
-                };
-                // Before the check, so that it renders what is held.
-                if (limits.HalfProxyStage3) proxy = WithHalfStage3(proxy);
-                var check = ColorMetrics.Compare(RenderHeld(proxy, baseline).Image, ProxyNegative.DownscaleReference(full, factor, offsetX, offsetY));
-                if (check.Status != "Compared") return (fullSize, $"full:proxy {check.Reason}");
-
-                // Written so that NaN (nothing left to compare) fails too.
-                return check.MeanDeltaE <= limits.ProxyErrorLimit
-                    ? (proxy, "exact")
-                    : (fullSize, string.Create(CultureInfo.InvariantCulture,
-                        $"full:proxy mean dE {check.MeanDeltaE:0.###} > {limits.ProxyErrorLimit:0.###}"));
-            }
-            catch (Exception ex) when (IsCaseFailure(ex))
-            {
-                return (fullSize, $"full:proxy render failed: {ex.Message}");
-            }
-        }
-
-        // The proxy holding its Stage 3 as Half, or the proxy itself when a sample is beyond Half's range or NaN.
-        private static Prepared WithHalfStage3(Prepared proxy)
-        {
-            SimpleImage stage3 = proxy.Negative!.Stage3;
-            if (ProxyNegative.ToHalf(stage3) is not { } samples) return proxy;
-
-            var placeholder = new SimpleImage(new DngRect(0, 0, 1, 1), stage3.Planes, PixelType.Float32);
-            return proxy with { Negative = proxy.Negative.WithStage3(placeholder), Stage3Half = samples, Stage3Bounds = stage3.Bounds };
-        }
-
-        // The negative to render for a held case: with a Half Stage 3, a copy with it expanded into _expanded.
-        private PreparedNegative Expanded(Prepared held)
-        {
-            if (held.Stage3Half is not { } samples) return held.Negative!;
-
-            uint planes = held.Negative!.Stage3.Planes;
-            if (_expanded is null || _expanded.Bounds != held.Stage3Bounds || _expanded.Planes != planes)
-            {
-                _expanded = null; // the old image can go before the new one is allocated
-                _expanded = new SimpleImage(held.Stage3Bounds, planes, PixelType.Float32);
-            }
-
-            ProxyNegative.Expand(samples, _expanded);
-            return held.Negative.WithStage3(_expanded);
-        }
-
-        // The render of a held case and the reference to compare it with. A streamed case is prepared and decoded
-        // from its files again, so one that cannot be read now fails here, as a case.
-        private (DecodedImage Image, DecodedImage Reference) RenderHeld(Prepared held, DngDecodeOptions render)
-        {
-            // The render applies the overrides again, so a crop or a Sharpness given with --set has to be taken out of
-            // them too.
-            if ((held.Uncropped || held.Unsharpened) && render.Overrides is { } overrides)
-            {
-                var taken = new Dictionary<string, string>(overrides, StringComparer.Ordinal);
-                if (held.Uncropped) taken["HasCrop"] = "False";
-                if (held.Unsharpened) taken["Sharpness"] = "0";
-                render = render with { Overrides = taken };
-            }
-
-            if (held.ReferenceJpeg is { } jpeg)
-            {
-                var reference = ColorMetrics.DecodeJpeg(jpeg, Path.GetFileName(held.Case.JpegPath!), out _);
-                return (Render(held.Case, PrepareNegative(held.Case.DngPath), held.Settings, render), reference);
-            }
-
-            var image = Render(held.Case, Expanded(held), held.Settings, render);
-            return (held.Crop is { } area ? Cut(image, area) : image, held.Reference!);
-        }
-
-        private static DecodedImage Cut(DecodedImage image, PixelArea area)
-        {
-            int width = Math.Min(area.Right, image.Width) - area.Left, height = Math.Min(area.Bottom, image.Height) - area.Top;
-            if (width == image.Width && height == image.Height) return image;
-
-            var pixels = new byte[width * height * 3];
-            for (int y = 0; y < height; y++)
-            {
-                Buffer.BlockCopy(image.Pixels, ((area.Top + y) * image.Width + area.Left) * 3, pixels, y * width * 3, width * 3);
-            }
-
-            return new DecodedImage(width, height, pixels);
         }
 
         private int RunSweep(Sweep sweep, IReadOnlyList<string> orphans)
@@ -978,7 +756,7 @@ public static class Runner
 
             var proxies = baseRows.ToDictionary(r => r.Case.Name, r => r.Proxy, StringComparer.Ordinal);
             prepared.Clear(); // the full-size run does not need them
-            Compact();
+            HeldCases.Compact();
             var left = duplicates.ToDictionary(d => d.Name, d => d.Of, StringComparer.Ordinal);
             return Finish(RunFullSize(tuning, proxies, left), orphans, proxy: null);
 
@@ -1004,7 +782,7 @@ public static class Runner
             yield return $"set {Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.SetFolder))}";
             foreach (var item in cases) yield return $"case {item.Name}";
             yield return $"proxy {options.Proxy}";
-            yield return $"proxy-sharpening {(ProxiesSharpen(options) ? "on" : "off")}";
+            yield return $"proxy-sharpening {(HeldCases.ProxiesSharpen(options) ? "on" : "off")}";
             yield return $"proxy-stage3 {(limits.HalfProxyStage3 ? "half" : "float")}";
             yield return $"objective {options.Objective}";
             yield return $"fit {string.Join(',', options.Fit)}";
@@ -1053,7 +831,7 @@ public static class Runner
                 try
                 {
                     limits.BeforeEvaluate?.Invoke(held.Case.Name);
-                    var (image, reference) = RenderHeld(held, render);
+                    var (image, reference) = heldCases.RenderHeld(held, render);
                     var metrics = ColorMetrics.Compare(image, reference);
                     if (metrics.Status == "Compared")
                     {
@@ -1071,33 +849,6 @@ public static class Runner
         }
 
         private DngDecodeOptions Options(DevelopTuning tuning) => RenderOptions(options, tuning);
-
-        private DecodedImage Render(ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render) =>
-            DngDevelop.Render(negative, settings, render with { SourceName = Path.GetFileName(item.DngPath) }, gpu, note =>
-            {
-                // Of the render's notes only a GPU fallback matters here; each once.
-                if (note.Contains(DngDevelop.GpuFallbackMarker, StringComparison.Ordinal) && _renderNotes.Add($"{item.Name}: {note}"))
-                {
-                    error.WriteLine($"{item.Name}: {note}");
-                }
-            });
-
-        // What the plan says of the case: whether it renders as HDR, and which settings it leaves out.
-        private static ResultRow Planned(ResultRow row, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render)
-        {
-            var plan = DevelopRenderer.Plan(negative, settings, render);
-            return row with
-            {
-                Hdr = DngRenderer.IsHdrOutput(plan.Negative, plan.Settings),
-                Unapplied = plan.Unapplied,
-                Unrecognised = plan.Unrecognised,
-            };
-        }
-
-        private static ResultRow Compared(ResultRow row, ImageComparison metrics) =>
-            metrics.Status == "Compared"
-                ? row with { Status = "Compared", Metrics = metrics, Width = metrics.Width, Height = metrics.Height }
-                : row with { Status = "Skipped", Problem = metrics.Reason };
 
         private static ResultRow Failed(ReferenceCase item, Exception ex) => new(item, "Failed") { Problem = ex.Message };
 
