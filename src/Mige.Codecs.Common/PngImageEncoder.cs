@@ -21,8 +21,6 @@ public sealed class PngImageEncoder : IImageEncoder
         using var bmp = image.BitDepth == 16
             ? SkiaBitmapFactory.CreateFromRgb48(image.Pixels16, image.Width, image.Height)
             : SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
-        using var ms = new MemoryStream();
-        bmp.Encode(ms, SKEncodedImageFormat.Png, 100);
-        return ms.ToArray();
+        return SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Png, 100, this);
     }
 }

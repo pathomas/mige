@@ -16,7 +16,8 @@ namespace Mige.Codecs.Avif;
 /// <see cref="AvifEncLocator"/> for how it's located. <c>avifenc</c> doesn't
 /// accept raw PPM input, so the <see cref="DecodedImage"/> is first encoded
 /// to a temporary PNG (via <see cref="PngImageEncoder"/>, one of avifenc's
-/// supported input formats) before being handed to <c>avifenc</c>.
+/// supported input formats) before being handed to <c>avifenc</c>. A 16-bit
+/// image gives a 16-bit PNG, which is written at 12 bits, AVIF's limit.
 /// </remarks>
 public sealed class AvifImageEncoder : IImageEncoder
 {
@@ -25,6 +26,8 @@ public sealed class AvifImageEncoder : IImageEncoder
     public string Name => "Avif";
 
     public bool CanEncode(string format) => format.Equals("avif", StringComparison.OrdinalIgnoreCase);
+
+    public int MaxBitDepth => 12;
 
     public byte[] Encode(DecodedImage image, EncodeOptions options)
     {
@@ -37,7 +40,7 @@ public sealed class AvifImageEncoder : IImageEncoder
         try
         {
             File.WriteAllBytes(pngPath, PngEncoder.Encode(image, options));
-            RunAvifenc(avifenc, pngPath, avifPath, options);
+            RunAvifenc(avifenc, Arguments(pngPath, avifPath, options, image.BitDepth));
             return File.ReadAllBytes(avifPath);
         }
         finally
@@ -47,10 +50,18 @@ public sealed class AvifImageEncoder : IImageEncoder
         }
     }
 
-    private static void RunAvifenc(string avifencPath, string pngPath, string avifPath, EncodeOptions options)
+    /// <summary>The avifenc command line for a temporary PNG of <paramref name="imageBitDepth"/> bits per sample.</summary>
+    internal static IReadOnlyList<string> Arguments(string pngPath, string avifPath, EncodeOptions options, int imageBitDepth)
     {
-        int quality = Math.Clamp(options.Quality, 0, 100);
+        string quality = Math.Clamp(options.Quality, 0, 100).ToString();
+        List<string> arguments = ["--qcolor", quality, "--qalpha", quality];
+        if (imageBitDepth > 8) arguments.AddRange(["--depth", "12"]);
+        arguments.AddRange([pngPath, avifPath]);
+        return arguments;
+    }
 
+    private static void RunAvifenc(string avifencPath, IReadOnlyList<string> arguments)
+    {
         var psi = new ProcessStartInfo(avifencPath)
         {
             UseShellExecute = false,
@@ -58,12 +69,7 @@ public sealed class AvifImageEncoder : IImageEncoder
             RedirectStandardOutput = true,
             CreateNoWindow = true,
         };
-        psi.ArgumentList.Add("--qcolor");
-        psi.ArgumentList.Add(quality.ToString());
-        psi.ArgumentList.Add("--qalpha");
-        psi.ArgumentList.Add(quality.ToString());
-        psi.ArgumentList.Add(pngPath);
-        psi.ArgumentList.Add(avifPath);
+        foreach (string argument in arguments) psi.ArgumentList.Add(argument);
 
         using var process = Process.Start(psi)
             ?? throw new AvifNotAvailableException($"Failed to start '{avifencPath}'.");

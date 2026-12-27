@@ -1,3 +1,4 @@
+using Mige.Core;
 using SkiaSharp;
 
 namespace Mige.Codecs.Common;
@@ -9,6 +10,19 @@ namespace Mige.Codecs.Common;
 /// </summary>
 internal static class SkiaBitmapFactory
 {
+    /// <summary>Encodes <paramref name="bitmap"/> for <paramref name="encoder"/>.</summary>
+    /// <exception cref="MigeConversionException">
+    /// Skia refused the image, for one a side too long for the format. It would otherwise leave an empty file.
+    /// </exception>
+    public static byte[] Encode(SKBitmap bitmap, SKEncodedImageFormat format, int quality, IImageEncoder encoder)
+    {
+        using var ms = new MemoryStream();
+        return bitmap.Encode(ms, format, quality)
+            ? ms.ToArray()
+            : throw new MigeConversionException(
+                $"The {encoder.Name} encoder refused a {bitmap.Width}x{bitmap.Height} image.");
+    }
+
     /// <summary>
     /// Creates an opaque <see cref="SKBitmap"/> from an interleaved RGB24
     /// buffer (no alpha channel).
