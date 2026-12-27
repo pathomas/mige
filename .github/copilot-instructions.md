@@ -260,7 +260,7 @@ each native-backed codec project follows this exact pattern (see
 1. **`<Codec>ImageEncoder`/`<Codec>ImageDecoder`** — implements the
    `Mige.Core` interface, writes the `DecodedImage` to a temp file in
    whatever format the CLI tool accepts (PPM, PNG, ...), shells out to the
-   tool via `Process.Start`, reads the result back, cleans up temp files.
+   tool via `ExternalTool.Run` (`Mige.Core`), reads the result back, cleans up temp files.
    Throws `<Codec>NotAvailableException` (a small custom exception per
    codec) if the process fails to start or exits non-zero.
 2. **`<Tool>Locator`** — a static resolver with a fixed lookup order:

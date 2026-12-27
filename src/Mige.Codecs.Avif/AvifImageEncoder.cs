@@ -62,26 +62,15 @@ public sealed class AvifImageEncoder : IImageEncoder
 
     private static void RunAvifenc(string avifencPath, IReadOnlyList<string> arguments)
     {
-        var psi = new ProcessStartInfo(avifencPath)
-        {
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-        };
+        var psi = new ProcessStartInfo(avifencPath);
         foreach (string argument in arguments) psi.ArgumentList.Add(argument);
 
-        using var process = Process.Start(psi)
-            ?? throw new AvifNotAvailableException($"Failed to start '{avifencPath}'.");
+        var (exitCode, _, stderr) = ExternalTool.Run(psi, message => new AvifNotAvailableException(message));
 
-        string stderr = process.StandardError.ReadToEnd();
-        process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-
-        if (process.ExitCode != 0)
+        if (exitCode != 0)
         {
             throw new AvifNotAvailableException(
-                $"avifenc exited with code {process.ExitCode}: {stderr.Trim()}");
+                $"avifenc exited with code {exitCode}: {stderr.Trim()}");
         }
     }
 

@@ -79,13 +79,7 @@ public sealed class HeifImageDecoder : IImageDecoder
 
     private static void RunHeifDec(string heifDecPath, string inPath, string outPath)
     {
-        var psi = new ProcessStartInfo(heifDecPath)
-        {
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-        };
+        var psi = new ProcessStartInfo(heifDecPath);
         psi.ArgumentList.Add(inPath);
         psi.ArgumentList.Add(outPath);
 
@@ -101,18 +95,13 @@ public sealed class HeifImageDecoder : IImageDecoder
             AppendLibraryPath(psi, "DYLD_LIBRARY_PATH", binDir);
         }
 
-        using var process = Process.Start(psi)
-            ?? throw new HeifNotAvailableException($"Failed to start '{heifDecPath}'.");
+        var (exitCode, stdout, stderr) = ExternalTool.Run(psi, message => new HeifNotAvailableException(message));
 
-        string stderr = process.StandardError.ReadToEnd();
-        string stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-
-        if (process.ExitCode != 0 || !File.Exists(outPath))
+        if (exitCode != 0 || !File.Exists(outPath))
         {
             string message = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
             throw new MigeConversionException(
-                $"heif-dec failed to decode the HEIC/HEIF file (exit code {process.ExitCode}): {message.Trim()}");
+                $"heif-dec failed to decode the HEIC/HEIF file (exit code {exitCode}): {message.Trim()}");
         }
     }
 

@@ -181,10 +181,11 @@ items), which the 266-file reference set does not have.
     dngSharp), a barely compressed temporary PNG for AVIF, a blocked parallel
     turn, and a parallel white-balance pass. After the timings, each one that
     saves enough becomes its own item.
-- [ ] **External tools can hang a conversion:** all five wrappers read the error
-  text to its end before the normal output, so a tool that fills the other pipe
-  blocks forever. A path that is not a program also escapes as a
-  `Win32Exception` instead of the codec's own exception. Found by the audit.
+- [x] **External tools could hang a conversion:** all five wrappers read the error
+  text to its end before the normal output, so a tool that filled the other pipe
+  blocked forever. `ExternalTool` (Mige.Core) now reads both at the same time, and
+  a path that is not a program is the codec's own exception, no longer a
+  `Win32Exception`. Found by the audit.
 - [ ] **JPEG, WebP and HEIC input: EXIF orientation.** `SkiaImageReader` ignores
   it and no encoder writes metadata, so a turned phone photo comes out sideways.
   Found by the audit; `heif-dec` may already turn the image, so do not turn it

@@ -85,13 +85,7 @@ public sealed class LibRawImageDecoder : IImageDecoder
 
     private static void RunDcrawEmu(string dcrawEmuPath, string rawPath, string ppmPath)
     {
-        var psi = new ProcessStartInfo(dcrawEmuPath)
-        {
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-        };
+        var psi = new ProcessStartInfo(dcrawEmuPath);
         psi.ArgumentList.Add("-w"); // use camera white balance when available
         psi.ArgumentList.Add("-Z");
         psi.ArgumentList.Add(ppmPath);
@@ -109,18 +103,13 @@ public sealed class LibRawImageDecoder : IImageDecoder
             AppendLibraryPath(psi, "DYLD_LIBRARY_PATH", binDir);
         }
 
-        using var process = Process.Start(psi)
-            ?? throw new LibRawNotAvailableException($"Failed to start '{dcrawEmuPath}'.");
+        var (exitCode, stdout, stderr) = ExternalTool.Run(psi, message => new LibRawNotAvailableException(message));
 
-        string stderr = process.StandardError.ReadToEnd();
-        string stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-
-        if (process.ExitCode != 0 || !File.Exists(ppmPath))
+        if (exitCode != 0 || !File.Exists(ppmPath))
         {
             string message = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
             throw new MigeConversionException(
-                $"dcraw_emu failed to decode the RAW file (exit code {process.ExitCode}): {message.Trim()}");
+                $"dcraw_emu failed to decode the RAW file (exit code {exitCode}): {message.Trim()}");
         }
     }
 

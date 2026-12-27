@@ -69,28 +69,18 @@ public sealed class JpegXlImageEncoder : IImageEncoder
 
     private static void RunCjxl(string path, string ppmPath, string jxlPath, EncodeOptions options)
     {
-        var psi = new ProcessStartInfo(path)
-        {
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-        };
+        var psi = new ProcessStartInfo(path);
         psi.ArgumentList.Add(ppmPath);
         psi.ArgumentList.Add(jxlPath);
         psi.ArgumentList.Add("-q");
         psi.ArgumentList.Add(Math.Clamp(options.Quality, 1, 100).ToString());
 
-        using var process = Process.Start(psi)
-            ?? throw new JpegXlNotAvailableException($"Failed to start '{path}'.");
-        string stderr = process.StandardError.ReadToEnd();
-        process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
+        var (exitCode, _, stderr) = ExternalTool.Run(psi, message => new JpegXlNotAvailableException(message));
 
-        if (process.ExitCode != 0)
+        if (exitCode != 0)
         {
             throw new JpegXlNotAvailableException(
-                $"cjxl exited with code {process.ExitCode}: {stderr.Trim()}");
+                $"cjxl exited with code {exitCode}: {stderr.Trim()}");
         }
     }
 
