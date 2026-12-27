@@ -56,9 +56,6 @@ memory of two, and eight 2.1 to 2.5 times. That matters on large files. Eight co
 | 3 (instrumented build) | 53.7 | 27.3 | 10.5 |
 | 4 (instrumented build) | stopped after 22.4 | – | 5.9 (the limit set for the test was 6) |
 
-`--jobs <n>` changes the number for one run: `--jobs 1` is the choice when large files run out of memory. Mige neither
-looks at the free memory nor retries a failed file.
-
 **This panorama comparison is incomplete.** Windows stopped with bugcheck 0x0000000A on 2026-12-26 at 23:44, in
 the final series. The first run of `88bdc30` had finished; the next in the series was the real change (2 at once,
 committed afterwards) on these files, so the crash most likely came during or just before that run. **The shipped build has
@@ -66,6 +63,9 @@ therefore never completed a batch of large files.** The cause of the crash is no
 bugchecks since 2026-12-10 and is suspected of having faulty memory. The runs were not repeated. The rows for
 2 to 4 are from the instrumented build, earlier the same evening. One develop run with 8 at once and quantization
 outside the lock (24 MP files) was also stopped at 5.9 GB free.
+
+`--jobs <n>` changes the number for one run: `--jobs 1` is the choice when large files run out of memory. Mige neither
+looks at the free memory nor retries a failed file.
 
 ## The GPU: no pool of pipelines
 

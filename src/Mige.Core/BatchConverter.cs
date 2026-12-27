@@ -18,8 +18,9 @@ public readonly record struct BatchWorkItem(string InputPath, string OutputPath)
 /// </summary>
 /// <param name="Item">The work item that just finished.</param>
 /// <param name="Completed">
-/// Number of work items finished so far (including this one). Each value from 1
-/// to <paramref name="Total"/> is reported once, but a higher one can arrive first.
+/// Number of work items finished so far (including this one). In a batch
+/// that runs to the end, each value from 1 to <paramref name="Total"/> is
+/// reported once, but a higher one can arrive first.
 /// </param>
 /// <param name="Total">Total number of work items in the batch.</param>
 /// <param name="Error">Null on success, otherwise the exception that caused the item to fail.</param>
