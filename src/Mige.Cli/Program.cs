@@ -158,6 +158,13 @@ internal static class Program
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
+        // Memory that ran out inside a parallel loop, and nothing else that went wrong there.
+        catch (AggregateException ex) when (ex.Flatten().InnerExceptions is [OutOfMemoryException, ..] all
+            && all.All(inner => inner is OutOfMemoryException))
+        {
+            Console.Error.WriteLine($"error: {ex.Flatten().InnerExceptions[0].Message}");
+            return 1;
+        }
     }
 
     private static async Task<int> RunBatchAsync(

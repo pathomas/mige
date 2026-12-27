@@ -163,6 +163,37 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Empty(_stdout.ToString());
     }
 
+    // Memory can run out on several threads of a parallel loop, and in a loop within a loop.
+    [Fact]
+    public async Task Out_of_memory_in_a_parallel_loop_is_one_error_line()
+    {
+        _decoders.Register(new Failing(new AggregateException(
+            new OutOfMemoryException("no memory"), new AggregateException(new OutOfMemoryException("none here either")))));
+        Inputs(1);
+
+        Assert.Equal(1, await Run(At("0.src"), At("0.png")));
+
+        Assert.Equal($"error: no memory{Environment.NewLine}", _stderr.ToString());
+        Assert.Empty(_stdout.ToString());
+    }
+
+    public static TheoryData<AggregateException> OtherParallelFailures =>
+    [
+        new AggregateException(new InvalidOperationException("a bug")),
+        new AggregateException(new OutOfMemoryException("no memory"), new InvalidOperationException("a bug")),
+        new AggregateException(),
+    ];
+
+    [Theory]
+    [MemberData(nameof(OtherParallelFailures))]
+    public async Task Another_failure_in_a_parallel_loop_is_not_hidden(AggregateException failure)
+    {
+        _decoders.Register(new Failing(failure));
+        Inputs(1);
+
+        Assert.Same(failure, await Assert.ThrowsAsync<AggregateException>(() => Run(At("0.src"), At("0.png"))));
+    }
+
     [Fact]
     public async Task A_programming_error_is_not_hidden()
     {

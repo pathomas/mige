@@ -54,7 +54,9 @@ internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
         public bool CanRender(PreparedNegative n, RenderSettings s)
         {
             if (gpu.CanRender(n, s)) return true;
-            // The backend explains this in one general note, not for each render.
+            // The backend explains this in one general note, not for each render. A case over the limit is always
+            // reported as skipped for memory, also when the device would never take it for another reason (an
+            // sRGB-encoded look or HueSatMap table): the backend checks the limit first and does not say which.
             if (!DngRenderer.IsHdrOutput(n, s) && gpu.IsOverMemoryLimit(n, s))
             {
                 FallbackReason = "not tried, since a render that needed no more device memory ran out of it";

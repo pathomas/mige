@@ -203,9 +203,11 @@ items), which the 266-file reference set does not have.
   16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1 code of
   the 8-bit GPU render on 30 rows. Still to do, steps a to f of Task 9:
   - the full test gate, once, with 0 skipped;
-  - 8-bit TIFFs byte-identical to `39ba577` on the 31 golden samples (plain on
-    the CPU, `--xmp-develop` on the GPU);
-  - 16-bit against 8-bit on the CPU: the 31 samples plain, about 5 with develop;
+  - 8-bit TIFFs byte-identical to `39ba577`: the 31 golden samples plain on the
+    CPU, and five on the GPU with `--set` values that turn on every post step
+    but the channel curves (72 conversions; the option list is in the plan);
+  - 16-bit against 8-bit on the CPU: the 31 samples plain, the same five with
+    the same settings;
   - 8-bit speed against `39ba577` on one 24 MP file with develop;
   - a 16-bit batch of 8 files of 24 MP at `--jobs 1` and `2`: equal hashes, time
     and peak memory;
