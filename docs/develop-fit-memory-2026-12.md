@@ -345,3 +345,74 @@ with M12's Float32 proxies.
 Raw outputs: `scratchpad\m13-t4-fit7`, `scratchpad\m13-t4-group` (each with `.samples.csv`, `.stdout.txt`,
 `.stderr.txt`, `.summary.txt` and `.held.txt`, the per-case `HeldBytes`), `scratchpad\m13-t4-run.ps1` (the two
 commands) and `scratchpad\m13heldprobe`.
+
+## Batch-mode peak with PlaneScratch
+
+The question (M14): CLI batch mode runs ProcessorCount/2 conversions at once, and each keeps the planes its
+`PlaneScratch` scope has lent until its post steps end. Does that raise the peak on large files, compared with
+allocating each plane?
+
+**Method.** Two Release builds of `6604db4`: as is ("lent"), and with a `PlaneScratch` that lends nothing ("allocated":
+`Rent` always allocates, `Return` does nothing). A single conversion gives the same JPEG with both. The input is `IMG_9235-HDR-Pano.dng`, the
+largest of the reference set (14128×4362, 61.6 MP), the same file under N names, so N files run N at once; the machine
+has 16 logical processors, so 8 is the full parallelism. Options: `--format jpg --set Clarity2012=50 --set Dehaze=30
+--set Highlights2012=-50 --set Shadows2012=50 --set HasCrop=False`, on top of the file's own XMP; the control sets the
+first four to 0. Rendered on the GPU (`--gpu` auto, RTX 3060). Peaks are the system's own counters for the process
+(peak working set and peak private commit), GB; the free memory was sampled every 0.1 s and never fell below 17.7 GB.
+
+Fewer than 8 at once, every run as peak working set / peak private bytes (GB) / wall time (s):
+
+| At once | Lent | Allocated | Control, lent |
+|---:|---|---|---|
+| 1 | 8.1/8.2/10, 8.1/8.2/10 | 8.1/8.3/10 | 4.3/4.6/6 |
+| 2 | 8.1/9.2/17 | 13.6/13.8/18 | 8.2/8.6/12 |
+| 3 | 14.1/14.3/26, 14.4/14.6/27 | 16.4/16.7/26, 17.6/17.8/27 | – |
+| 4 | 15.7/16.1/34 | 16.4/17.7/33 | 14.6/15.0/22 |
+| 5 | 18.1/19.7/41 | 16.5/17.7/42 | – |
+| 6 | 18.0/19.7/50 | 16.9/17.7/49 | 14.6/15.8/30 |
+
+The peak hardly grows beyond 5 at once. All 8 at once, mean / median / range:
+
+| Build | Runs | Peak working set | Peak private bytes | Mean wall time, s |
+|---|---:|---:|---:|---:|
+| **Lent (as is)** | 18 | 16.56 / 17.98 / 11.66–18.10 | 18.00 / 19.61 / 12.81–19.74 | 64.7 |
+| **Allocated** | 14 | 17.16 / 17.30 / 16.44–17.74 | 17.79 / 17.77 / 17.60–18.11 | 65.5 |
+| Control, lent | 2 | 14.54 / 14.54 / 14.52–14.57 | 15.77 / 15.77 / 15.75–15.79 | 39.5 |
+| Control, allocated | 2 | 12.16 / 12.16 / 11.82–12.51 | 13.34 / 13.34 / 12.98–13.69 | 39.2 |
+
+Every run, in the order run (alternated, except that the first three of each ran lent, allocated ×2, lent ×2,
+allocated, and that the second group of lent runs alternated with the remedies below):
+
+- **Lent:** 18.0/19.6/64, 18.0/19.7/65, 16.3/17.5/66, 17.0/18.2/65, 18.0/19.7/64, 18.0/19.7/67, 18.0/19.6/66;
+  11.7/12.8/64, 11.7/12.8/67, 18.0/19.6/65, 18.0/19.6/65; 16.4/17.6/63, 16.3/17.5/63, 18.0/19.6/63, 17.0/18.2/62,
+  18.1/19.7/63, 18.0/19.6/69, 11.7/12.8/63.
+- **Allocated:** 17.6/17.9/65, 17.1/17.6/65, 16.4/17.8/65, 16.4/17.7/66, 17.6/17.8/65, 16.4/17.7/67, 16.4/17.8/66;
+  17.2/17.7/64, 17.4/17.6/65, 17.5/17.8/65, 17.7/18.1/65, 17.2/17.6/64, 17.6/17.8/66, 17.6/18.1/69.
+- **Control, lent:** 14.5/15.8/41, 14.6/15.8/38. **Control, allocated:** 12.5/13.7/40, 11.8/13.0/39.
+
+**Conclusion: the code stays as it is.** Lending does not raise the peak by more than the spread between runs, which
+was the condition for changing it: the mean peak working set is 0.6 GB lower and the mean private peak 0.2 GB higher,
+while the private peak of the lent runs ranges over 6.9 GB. Wall time is the same. Two things the means hide:
+
+- The lent peak has several levels (about 12.8, 17.5–18.2 and 19.6 GB), the allocated one a single level near 17.8.
+  The lent median is 1.8 GB higher and its worst run 1.6 GB (9%) higher, so the worst case is somewhat worse. The
+  first 7 pairs alone, without a 12.8 GB run, looked like a steady rise of 1.4 GB.
+- In the control the lent private peak was higher in both pairs, by 2.1 and 2.8 GB. That is only two runs each, at a
+  lower peak than with the sliders.
+
+**Remedies, measured on scratch builds only** (8 at once, with the sliders):
+
+| Build | Runs | Peak working set | Peak private bytes | Mean wall time, s |
+|---|---:|---:|---:|---:|
+| Release everything between steps | 4 | 15.60 / 16.30 / 11.78–18.02 | 15.86 / 16.59 / 12.00–18.26 | 64.9 |
+| Keep at most 2 idle planes | 8 | 16.99 / 17.78 / 11.50–17.83 | 17.41 / 18.18 / 12.37–18.23 | 65.0 |
+| Trim to 2 idle planes between steps | 4 | 17.88 / 17.91 / 17.70–18.02 | 18.63 / 18.70 / 18.20–18.90 | 65.4 |
+
+- **Release everything:** 18.0/18.3/65, 14.9/15.3/66, 11.8/12.0/65, 17.7/17.9/64. It fails `Lent_planes_allocate_less`
+  (80% of the unlent allocations; the limit is 70%).
+- **At most 2 idle:** 17.8/18.2/64, 17.8/18.2/65, 17.8/18.2/66, 17.8/18.2/64, 17.7/18.0/65, 11.5/12.4/64,
+  17.8/18.2/66, 17.7/17.9/65. It allocates 66% and passes the `PlaneScratch` tests.
+- **Trim to 2:** 17.8/18.2/66, 18.0/18.9/65, 18.0/18.9/65, 17.7/18.5/66. It allocates 64% and passes them too.
+
+If the worst case ever matters, the cap of 2 is the one to take: its worst run was 1.5 GB below the lent one, at no cost
+in time.

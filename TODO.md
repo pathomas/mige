@@ -85,12 +85,12 @@ items), which the 266-file reference set does not have.
   lent from `PlaneScratch` too, bit-identical; a `--resume` refusal test for a
   changed `proxy-stage3` part; disposing a `PlaneScratch` scope out of order
   (last in, first out) throws.
-- [ ] **Measure the batch-mode peak with `PlaneScratch`:** CLI batch mode runs
-  ProcessorCount/2 conversions at once, and each one's scope keeps up to about
-  5 planes alive through its post chain (about 480 MB at 24 MP, about 1.2 GB at
-  60 MP), so large files with Clarity or Dehaze could peak higher than before
-  M13. Measure the peak working set before and after on 60 MP files; if it is
-  higher, release a scope's free list between steps, or cap it.
+- [x] **Measure the batch-mode peak with `PlaneScratch`:** 8 conversions of a
+  61.6 MP file at once, with Clarity, Dehaze and local tone, peak at 18.0 GB of
+  private bytes on average with it and 17.8 GB without (18 and 14 runs), well
+  within the spread between runs, so the code is unchanged. The worst run was
+  1.6 GB higher with it; a cap of 2 idle planes would remove most of that. See
+  `docs/develop-fit-memory-2026-12.md`, "Batch-mode peak with PlaneScratch".
 - [x] **Tests to add:** an end-to-end check of `--linear-negative-exposure` in
   `RunnerTests`; `--resume` refusals for a changed backend, `--look-dir` or
   assembly MVID, and for a damaged middle row of `scores.csv` (one that still
