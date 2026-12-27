@@ -55,6 +55,9 @@ memory of two, and eight 2.1 to 2.5 times. That matters on large files. Eight co
 | 3 (instrumented build) | 53.7 | 27.3 | 10.5 |
 | 4 (instrumented build) | stopped after 22.4 | – | 5.9 (the limit set for the test was 6) |
 
+`--jobs <n>` changes the number for one run: `--jobs 1` is the choice when large files run out of memory. Mige neither
+looks at the free memory nor retries a failed file.
+
 **This panorama comparison is incomplete.** Windows stopped with a bugcheck (0x0A) during the final series, after the
 first run of `88bdc30`; the runs of the real change on these files are missing and were not repeated. The rows for
 2 to 4 are from the instrumented build, earlier the same evening. One develop run with 8 at once and quantization
@@ -115,6 +118,6 @@ The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the co
 ## Not measured
 
 - The real change on the panoramas (see above), and machines with less memory: a batch of large files now peaks
-  higher than before.
+  higher than before (`--jobs 1` converts one at a time again).
 - Batches of other inputs, and the encoders that run an external tool (`jpegli`, `avif`, `jxl`), which now run two
   processes at once.

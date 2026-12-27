@@ -420,6 +420,7 @@ Linux/macOS, `cmake` is required on PATH.
 mige <input> <output> [--format <fmt>] [--gpu auto|cuda|opencl|off]
      [--xmp-develop] [--exposure <stops>] [--recover-highlights]
      [--linear-negative-exposure] [--set Name=value]... [--look-dir <dir>]...
+mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--gpu <mode>] [render options]
 mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>] [render options]
 ```
 
@@ -433,6 +434,13 @@ The Camera Raw options are described under **Camera Raw settings**.
 Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.
+
+When `<input>` contains `*` or `?`, every matching file is converted
+(wildcard mode), two at once by default. `--jobs <n>` sets how many (at least
+1). In the measured batches four at once took 10 to 12% less time than two, but
+1.6 to 1.9 times the memory; use `--jobs 1` if large files run out of memory. See
+`docs/batch-performance-2026-12.md`. `--jobs` with a single file or with
+`benchmark` is an error, since both convert one at a time.
 
 `mige benchmark` converts each input to every built-in format, one conversion
 at a time, and prints the size and the whole conversion time (decode, render,

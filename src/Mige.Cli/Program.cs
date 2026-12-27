@@ -16,7 +16,7 @@ namespace Mige.Cli;
 /// <summary>
 /// mige — Multi-Image Converter. Usage:
 /// <c>mige &lt;input&gt; &lt;output&gt; [--format &lt;fmt&gt;]</c> for a single file, or
-/// <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt;</c> to batch-convert
+/// <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt; [--jobs &lt;n&gt;]</c> to batch-convert
 /// every file matching a wildcard.
 /// </summary>
 internal static class Program
@@ -36,16 +36,6 @@ internal static class Program
     private static readonly string[] BenchmarkFormatCandidates =
         ["jpg", "png", "webp", "tiff", "jpegli", "avif", "jxl"];
 
-    /// <summary>
-    /// Files converted at once in wildcard batch mode. Two, whatever the
-    /// machine: one conversion already spreads its pixel work over every
-    /// core, so a second brings most of the gain, and each more adds
-    /// little speed but the memory of a whole conversion (four 61.6 MP
-    /// files with develop sliders left a 48 GB machine under 6 GB; see
-    /// docs/batch-performance-2026-12.md).
-    /// </summary>
-    private const int BatchWorkers = 2;
-
     private static async Task<int> Main(string[] args)
     {
         if (!GpuOption.TryExtract(ref args, out GpuBackend? gpuBackend, out string? gpuError))
@@ -62,12 +52,25 @@ internal static class Program
             return 2;
         }
 
+        if (!JobsOption.TryExtract(ref args, out int? jobs, out string? jobsError))
+        {
+            Console.Error.WriteLine($"error: {jobsError}");
+            PrintUsage();
+            return 2;
+        }
+
         // Disposed on exit; opens the device lazily, on the first DNG rendered.
         using GpuDngRenderBackend? gpu = gpuBackend is { } b ? new GpuDngRenderBackend(b, WriteNote) : null;
         RegisterBuiltIns(gpu, decodeOptions);
 
         if (args.Length > 0 && string.Equals(args[0], "benchmark", StringComparison.OrdinalIgnoreCase))
         {
+            if (JobsOption.ModeError(jobs, args[0]) is { } benchmarkError)
+            {
+                Console.Error.WriteLine($"error: {benchmarkError}");
+                PrintUsage();
+                return 2;
+            }
             return await RunBenchmarkAsync(args[1..]);
         }
 
@@ -78,11 +81,19 @@ internal static class Program
             return 2;
         }
 
-        bool isWildcard = input.Contains('*') || input.Contains('?');
-        return isWildcard
-            ? await RunBatchAsync(input, output, format)
+        if (JobsOption.ModeError(jobs, input) is { } modeError)
+        {
+            Console.Error.WriteLine($"error: {modeError}");
+            PrintUsage();
+            return 2;
+        }
+
+        return IsWildcard(input)
+            ? await RunBatchAsync(input, output, format, jobs ?? JobsOption.Default)
             : RunSingle(input, output, format);
     }
+
+    internal static bool IsWildcard(string input) => input.Contains('*') || input.Contains('?');
 
     private static int RunSingle(string input, string? output, string? format)
     {
@@ -118,7 +129,7 @@ internal static class Program
         }
     }
 
-    private static async Task<int> RunBatchAsync(string inputGlob, string? outputDirectory, string? format)
+    private static async Task<int> RunBatchAsync(string inputGlob, string? outputDirectory, string? format, int jobs)
     {
         if (string.IsNullOrEmpty(format))
         {
@@ -162,7 +173,7 @@ internal static class Program
         var progress = new SynchronousProgress<BatchProgressEvent>(e => ReportProgress(e, stopwatch, ref highestCompleted));
         var batchConverter = new BatchConverter();
         BatchResult result = await batchConverter.ConvertBatchAsync(
-            items, format, options: null, maxDegreeOfParallelism: BatchWorkers, progress);
+            items, format, options: null, maxDegreeOfParallelism: jobs, progress);
 
         stopwatch.Stop();
         lock (ConsoleLock)
@@ -205,7 +216,7 @@ internal static class Program
         {
             try
             {
-                if (pattern.Contains('*') || pattern.Contains('?'))
+                if (IsWildcard(pattern))
                 {
                     string[] matches = ExpandGlob(pattern);
                     if (matches.Length == 0)
@@ -605,7 +616,7 @@ internal static class Program
     {
         Console.Error.WriteLine();
         Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--gpu <mode>] [render options]");
-        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("render options: [--xmp-develop] [--exposure <n>] [--recover-highlights]");
         Console.Error.WriteLine("       [--linear-negative-exposure] [--set <Name>=<value>]... [--look-dir <dir>]...");
@@ -614,6 +625,9 @@ internal static class Program
         Console.Error.WriteLine("  <output>         path to write the converted image to (e.g. out.jpg)");
         Console.Error.WriteLine("  --format <fmt>   override the output format instead of inferring");
         Console.Error.WriteLine("                   it from <output>'s extension (e.g. --format webp)");
+        Console.Error.WriteLine($"  --jobs <n>       wildcard mode only: files converted at once (default {JobsOption.Default},");
+        Console.Error.WriteLine("                   at least 1). More is a little faster but needs the memory of");
+        Console.Error.WriteLine("                   that many conversions; use 1 if large files run out of it.");
         Console.Error.WriteLine("  --gpu <mode>     where DNG colour rendering runs: auto (default; CUDA,");
         Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
         Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");
@@ -639,7 +653,7 @@ internal static class Program
         Console.Error.WriteLine("  The render options apply to every mode, including wildcard and benchmark.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("wildcard mode: when <input> contains * or ? (e.g. photos\\*.dng), every");
-        Console.Error.WriteLine("matching file is converted concurrently through an internal queue, with");
+        Console.Error.WriteLine($"matching file is converted, {JobsOption.Default} at once unless --jobs says otherwise, with");
         Console.Error.WriteLine("progress shown as a live progress bar. --format is required in this mode.");
         Console.Error.WriteLine("[output-dir], if given, must be an existing directory; each converted file");
         Console.Error.WriteLine("keeps its source base name there. If omitted, files are written next to");
