@@ -222,7 +222,7 @@ Caveats:
 M12 (`docs/superpowers/plans/2026-12-25-m12-fit-memory.md`) did proposals #3, #6, #1 with #8, and #2:
 
 - **Task 1 (#3, #6).** `System.GC.ConserveMemory=7` in DevelopFit's runtimeconfig; one compacting, aggressive
-  collection after preparation; the budget counts Stage 3, masks and the decoded reference (`Runner.HeldBytes`).
+  collection after preparation; the budget counts Stage 3, masks and the decoded reference (`HeldCases.HeldBytes`).
 - **Task 2 (#1 with #8).** A case held at full size is streamed: only its settings and reference JPEG bytes are kept,
   and it is prepared and decoded again for every render. Scores are identical.
 - **Task 3 (#2).** Proxies render with `Sharpness` 0 outside detail runs (identity part `proxy-sharpening on|off`).

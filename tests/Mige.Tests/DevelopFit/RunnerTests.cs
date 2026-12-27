@@ -67,6 +67,12 @@ public sealed class RunnerTests : IDisposable
         File.WriteAllBytes(Path.ChangeExtension(dng, ".jpg"), new JpegImageEncoder().Encode(image, new EncodeOptions(Quality: 100)));
     }
 
+    private DecodedImage Reference(string name)
+    {
+        using var stream = File.OpenRead(Path.Combine(Set, name + ".jpg"));
+        return new CommonImageDecoder().Decode(stream);
+    }
+
     private void ThreeCases()
     {
         Case("a", Plain);
@@ -359,15 +365,15 @@ public sealed class RunnerTests : IDisposable
     [InlineData(Masked)]
     public void A_cropped_proxy_is_aligned_with_its_reference(string sample)
     {
-        File.WriteAllText(Path.Combine(Set, "a.xmp"), """
-            <x:xmpmeta xmlns:x="adobe:ns:meta/">
-             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-              <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4"
-               crs:HasCrop="True" crs:CropTop="0.11" crs:CropLeft="0.13" crs:CropBottom="0.87" crs:CropRight="0.9"/>
-             </rdf:RDF>
-            </x:xmpmeta>
-            """);
         Case("a", sample);
+        var full = Reference("a");
+        // After Case, which writes a sidecar of its own.
+        Sidecar("a", "crs:HasCrop=\"True\" crs:CropTop=\"0.11\" crs:CropLeft=\"0.13\" "
+            + "crs:CropBottom=\"0.87\" crs:CropRight=\"0.9\"");
+        ReferenceJpeg("a");
+        var cropped = Reference("a");
+        Assert.InRange(cropped.Width, 1, full.Width - 1);
+        Assert.InRange(cropped.Height, 1, full.Height - 1);
 
         Assert.Equal(0, Run("--sweep", "Tone.ContrastStrength=0.5:0.5:1"));
 
@@ -511,10 +517,12 @@ public sealed class RunnerTests : IDisposable
         var proxy = new HeldCases(options, new RunnerSettings { ProxyErrorLimit = 100 }, renderer)
             .PrepareCase(item, item.JpegPath!, render, render).Held!;
         Assert.True(proxy is { ReferenceJpeg: null, Crop: not null, Uncropped: true, Unsharpened: true });
+        Assert.Equal("0", proxy.Settings.GetString("Sharpness"));
 
         var cases = new HeldCases(options, new RunnerSettings { ProxyErrorLimit = 0 }, renderer);
         var streamed = cases.PrepareCase(item, item.JpegPath!, render, render).Held!;
         Assert.True(streamed is { ReferenceJpeg: not null, Crop: null, Uncropped: false, Unsharpened: false });
+        Assert.Equal("40", streamed.Settings.GetString("Sharpness"));
         var (image, reference) = cases.RenderHeld(streamed, render);
         Assert.Equal((reference.Width, reference.Height), (image.Width, image.Height));
 

@@ -276,8 +276,10 @@ A crash can cut the last row of `scores.csv` short. `--resume` drops such a
 row and scores that candidate again; a damaged row anywhere else is a usage
 error, `--resume: <file> line <n> is not a score row`. Damaged also means a row
 that parses but that no fit writes: two rows run together, a key that is not
-`Name=value;...` with known names, a NaN objective, a negative score, or a
-finite objective for a candidate that is not complete.
+`Name=value;...` with known names and finite values, a NaN objective, a
+negative objective or ΔE, a NaN or infinite ΔE for a complete candidate, a
+finite objective for one that is not complete, or a time that is negative, NaN
+or infinite.
 
 ## Output
 
