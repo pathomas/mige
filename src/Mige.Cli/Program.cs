@@ -372,7 +372,8 @@ internal static class Program
         bool multipleInputs = inputFiles.Count > 1;
         PrintBenchmarkTable(results, multipleInputs, includeBitDepth: bitDepth > 8);
         // Whether there is a device is not asked: that would open it, or its driver, for this line alone.
-        if (bitDepth > 8 && inputFiles.Any(f => decoders.Resolve(f) is DngImageDecoder { RenderBackend: not null }))
+        bool gpuConfigured = decoders.Decoders.OfType<DngImageDecoder>().Any(d => d.RenderBackend is not null);
+        if (bitDepth > 8 && renderRows.Count > 0 && gpuConfigured) // there are rows only when an input is a DNG
         {
             Console.WriteLine(
                 "times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU");
