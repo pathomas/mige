@@ -358,7 +358,8 @@ public sealed class RunnerTests : IDisposable
         Assert.Equal(full / 4, int.Parse(Assert.Single(Csv("results.csv"))["Width"]));
     }
 
-    // At factor 4 the crop origin falls inside a proxy pixel on both axes.
+    // At factor 4 the crop origin falls inside a proxy pixel on one axis: down the image for Plain and Rotated
+    // (1 row to the next proxy pixel), across it for Masked (3 columns). The other axis starts on a proxy pixel.
     [GoldenTheory]
     [InlineData(Plain)]
     [InlineData(Rotated)]

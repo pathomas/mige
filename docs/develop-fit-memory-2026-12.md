@@ -348,17 +348,20 @@ commands) and `scratchpad\m13heldprobe`.
 
 ## Batch-mode peak with PlaneScratch
 
-The question (M14): CLI batch mode runs ProcessorCount/2 conversions at once, and each keeps the planes its
-`PlaneScratch` scope has lent until its post steps end. Does that raise the peak on large files, compared with
-allocating each plane?
+The question (M14): CLI batch mode runs ProcessorCount/2 conversions at once. The `PlaneScratch` scope of each keeps
+every plane returned to it on the thread that opened it, for the next rent of exactly the same length, until it is
+disposed after the last post step; a rent on another thread just allocates. Does keeping those planes raise the peak
+on large files, compared with allocating each one?
 
-**Method.** Two Release builds of `6604db4`: as is ("lent"), and with a `PlaneScratch` that lends nothing ("allocated":
-`Rent` always allocates, `Return` does nothing). A single conversion gives the same JPEG with both. The input is `IMG_9235-HDR-Pano.dng`, the
-largest of the reference set (14128×4362, 61.6 MP), the same file under N names, so N files run N at once; the machine
-has 16 logical processors, so 8 is the full parallelism. Options: `--format jpg --set Clarity2012=50 --set Dehaze=30
---set Highlights2012=-50 --set Shadows2012=50 --set HasCrop=False`, on top of the file's own XMP; the control sets the
-first four to 0. Rendered on the GPU (`--gpu` auto, RTX 3060). Peaks are the system's own counters for the process
-(peak working set and peak private commit), GB; the free memory was sampled every 0.1 s and never fell below 17.7 GB.
+**Method.** Two Release builds of `6604db4`: as is ("lent"), and with a `PlaneScratch` that lends nothing
+("allocated": `Rent` always allocates, `Return` does nothing). A single conversion gives the same JPEG with both. The
+input is `IMG_9235-HDR-Pano.dng`, the largest of the reference set (14128×4362, 61.6 MP), the same file under N names,
+so N files run N at once; the machine has 16 logical processors, so 8 is the full parallelism. Options: `--format jpg
+--set Clarity2012=50 --set Dehaze=30 --set Highlights2012=-50 --set Shadows2012=50 --set HasCrop=False`, on top of the
+file's own XMP; the control sets the first four to 0, but still has the Sharpness 40 and ColorNoiseReduction 25 of
+that XMP, so its steps can rent planes too. Rendered on the GPU (`--gpu` auto, RTX 3060). Peaks are the system's own
+counters for the process (peak working set and peak private commit), GB; the free memory was sampled every 0.1 s and
+never fell below 17.7 GB.
 
 Fewer than 8 at once, every run as peak working set / peak private bytes (GB) / wall time (s):
 
@@ -371,7 +374,8 @@ Fewer than 8 at once, every run as peak working set / peak private bytes (GB) / 
 | 5 | 18.1/19.7/41 | 16.5/17.7/42 | – |
 | 6 | 18.0/19.7/50 | 16.9/17.7/49 | 14.6/15.8/30 |
 
-The peak hardly grows beyond 5 at once. All 8 at once, mean / median / range:
+The peak hardly grew beyond 5 at once, but that rests on single runs at 4, 5 and 6.
+All 8 at once, mean / median / range:
 
 | Build | Runs | Peak working set | Peak private bytes | Mean wall time, s |
 |---|---:|---:|---:|---:|
@@ -390,15 +394,19 @@ allocated, and that the second group of lent runs alternated with the remedies b
   17.2/17.7/64, 17.4/17.6/65, 17.5/17.8/65, 17.7/18.1/65, 17.2/17.6/64, 17.6/17.8/66, 17.6/18.1/69.
 - **Control, lent:** 14.5/15.8/41, 14.6/15.8/38. **Control, allocated:** 12.5/13.7/40, 11.8/13.0/39.
 
-**Conclusion: the code stays as it is.** Lending does not raise the peak by more than the spread between runs, which
-was the condition for changing it: the mean peak working set is 0.6 GB lower and the mean private peak 0.2 GB higher,
-while the private peak of the lent runs ranges over 6.9 GB. Wall time is the same. Two things the means hide:
+**Conclusion: a typical lent run peaks about 1.8 GB higher.** The median private peak is 19.61 GB lent and 17.77 GB
+allocated. 12 of the 18 lent runs are above the highest allocated run (18.11 GB), and 10 of them are at 19.6–19.7 GB.
+Wall time is the same.
 
-- The lent peak has several levels (about 12.8, 17.5–18.2 and 19.6 GB), the allocated one a single level near 17.8.
-  The lent median is 1.8 GB higher and its worst run 1.6 GB (9%) higher, so the worst case is somewhat worse. The
-  first 7 pairs alone, without a 12.8 GB run, looked like a steady rise of 1.4 GB.
-- In the control the lent private peak was higher in both pairs, by 2.1 and 2.8 GB. That is only two runs each, at a
-  lower peak than with the sliders.
+The code is unchanged only because the rule for changing it, a peak higher by more than the spread between runs, was
+read on the mean: 18.00 against 17.79 GB of private bytes, and a working set 0.6 GB lower. The result depends on that
+choice:
+
+- **The statistic.** Three lent runs at 12.8 GB pull the lent mean back; the median does not hide the difference.
+- **Whose spread.** The allocated runs span 0.5 GB. The lent runs span 6.9 GB, mostly because of the same three low
+  runs. The median difference is well over the first and well under the second.
+- **The control.** On its own it would meet the condition: the lent private peak was higher in both pairs, by 2.1 and
+  2.8 GB, with at most 0.7 GB between runs of one build. It is only two runs each.
 
 **Remedies, measured on scratch builds only** (8 at once, with the sliders):
 
@@ -414,5 +422,11 @@ while the private peak of the lent runs ranges over 6.9 GB. Wall time is the sam
   17.8/18.2/66, 17.7/17.9/65. It allocates 66% and passes the `PlaneScratch` tests.
 - **Trim to 2:** 17.8/18.2/66, 18.0/18.9/65, 18.0/18.9/65, 17.7/18.5/66. It allocates 64% and passes them too.
 
-If the worst case ever matters, the cap of 2 is the one to take: its worst run was 1.5 GB below the lent one, at no cost
-in time.
+The cap of 2 idle planes brings the median private peak to 18.2 GB (19.6 GB as is, 17.8 GB allocated) at no cost in
+time. In the control one run with it peaked at 15.0 GB (15.8 GB as is, 13.3 GB allocated), so there it removes less of
+the difference. Whether to add it is open (`TODO.md`, section 2).
+
+The remedies were small patches to `6604db4`: a scope for each step in `DngDevelop.ApplyPostSteps` (release), a
+`Return` that drops the plane when the scope already holds 2 (cap), and dropping all but 2 held planes after each step
+(trim). The patches, the builds, the measuring script and the 0.1 s samples were deleted after the runs, so the
+figures of each run above are what is kept.

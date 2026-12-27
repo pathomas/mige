@@ -85,12 +85,20 @@ items), which the 266-file reference set does not have.
   lent from `PlaneScratch` too, bit-identical; a `--resume` refusal test for a
   changed `proxy-stage3` part; disposing a `PlaneScratch` scope out of order
   (last in, first out) throws.
-- [x] **Measure the batch-mode peak with `PlaneScratch`:** 8 conversions of a
-  61.6 MP file at once, with Clarity, Dehaze and local tone, peak at 18.0 GB of
-  private bytes on average with it and 17.8 GB without (18 and 14 runs), well
-  within the spread between runs, so the code is unchanged. The worst run was
-  1.6 GB higher with it; a cap of 2 idle planes would remove most of that. See
-  `docs/develop-fit-memory-2026-12.md`, "Batch-mode peak with PlaneScratch".
+- [x] **Measure the batch-mode peak with `PlaneScratch`:** with 8 conversions
+  of a 61.6 MP file at once, with Clarity, Dehaze and local tone, a typical run
+  peaks about 1.8 GB higher with it: median private bytes 19.6 GB against
+  17.8 GB, and 12 of 18 runs above the highest of the 14 without it. The code
+  is unchanged only because the rule (higher by more than the spread between
+  runs) was read on the mean, 18.0 against 17.8 GB, which three runs at 12.8 GB
+  pull back. The result depends on the statistic and on whose spread is used:
+  0.5 GB without it, 6.9 GB with it, mostly from those three runs. The control
+  without the sliders (+2.1 and +2.8 GB, two runs each) would meet the
+  condition for a change. See `docs/develop-fit-memory-2026-12.md`,
+  "Batch-mode peak with PlaneScratch".
+- [ ] **Decide whether to cap `PlaneScratch` at 2 idle planes:** in the same
+  measurement the cap brought the median private peak to 18.2 GB (8 runs) at no
+  cost in time, and it passes the `PlaneScratch` tests.
 - [x] **Tests to add:** an end-to-end check of `--linear-negative-exposure` in
   `RunnerTests`; `--resume` refusals for a changed backend, `--look-dir` or
   assembly MVID, and for a damaged middle row of `scores.csv` (one that still
