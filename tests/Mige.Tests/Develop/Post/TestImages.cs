@@ -27,6 +27,14 @@ internal static class TestImages
             * Math.Cos(2 * Math.PI * random.NextDouble())));
     }
 
+    /// <summary>Uniform noise, independent in each channel, the same for the same seed.</summary>
+    public static DecodedImage ColourNoise(int w, int h, int seed)
+    {
+        var random = new Random(seed);
+        // Create visits the pixels in row order.
+        return Create(w, h, (_, _) => ((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256)));
+    }
+
     /// <summary>The settings of a one-Description packet with these <c>crs:</c> attributes.</summary>
     public static DevelopSettings Settings(string crsAttributes) => DevelopSettings.Parse(Encoding.UTF8.GetBytes($"""
         <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
