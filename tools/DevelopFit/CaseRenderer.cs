@@ -6,10 +6,13 @@ using Mige.Core;
 
 namespace Mige.DevelopFit;
 
-/// <summary>Loads and renders the cases of one run, and reports a GPU fallback of a render to <paramref name="error"/>.</summary>
+/// <summary>
+/// Loads and renders the cases of one run, and reports to <paramref name="error"/> each case that the CPU rendered
+/// because the GPU failed on it, or was not tried after a render that needed no more device memory ran out of it.
+/// </summary>
 internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
 {
-    private readonly HashSet<string> _renderNotes = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
     // The negative and the settings the decoder would use for the case, the --set overrides on top.
     public static (PreparedNegative, DevelopSettings) Load(ReferenceCase item, DngDecodeOptions render)
@@ -26,13 +29,51 @@ internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
         return DngDevelop.Prepare(stream);
     }
 
-    public DecodedImage Render(ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render) =>
-        DngDevelop.Render(negative, settings, render with { SourceName = Path.GetFileName(item.DngPath) }, gpu, note =>
+    public DecodedImage Render(ReferenceCase item, PreparedNegative negative, DevelopSettings settings, DngDecodeOptions render)
+    {
+        var watched = gpu is null ? null : new WatchedBackend(gpu);
+        var image = DngDevelop.Render(negative, settings, render with { SourceName = Path.GetFileName(item.DngPath) }, watched, _ => { });
+        if (watched?.FallbackReason is { } reason)
         {
-            // Of the render's notes only a GPU fallback matters here; each once.
-            if (note.Contains(DngDevelop.GpuFallbackMarker, StringComparison.Ordinal) && _renderNotes.Add($"{item.Name}: {note}"))
+            // A fit renders a case many times.
+            string line = $"{item.Name}: rendered on the CPU instead of the {watched.Name}: {reason}";
+            if (_reported.Add(line)) error.WriteLine(line);
+        }
+
+        return image;
+    }
+
+    /// <summary>The GPU backend for one render, remembering why the CPU had to take over.</summary>
+    private sealed class WatchedBackend(GpuDngRenderBackend gpu) : IRenderBackend
+    {
+        /// <summary>Null when the GPU rendered, or never takes such a render (no device, or an HDR profile).</summary>
+        public string? FallbackReason { get; private set; }
+
+        public string Name => gpu.Name;
+
+        public bool CanRender(PreparedNegative n, RenderSettings s)
+        {
+            if (gpu.CanRender(n, s)) return true;
+            // The backend explains this in one general note, not for each render.
+            if (!DngRenderer.IsHdrOutput(n, s) && gpu.IsOverMemoryLimit(n, s))
             {
-                error.WriteLine($"{item.Name}: {note}");
+                FallbackReason = "not tried, since a render that needed no more device memory ran out of it";
             }
-        });
+
+            return false;
+        }
+
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
+        {
+            try
+            {
+                return gpu.RenderRgb8(n, s);
+            }
+            catch (Exception ex)
+            {
+                FallbackReason = ex.Message;
+                throw;
+            }
+        }
+    }
 }

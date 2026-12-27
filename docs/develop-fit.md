@@ -123,7 +123,9 @@ Other options:
   anything else is a usage error. The
   overrides do not change a file's group or whether it is excluded.
 - `--gpu auto` (the default) renders on the GPU when there is one; `on` fails
-  without one; `off` uses the CPU.
+  without one; `off` uses the CPU. A case the GPU failed on, or was not tried
+  for after an earlier render ran out of device memory, renders on the CPU and
+  is named on stderr.
 - `--look-dir` adds a folder of Camera Raw profiles, searched before the
   installed ones.
 - `--save-renders` writes the full-size renders to `<out>\renders\*.png`

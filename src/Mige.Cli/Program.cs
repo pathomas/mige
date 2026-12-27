@@ -150,7 +150,10 @@ internal static class Program
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        // What the user or the machine can cause. Anything else is a bug, and keeps its stack trace.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException
+            or AvifNotAvailableException or HeifNotAvailableException or JpegliNotAvailableException
+            or JpegXlNotAvailableException or LibRawNotAvailableException)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
@@ -368,7 +371,8 @@ internal static class Program
 
         bool multipleInputs = inputFiles.Count > 1;
         PrintBenchmarkTable(results, multipleInputs, includeBitDepth: bitDepth > 8);
-        if (bitDepth > 8)
+        // Whether there is a device is not asked: that would open it, or its driver, for this line alone.
+        if (bitDepth > 8 && inputFiles.Any(f => decoders.Resolve(f) is DngImageDecoder { RenderBackend: not null }))
         {
             Console.WriteLine(
                 "times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU");

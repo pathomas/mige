@@ -1,7 +1,12 @@
 using System.Collections.Concurrent;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Cli;
+using Mige.Codecs.Avif;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Heif;
+using Mige.Codecs.Jpegli;
+using Mige.Codecs.JpegXl;
+using Mige.Codecs.LibRaw;
 using Mige.Core;
 using Mige.Tests.Support;
 
@@ -68,6 +73,15 @@ public sealed class ProgramRunTests : IDisposable
         }
     }
 
+    private sealed class Failing(Exception failure) : IImageDecoder
+    {
+        public string Name => "Failing";
+        public bool CanDecode(string path) => path.EndsWith(".src");
+        public bool CanDecode(ReadOnlySpan<byte> header) => false;
+        public DecodedImage Decode(Stream stream) => throw failure;
+        public DecodedImage Decode(Stream stream, DecodeContext context) => throw failure;
+    }
+
     /// <summary>Writes the depth of the image it is given as its only byte.</summary>
     private sealed class Encoder(string format, int maxBitDepth) : IImageEncoder
     {
@@ -107,6 +121,9 @@ public sealed class ProgramRunTests : IDisposable
 
     private Task<int> Run(params string[] args) => Program.RunAsync(args, _decoders, _encoders, renderWarmUp: TimeSpan.Zero);
 
+    private static byte[] SmallDng() =>
+        SyntheticDng.LinearRaw(8, 8, [.. Enumerable.Range(0, 8 * 8 * 3).Select(i => (ushort)(i * 300))]);
+
     // The usage text also holds option names, so only whole lines are looked for.
     private string[] Lines(string start) =>
         [.. _stderr.ToString().Split(['\r', '\n']).Where(l => l.StartsWith(start, StringComparison.Ordinal))];
@@ -125,6 +142,33 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Equal([expected], decoder.Requested);
         Assert.Equal([(byte)expected], File.ReadAllBytes(At("0.png")));
         Assert.Empty(_stderr.ToString());
+    }
+
+    public static TheoryData<Exception> FailedConversions =>
+    [
+        new AvifNotAvailableException("no tool"), new HeifNotAvailableException("no tool"), new JpegliNotAvailableException("no tool"),
+        new JpegXlNotAvailableException("no tool"), new LibRawNotAvailableException("no tool"), new OutOfMemoryException("no memory"),
+    ];
+
+    [Theory]
+    [MemberData(nameof(FailedConversions))]
+    public async Task A_failed_single_conversion_is_one_error_line(Exception failure)
+    {
+        _decoders.Register(new Failing(failure));
+        Inputs(1);
+
+        Assert.Equal(1, await Run(At("0.src"), At("0.png")));
+
+        Assert.Equal($"error: {failure.Message}{Environment.NewLine}", _stderr.ToString());
+        Assert.Empty(_stdout.ToString());
+    }
+
+    [Fact]
+    public async Task A_programming_error_is_not_hidden()
+    {
+        _decoders.Register(new Failing(new InvalidOperationException("a bug")));
+        Inputs(1);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(At("0.src"), At("0.png")));
     }
 
     [Theory]
@@ -254,8 +298,7 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Equal(0, await Run("benchmark", At("0.src"), "--output-dir", At("bench"), "--bit-depth", "16"));
 
         Assert.Equal([["File Type", "Bits"], ["jpg", "8"], ["png", png], ["webp", "8"], ["avif", avif]], Table());
-        Assert.Contains("times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU",
-            _stdout.ToString());
+        Assert.DoesNotContain("bit depths", _stdout.ToString()); // no input is a DNG
     }
 
     [Fact]
@@ -302,13 +345,30 @@ public sealed class ProgramRunTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, "--bit-depth", "16")]
+    [InlineData(false, "--bit-depth", "16")] // --gpu off
+    [InlineData(true)]
+    public async Task A_16_bit_benchmark_warns_about_times_only_when_a_dng_may_use_the_gpu(bool gpu, params string[] option)
+    {
+        Use();
+        Inputs(1);
+        _decoders.Register(new DngImageDecoder(gpu ? new Device() : null));
+        File.WriteAllBytes(At("a.dng"), SmallDng());
+
+        Assert.Equal(0, await Run(["benchmark", At("0.src"), At("a.dng"), "--output-dir", At("bench"), .. option]));
+
+        Assert.Equal(gpu && option.Length > 0, _stdout.ToString().Contains(
+            "times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_benchmark_times_the_render_at_the_depth_asked_for(bool sixteen)
     {
         var device = new Device();
         _decoders.Register(new DngImageDecoder(device));
-        File.WriteAllBytes(At("a.dng"), SyntheticDng.LinearRaw(8, 8, [.. Enumerable.Range(0, 8 * 8 * 3).Select(i => (ushort)(i * 300))]));
+        File.WriteAllBytes(At("a.dng"), SmallDng());
 
         string[] option = sixteen ? ["--bit-depth", "16"] : [];
         Assert.Equal(0, await Run(["benchmark", At("a.dng"), "--output-dir", At("bench"), .. option]));

@@ -314,7 +314,7 @@ public static class DevelopRenderer
             angleMissed = angleProblem is not null;
         }
 
-        // The per-channel point curves work on the 8-bit output, so no profile (HDR included) is in the way.
+        // The per-channel point curves work on the rendered image, at 8 or 16 bits, so no profile (HDR included) is in the way.
         if (ChannelCurveStep.TryCreate(settings, notes.Add) is { } channels)
         {
             steps.Add(channels);

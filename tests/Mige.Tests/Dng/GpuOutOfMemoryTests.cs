@@ -252,7 +252,7 @@ public class GpuOutOfMemoryTests
         var notes = new List<string>();
         DngDevelop.Render(Negative(10), DevelopSettings.Empty, DngDecodeOptions.Default, new Refusing(), notes.Add);
         Assert.Equal("Fake render skipped, using the CPU: too large", Assert.Single(notes));
-        Assert.Contains(DngDevelop.GpuFallbackMarker, notes[0]); // DevelopFit reports it like a failure
+        Assert.Contains(DngDevelop.GpuFallbackMarker, notes[0]);
     }
 
     [GoldenFact]
