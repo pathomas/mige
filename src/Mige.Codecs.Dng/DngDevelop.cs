@@ -17,8 +17,11 @@ namespace Mige.Codecs.Dng;
 /// </summary>
 public static class DngDevelop
 {
-    /// <summary>The text in the note <see cref="Render"/> gives when the backend failed and the CPU rendered.</summary>
-    public const string GpuFallbackMarker = "render failed, using the CPU";
+    /// <summary>
+    /// The text in the note <see cref="Render"/> gives when the backend accepted a render but failed or
+    /// skipped it, and the CPU rendered.
+    /// </summary>
+    public const string GpuFallbackMarker = "using the CPU";
 
     /// <summary>
     /// Parses the DNG container in <paramref name="dng"/> and runs <see cref="DngRenderer.Prepare"/>
@@ -124,7 +127,9 @@ public static class DngDevelop
             {
                 // Typically out of device memory on a very large file. The CPU
                 // path has no such limit, so the conversion still succeeds.
-                note($"{backend.Name} {GpuFallbackMarker}: {ex.Message}");
+                // NotSupportedException is how a backend refuses a render without trying it.
+                string outcome = ex is NotSupportedException ? "skipped" : "failed";
+                note($"{backend.Name} render {outcome}, {GpuFallbackMarker}: {ex.Message}");
             }
         }
 

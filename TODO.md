@@ -123,6 +123,9 @@ items), which the 266-file reference set does not have.
 - [ ] **Overlap in batch mode.** Renders are serialized behind one lock.
   Measure GPU utilisation in a batch; if the device idles, use a small pool of
   `GpuRenderPipeline`s sized from `GpuDevice.MemorySize` and the image size.
+  The pool must not rely on an out-of-memory exception: on Windows with a 12 GB
+  RTX 3060 a single 13 GiB buffer was granted 21 of 21 times, probably from
+  system memory, so exceeding device memory may slow a render rather than fail it.
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.

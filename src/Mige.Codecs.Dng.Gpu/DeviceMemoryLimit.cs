@@ -44,15 +44,16 @@ internal sealed class DeviceMemoryLimit
     }
 
     /// <summary>
-    /// True only for the error codes that mean the device has no memory left. ILGPU throws the driver's error
-    /// as a <see cref="CudaException"/> or <see cref="CLException"/>, and dngSharp lets it through unwrapped.
-    /// OpenCL's CL_OUT_OF_RESOURCES is left out: drivers also report it for faults that have nothing to do with
-    /// memory. A managed <see cref="OutOfMemoryException"/> is the host's memory, not the device's.
+    /// True only for the error codes that mean the device has no room for the render: no memory left, or a
+    /// buffer over OpenCL's limit for one buffer, which every render of that size would meet again. ILGPU throws
+    /// the driver's error as a <see cref="CudaException"/> or <see cref="CLException"/>, and dngSharp lets it
+    /// through unwrapped. OpenCL's CL_OUT_OF_RESOURCES is left out: drivers also report it for faults that have
+    /// nothing to do with memory. A managed <see cref="OutOfMemoryException"/> is the host's memory, not the device's.
     /// </summary>
     public static bool IsOutOfDeviceMemory(Exception ex) => ex switch
     {
         CudaException cuda => cuda.Error == nameof(CudaError.CUDA_ERROR_OUT_OF_MEMORY),
-        CLException cl => cl.Error == CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE,
+        CLException cl => cl.Error is CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE or CLError.CL_INVALID_BUFFER_SIZE,
         _ => false,
     };
 }

@@ -92,8 +92,9 @@ CPU when there is no device, when dngSharp's GPU backend declines the file
 (HDR profiles, sRGB-encoded HueSatMaps or look tables), or when a GPU render
 fails (e.g. out of device memory). After an out-of-memory failure, files whose
 render needs at least as much device memory go straight to the CPU for the
-rest of the run, smaller ones still use the GPU, and one note says so at the
-first file skipped. On an RTX 3060 the colour render of a 60 MP DNG takes
+rest of the run and smaller ones still use the GPU. A note says so at the first
+file skipped, and again only if a smaller render also fails and lowers the
+limit. On an RTX 3060 the colour render of a 60 MP DNG takes
 about 0.8 s on the GPU against 1.7 s on the CPU; decode (`Prepare`) and
 encoding stay on the CPU. ILGPU is not NativeAOT- or
 trim-compatible, so the project is kept separate from `Mige.Codecs.Dng`.

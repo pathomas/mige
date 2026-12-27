@@ -31,7 +31,6 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
     private readonly DeviceMemoryLimit _memoryLimit = new();
     private GpuSession? _session;
     private bool _initialized;
-    private bool _announced;
     private bool _skipExplained;
     private bool _disposed;
 
@@ -96,7 +95,8 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            // Another worker's render may have failed since this one asked CanRender.
+            // Another worker's render may have failed since this one asked CanRender. The caller notes a
+            // NotSupportedException as a skipped render, not a failed one.
             long bytes = DeviceMemoryLimit.RequiredBytes(n, s);
             if (_memoryLimit.Excludes(bytes)) throw new NotSupportedException(MemoryLimitReason());
 
@@ -110,35 +110,29 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
             {
                 _memoryLimit.RecordFailure(bytes);
                 _skipExplained = false;
-                CloseAfterOutOfMemory();
+                FreeAbandonedBuffers();
                 throw;
             }
         }
     }
 
     private string MemoryLimitReason() =>
-        $"the device ran out of memory on a render of about {_memoryLimit.SmallestFailure / (1024 * 1024)} MiB; renders of that size or larger use the CPU from now on";
+        $"the device had no room for a render of about {_memoryLimit.SmallestFailure / (1024 * 1024)} MiB; renders of that size or larger use the CPU from now on";
 
     /// <summary>
-    /// Closes the device; <see cref="EnsureInitialized"/> opens it again when a render needs it. dngSharp's
-    /// pipeline does not free an upload buffer whose copy failed (<c>GpuRenderPipeline.Upload</c>), which is
-    /// where a driver that allocates on first use (OpenCL) runs out of memory. The full-size buffer would stay
-    /// on the device until a garbage collection. The pipeline's own Dispose frees nothing; closing the device
-    /// frees everything on it. It costs one device start per failure, and each failure lowers the limit.
+    /// Frees device buffers the failed render left behind. dngSharp's <c>GpuRenderPipeline.Upload</c> does not
+    /// dispose its full-size buffer when the copy into it fails, which is where a driver that allocates on first
+    /// use runs out of memory; only the finalizer of ILGPU's buffer frees it then. The device itself stays usable.
+    /// <para>Called from the catch block, where the frames that held the buffer are unwound and neither the
+    /// exception nor ILGPU (which keeps weak references) refers to it, in Release and Debug builds alike. Called
+    /// under the lock, so that no other render meets a full device: the finalizers waited for free the buffers
+    /// under ILGPU's own locks, which this thread does not hold, and none of Mige's types has a finalizer, so
+    /// none can need this lock.</para>
     /// </summary>
-    private void CloseAfterOutOfMemory()
+    private static void FreeAbandonedBuffers()
     {
-        var session = _session;
-        _session = null;
-        _initialized = false;
-        try
-        {
-            session?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            _diagnostics?.Invoke($"GPU: could not close the device after it ran out of memory: {ex.Message}");
-        }
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
     }
 
     private void EnsureInitialized()
@@ -157,8 +151,7 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
             }
 
             Name = $"GPU ({_session.DeviceName})";
-            if (!_announced) _diagnostics?.Invoke($"GPU: rendering on {_session.Description}");
-            _announced = true;
+            _diagnostics?.Invoke($"GPU: rendering on {_session.Description}");
         }
         catch (Exception ex)
         {

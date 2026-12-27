@@ -7,9 +7,12 @@ using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Pixels;
 using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
+using ILGPU;
+using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.OpenCL;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Tests.Support;
 
@@ -45,10 +48,10 @@ public class GpuOutOfMemoryTests
         UncroppedBounds = new DngRect(0, 0, height, width),
     };
 
-    /// <summary>A device: counts how often it is opened and closed, and renders through <paramref name="render"/>.</summary>
+    /// <summary>A device: counts how often it is opened, and renders through <paramref name="render"/>.</summary>
     private sealed class FakeDevice(Func<PreparedNegative, byte[]> render) : IRenderBackend
     {
-        public int Opened, Closed;
+        public int Opened;
         public readonly ConcurrentQueue<uint> Widths = new();
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
@@ -62,7 +65,7 @@ public class GpuOutOfMemoryTests
         public GpuSession? Open()
         {
             Opened++;
-            return new GpuSession(this, "Fake: device", "Fake device", () => Closed++);
+            return new GpuSession(this, "Fake: device", "Fake device", () => { });
         }
     }
 
@@ -73,6 +76,7 @@ public class GpuOutOfMemoryTests
     {
         Assert.True(DeviceMemoryLimit.IsOutOfDeviceMemory(OutOfMemory()));
         Assert.True(DeviceMemoryLimit.IsOutOfDeviceMemory(new CLException(CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE)));
+        Assert.True(DeviceMemoryLimit.IsOutOfDeviceMemory(new CLException(CLError.CL_INVALID_BUFFER_SIZE)));
 
         Assert.False(DeviceMemoryLimit.IsOutOfDeviceMemory(Cuda(CudaError.CUDA_ERROR_INVALID_VALUE)));
         Assert.False(DeviceMemoryLimit.IsOutOfDeviceMemory(new CLException(CLError.CL_OUT_OF_RESOURCES)));
@@ -137,6 +141,7 @@ public class GpuOutOfMemoryTests
         Assert.True(gpu.CanRender(Negative(99), Settings));
         Assert.Equal([1], gpu.RenderRgb8(Negative(99), Settings));
         Assert.Equal([100u, 99u], device.Widths);
+        Assert.Equal(1, device.Opened); // the device stays open
     }
 
     [Fact]
@@ -145,7 +150,7 @@ public class GpuOutOfMemoryTests
         var device = DeviceThatFits(40);
         var notes = new List<string>();
         using var gpu = new GpuDngRenderBackend(device.Open, notes.Add);
-        List<string> Skips() => notes.FindAll(n => n.Contains("ran out of memory"));
+        List<string> Skips() => notes.FindAll(n => n.Contains("had no room"));
 
         Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(100), Settings));
         Assert.Empty(Skips()); // the failed file has its own note
@@ -155,45 +160,27 @@ public class GpuOutOfMemoryTests
         Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(50), Settings));
         for (int i = 0; i < 5; i++) Assert.False(gpu.CanRender(Negative(60), Settings));
         Assert.Equal(2, Skips().Count);
-        Assert.Single(notes, n => n.Contains("rendering on")); // reopening the device is not announced again
+    }
+
+    /// <summary>Stands for a device buffer: only its finalizer frees it.</summary>
+    private sealed class Buffer(Action freed)
+    {
+        ~Buffer() => freed();
     }
 
     [Fact]
-    public void Device_is_reopened_after_out_of_memory_when_it_is_next_needed()
+    public void Buffer_left_behind_by_the_failure_is_freed_before_the_failure_is_reported()
     {
-        var device = DeviceThatFits(99);
-        using (var gpu = new GpuDngRenderBackend(device.Open, null))
+        int freed = 0;
+        var device = new FakeDevice(_ =>
         {
-            Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(100), Settings));
-            Assert.Equal((1, 1), (device.Opened, device.Closed));
-            Assert.Equal("GPU (Fake: device)", gpu.Name); // the failure note names the device
-
-            Assert.False(gpu.CanRender(Negative(100), Settings));
-            Assert.Equal(1, device.Opened); // a skipped file does not need it
-
-            gpu.RenderRgb8(Negative(10), Settings);
-            Assert.Equal((2, 1), (device.Opened, device.Closed));
-        }
-
-        Assert.Equal((2, 2), (device.Opened, device.Closed));
-    }
-
-    [Fact]
-    public void Failing_to_close_or_reopen_the_device_leaves_the_cpu()
-    {
-        var notes = new List<string>();
-        int opened = 0;
-        var fake = new FakeDevice(_ => throw OutOfMemory());
-        using var gpu = new GpuDngRenderBackend(
-            () => opened++ == 0 ? new GpuSession(fake, "x", "x", () => throw new InvalidOperationException("close failed")) : throw new InvalidOperationException("open failed"),
-            notes.Add);
-
+            var buffer = new Buffer(() => Interlocked.Increment(ref freed));
+            try { throw OutOfMemory(); }
+            finally { GC.KeepAlive(buffer); }
+        });
+        using var gpu = new GpuDngRenderBackend(device.Open, null);
         Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(100), Settings));
-        Assert.False(gpu.CanRender(Negative(10), Settings));
-        Assert.False(gpu.CanRender(Negative(10), Settings));
-        Assert.Equal(2, opened);
-        Assert.Single(notes, n => n.Contains("close failed"));
-        Assert.Single(notes, n => n.Contains("open failed"));
+        Assert.Equal(1, freed);
     }
 
     [Fact]
@@ -204,7 +191,6 @@ public class GpuOutOfMemoryTests
         using var gpu = new GpuDngRenderBackend(device.Open, notes.Add);
         Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(100), Settings));
         Assert.True(gpu.CanRender(Negative(100), Settings));
-        Assert.Equal((1, 0), (device.Opened, device.Closed));
         Assert.Single(notes);
     }
 
@@ -218,7 +204,7 @@ public class GpuOutOfMemoryTests
         Assert.True(gpu.CanRender(Negative(200), Settings));
         Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(100), Settings));
         var ex = Assert.Throws<NotSupportedException>(() => gpu.RenderRgb8(Negative(200), Settings));
-        Assert.Contains("ran out of memory", ex.Message);
+        Assert.Contains("had no room", ex.Message);
         Assert.Equal([100u], device.Widths);
     }
 
@@ -238,7 +224,24 @@ public class GpuOutOfMemoryTests
         });
         Assert.Equal(1, device.Widths.Count(w => w == 100));
         Assert.Equal(200, device.Widths.Count(w => w == 50));
-        Assert.Single(notes, n => n.Contains("ran out of memory"));
+        Assert.Single(notes, n => n.Contains("had no room"));
+    }
+
+    /// <summary>Accepts every render, then refuses it as <see cref="IRenderBackend.RenderRgb8"/> documents for a declined one.</summary>
+    private sealed class Refusing : IRenderBackend
+    {
+        public string Name => "Fake";
+        public bool CanRender(PreparedNegative n, RenderSettings s) => true;
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new NotSupportedException("too large");
+    }
+
+    [Fact]
+    public void Render_that_was_not_tried_is_noted_as_skipped()
+    {
+        var notes = new List<string>();
+        DngDevelop.Render(Negative(10), DevelopSettings.Empty, DngDecodeOptions.Default, new Refusing(), notes.Add);
+        Assert.Equal("Fake render skipped, using the CPU: too large", Assert.Single(notes));
+        Assert.Contains(DngDevelop.GpuFallbackMarker, notes[0]); // DevelopFit reports it like a failure
     }
 
     [GoldenFact]
@@ -252,53 +255,54 @@ public class GpuOutOfMemoryTests
         for (int i = 0; i < 3; i++) Assert.Equal(cpu.Pixels, SampleDecoder.Decode(decoder, Sample).Pixels);
         Assert.Single(device.Widths);
         Assert.Single(notes, n => n.Contains(DngDevelop.GpuFallbackMarker) && n.Contains("GPU (Fake: device)"));
-        Assert.Single(notes, n => n.StartsWith("GPU: ") && n.Contains("ran out of memory"));
+        Assert.Single(notes, n => n.StartsWith("GPU: ") && n.Contains("had no room"));
     }
 
-    /// <summary>Passes renders on to the real device, except that one runs out of memory.</summary>
-    private sealed class FailingOnce(IRenderBackend real, Func<bool> fail) : IRenderBackend
+    /// <summary>A real device whose render fails after an upload, as when the copy to a new buffer fails.</summary>
+    private sealed class FailingUpload(GpuDevice device, IRenderBackend real, Func<bool> fail) : IRenderBackend
     {
+        public WeakReference? Left;
         public string Name => real.Name;
         public bool CanRender(PreparedNegative n, RenderSettings s) => real.CanRender(n, s);
-        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => fail() ? throw OutOfMemory() : real.RenderRgb8(n, s);
+
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
+        {
+            if (!fail()) return real.RenderRgb8(n, s);
+            var buffer = device.Accelerator.Allocate1D<float>(1 << 20);
+            // Tracked past its finalizer, which is what frees the memory.
+            Left = new WeakReference(((IArrayView)buffer).Buffer, trackResurrection: true);
+            throw OutOfMemory();
+        }
     }
 
     [GpuFact]
-    public void Real_device_renders_correctly_after_it_was_reopened()
+    public void Real_device_stays_usable_and_frees_the_buffer_left_behind()
     {
         using var file = File.OpenRead(GoldenData.SamplePath(Sample));
         var n = DngDevelop.Prepare(file);
         var larger = Negative((int)n.Stage3.Bounds.W + 1, (int)n.Stage3.Bounds.H);
         byte[] cpu = DngRenderer.RenderRgb8(n, Settings);
-        bool fail = false;
+        bool fail = true;
         int opened = 0;
+        FailingUpload? backend = null;
         using var gpu = new GpuDngRenderBackend(() =>
         {
             opened++;
-            var real = GpuSession.OpenHardware(GpuBackend.Auto)!;
-            return new GpuSession(new FailingOnce(real.Backend, () => fail), real.DeviceName, real.Description, real.Dispose);
+            var device = GpuDevice.Create();
+            backend = new FailingUpload(device, new GpuRenderBackend(new GpuRenderPipeline(device)), () => fail);
+            return new GpuSession(backend, device.Name, device.Name, device.Dispose);
         }, null);
 
-        void RenderAndCompare()
-        {
-            byte[] actual = gpu.RenderRgb8(n, Settings);
-            Assert.Equal(cpu.Length, actual.Length);
-            int max = 0;
-            for (int i = 0; i < cpu.Length; i++) max = Math.Max(max, Math.Abs(cpu[i] - actual[i]));
-            Assert.True(max <= 2, $"GPU vs CPU max {max}");
-        }
+        Assert.Throws<CudaException>(() => gpu.RenderRgb8(larger, Settings));
+        var left = Assert.IsType<WeakReference>(backend!.Left);
+        Assert.True(left.Target is null or MemoryBuffer { IsDisposed: true }, "the buffer is still allocated");
 
-        // ILGPU binds a device to each thread that uses it: this thread has the closed device bound
-        // when it renders again, and the device is closed on another thread.
-        RenderAndCompare();
-        fail = true;
-        Exception? failure = null;
-        var other = new Thread(() => failure = Record.Exception(() => gpu.RenderRgb8(larger, Settings)));
-        other.Start();
-        other.Join();
-        Assert.IsType<CudaException>(failure);
         fail = false;
-        RenderAndCompare();
-        Assert.Equal(2, opened);
+        byte[] actual = gpu.RenderRgb8(n, Settings);
+        Assert.Equal(cpu.Length, actual.Length);
+        int max = 0;
+        for (int i = 0; i < cpu.Length; i++) max = Math.Max(max, Math.Abs(cpu[i] - actual[i]));
+        Assert.True(max <= 2, $"GPU vs CPU max {max}");
+        Assert.Equal(1, opened);
     }
 }

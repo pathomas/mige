@@ -47,7 +47,8 @@ end-to-end.
 (published from the sibling `H:\git\dngSharp` repo to nuget.org), not a local
 `ProjectReference`. `Mige.Codecs.Dng.Gpu` adds the `DngSharp.Dng.Sdk.Gpu`
 package (ILGPU), which pins `DngSharp.Dng.Sdk` to the **same exact version**:
-bump both together in `Directory.Packages.props`. Treat `H:\git\dngSharp` as
+bump both together in `Directory.Packages.props`, and recheck
+`DeviceMemoryLimit.RequiredBytes` against what `GpuRenderPipeline.Render` allocates. Treat `H:\git\dngSharp` as
 **read-only reference material** — never modify it, and never `git checkout`
 in it (read other versions with `git show <tag>:<path>`).
 
@@ -68,8 +69,9 @@ conversion fail: no device, a declined file (`CanRender` false) or a GPU
 exception all fall back to the CPU render. After a device out-of-memory error
 (`DeviceMemoryLimit.IsOutOfDeviceMemory`, by error code, never by message) it
 declines renders that need at least as much device memory for its lifetime, with
-one note at the first skip, and reopens the device for smaller ones, because
-dngSharp can leave an upload buffer allocated. ILGPU does not work under
+a note at the first skip (again at the first skip after a smaller render fails
+and lowers the limit), and runs a garbage collection, because dngSharp can leave
+an upload buffer that only a finalizer frees. ILGPU does not work under
 NativeAOT/trimming (its `Context` fails to initialize), so keep it out of
 `Mige.Codecs.Dng` and out of any AOT-published host.
 
