@@ -503,11 +503,11 @@ as many as the format holds, up to 16:
 - **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
   with one note that lists them, and the others as in the table.
 - The colours are the same sRGB as at 8 bits; there is no wide gamut or HDR.
-- Checked so far on one 60 MP DNG: the PNG and TIFF are 16-bit and the AVIF
-  12-bit by its header, and the PNG reduced to 8 bits is within 1 code of the
-  8-bit render on the 30 rows compared. Not checked yet: the depth of the file
-  `cjxl` writes, 16-bit develop renders and more real files, and the time and
-  memory of 16-bit conversions.
+- Checked so far on one 60 MP DNG: by their headers the PNG, TIFF and JPEG XL
+  are 16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1
+  code of the 8-bit render on the 30 rows compared. Not checked yet: 16-bit
+  develop renders and more real files, and the time and memory of 16-bit
+  conversions.
 
 ## Camera Raw settings
 

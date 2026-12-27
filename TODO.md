@@ -178,11 +178,10 @@ items), which the 266-file reference set does not have.
   sources are converted with a note (user decisions, 2026-12-27). Open until it
   is verified (Task 9 of `docs/superpowers/plans/2026-12-27-16-bit-output.md`,
   heavy runs, when the PC is ready). Checked on one 60 MP DNG
-  (`01_jxl_linear_raw_integer`): the PNG and TIFF are 16-bit, the AVIF 12-bit by
-  its header, and the PNG reduced to 8 bits is within 1 code of the 8-bit render
+  (`01_jxl_linear_raw_integer`): by their headers the PNG, TIFF and JPEG XL are
+  16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1 code of the 8-bit render
   on 30 rows. Still to check: the full test gate, 8-bit output identical on the
-  golden samples, the depth of a real `cjxl` file, develop settings and the
-  wider sample set at 16 bits, 8-bit speed before and after, and the time and
+  golden samples, develop settings and the wider sample set at 16 bits, 8-bit speed before and after, and the time and
   peak memory of 16-bit conversions.
 - [ ] **16-bit LibRaw raws** (the cheapest next source): `dcraw_emu -6` writes
   16-bit output; `ReadPpm` would have to accept maxval 65535, big-endian.
