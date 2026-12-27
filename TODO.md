@@ -173,6 +173,22 @@ items), which the 266-file reference set does not have.
     `avifenc`, `cjxl`, `heif-dec`, `dcraw_emu`), where the tool accepts it.
   - For each: time and allocations at 24 and 60 MP in a Release build, share
     of a whole conversion, expected gain, risk, and how to test it.
+  - **Reading half done (2026-12-27):** `docs/image-transform-audit-2026-12.md`
+    has the inventory, 21 opportunities with estimated gains, and a measurement
+    plan (M0 to M7). Nothing is timed yet; that waits until the PC is stable.
+    Best candidates by estimate, all bit-identical if the checks hold: a
+    parallel 16-bit quantise and a threshold table for the 8-bit one (both
+    dngSharp), a barely compressed temporary PNG for AVIF, a blocked parallel
+    turn, and a parallel white-balance pass. After the timings, each one that
+    saves enough becomes its own item.
+- [ ] **External tools can hang a conversion:** all five wrappers read the error
+  text to its end before the normal output, so a tool that fills the other pipe
+  blocks forever. A path that is not a program also escapes as a
+  `Win32Exception` instead of the codec's own exception. Found by the audit.
+- [ ] **JPEG, WebP and HEIC input: EXIF orientation.** `SkiaImageReader` ignores
+  it and no encoder writes metadata, so a turned phone photo comes out sideways.
+  Found by the audit; `heif-dec` may already turn the image, so do not turn it
+  twice.
 
 ## 4. Output model and CLI
 
