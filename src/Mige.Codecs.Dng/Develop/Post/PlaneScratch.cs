@@ -2,7 +2,8 @@ namespace Mige.Codecs.Dng.Develop.Post;
 
 /// <summary>
 /// Float planes lent within one render, so that the post steps' temporaries are allocated once rather than
-/// once per step. A scope belongs to the thread that opened it; a rent with no scope on the current thread
+/// once per step. A scope holds at most two returned planes, of any lengths; one returned beyond that is
+/// dropped. It belongs to the thread that opened it; a rent with no scope on the current thread
 /// (a <see cref="Parallel"/> worker, or no render) simply allocates, and its return does nothing.
 /// </summary>
 /// <remarks>
@@ -13,6 +14,11 @@ namespace Mige.Codecs.Dng.Develop.Post;
 /// </remarks>
 internal sealed class PlaneScratch : IDisposable
 {
+    // The most planes a scope holds idle, of all lengths together. Unlimited, a scope kept every plane until the
+    // render ended, and a batch of 61.6 MP files typically peaked about 1.8 GB higher than with no lending; 2 took
+    // most of that back at no cost in time (docs/develop-fit-memory-2026-12.md, "Batch-mode peak with PlaneScratch").
+    private const int MaxIdle = 2;
+
     [ThreadStatic] private static PlaneScratch? t_current;
 
     private readonly PlaneScratch? _outer;
@@ -39,13 +45,19 @@ internal sealed class PlaneScratch : IDisposable
         return GC.AllocateUninitializedArray<float>(length);
     }
 
-    /// <summary>Gives <paramref name="array"/> to the current thread's scope; with none, does nothing.</summary>
+    /// <summary>
+    /// Gives <paramref name="array"/> to the current thread's scope. With none, or when the scope is full, does
+    /// nothing, and the array is left to the garbage collector.
+    /// </summary>
     /// <exception cref="InvalidOperationException">The scope already holds it.</exception>
     public static void Return(float[] array)
     {
         ArgumentNullException.ThrowIfNull(array);
         if (t_current is not { } scope) return;
-        if (!scope._held.Add(array)) throw new InvalidOperationException("the array was returned twice");
+        if (scope._held.Contains(array)) throw new InvalidOperationException("the array was returned twice");
+        if (scope._held.Count >= MaxIdle) return;
+
+        scope._held.Add(array);
 
         if (!scope._free.TryGetValue(array.Length, out var stack)) scope._free[array.Length] = stack = new Stack<float[]>();
         stack.Push(array);

@@ -50,6 +50,36 @@ public sealed class PlaneScratchTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_scope_holds_at_most_two_idle_planes()
+    {
+        using var scratch = PlaneScratch.Enter();
+        float[][] planes = [PlaneScratch.Rent(10), PlaneScratch.Rent(10), PlaneScratch.Rent(10)];
+        foreach (float[] plane in planes) PlaneScratch.Return(plane);
+
+        float[][] again = [PlaneScratch.Rent(10), PlaneScratch.Rent(10), PlaneScratch.Rent(10)];
+
+        Assert.Same(planes[1], again[0]);
+        Assert.Same(planes[0], again[1]);
+        Assert.DoesNotContain(planes, p => ReferenceEquals(p, again[2])); // the third was dropped
+
+        // Lent planes do not count: with both out, the scope has room for two again.
+        PlaneScratch.Return(again[2]);
+        Assert.Same(again[2], PlaneScratch.Rent(10));
+    }
+
+    [Fact]
+    public void The_limit_counts_planes_of_every_length()
+    {
+        using var scratch = PlaneScratch.Enter();
+        float[][] planes = [PlaneScratch.Rent(10), PlaneScratch.Rent(11), PlaneScratch.Rent(12)];
+        foreach (float[] plane in planes) PlaneScratch.Return(plane);
+
+        Assert.NotSame(planes[2], PlaneScratch.Rent(12));
+        Assert.Same(planes[1], PlaneScratch.Rent(11));
+        Assert.Same(planes[0], PlaneScratch.Rent(10));
+    }
+
+    [Fact]
     public void Scopes_nest()
     {
         using var outer = PlaneScratch.Enter();

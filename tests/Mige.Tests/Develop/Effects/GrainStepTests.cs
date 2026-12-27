@@ -75,7 +75,7 @@ public sealed class GrainStepTests
         Assert.NotEqual(first.Pixels, Apply(crs, image, "b.dng").Pixels);
     }
 
-    // Gives the current scope arrays full of NaN: more than the step and its blurs hold at once.
+    // Offers the current scope arrays full of NaN; it holds two of them.
     private static float[][] HoldNaN(int length)
     {
         var held = Enumerable.Range(0, 8).Select(_ => PlaneScratch.Rent(length)).ToArray();
@@ -100,8 +100,8 @@ public sealed class GrainStepTests
         float[][] held = HoldNaN(320 * 200);
 
         Assert.Equal(unscoped, Apply(crs, image).Pixels);
-        // The noise, and the source and the rows of the blur while it is lent.
-        Assert.Equal(3, held.Count(a => !a.Any(float.IsNaN)));
+        // The noise, and the source of the blur while it is lent. GaussianBlurTests covers the blur's rows.
+        Assert.Equal(2, held.Count(a => !a.Any(float.IsNaN)));
     }
 
     [Fact]

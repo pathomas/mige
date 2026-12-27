@@ -543,8 +543,8 @@ buffers (before M13, about 2.2 GB for a 24 MP full-size render and 0.15 GB for
 a proxy). Since M13 the post steps reuse their scratch planes within a render
 (`PlaneScratch`: `GuidedFilter`, `GaussianBlur`, Clarity/Texture, Dehaze and grain
 lend their temporaries to the steps after them), which takes a seven-step chain
-from about 285 to about 155 MB of allocations at 1200×800 with bit-identical output;
-the scope keeps a few planes alive until the render ends. DevelopFit's
+from about 285 to about 190 MB of allocations at 1200×800 with bit-identical output;
+the scope keeps at most two idle planes until the render ends. DevelopFit's
 runtimeconfig sets `System.GC.ConserveMemory` to 7, and one compacting
 collection runs after preparation. The process still runs above the budget.
 On the whole Contrast2012 sweep (M13) the budget counted 1.86 GB of held data

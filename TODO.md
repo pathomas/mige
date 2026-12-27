@@ -88,17 +88,17 @@ items), which the 266-file reference set does not have.
 - [x] **Measure the batch-mode peak with `PlaneScratch`:** with 8 conversions
   of a 61.6 MP file at once, with Clarity, Dehaze and local tone, a typical run
   peaks about 1.8 GB higher with it: median private bytes 19.6 GB against
-  17.8 GB, and 12 of 18 runs above the highest of the 14 without it. The code
-  is unchanged only because the rule (higher by more than the spread between
-  runs) was read on the mean, 18.0 against 17.8 GB, which three runs at 12.8 GB
-  pull back. The result depends on the statistic and on whose spread is used:
-  0.5 GB without it, 6.9 GB with it, mostly from those three runs. The control
-  without the sliders (+2.1 and +2.8 GB, two runs each) would meet the
-  condition for a change. See `docs/develop-fit-memory-2026-12.md`,
+  17.8 GB, and 12 of 18 runs above the highest of the 14 without it. The rule
+  for a change (higher by more than the spread between runs) is not met on the
+  mean, 18.0 against 17.8 GB, which three runs at 12.8 GB pull back. The
+  result depends on the statistic and on whose spread is used: 0.5 GB without
+  it, 6.9 GB with it, mostly from those three runs. The control without the
+  sliders (+2.1 and +2.8 GB, two runs each) would meet the condition. See `docs/develop-fit-memory-2026-12.md`,
   "Batch-mode peak with PlaneScratch".
-- [ ] **Decide whether to cap `PlaneScratch` at 2 idle planes:** in the same
-  measurement the cap brought the median private peak to 18.2 GB (8 runs) at no
-  cost in time, and it passes the `PlaneScratch` tests.
+- [x] **Cap `PlaneScratch` at 2 idle planes** (the user's decision,
+  2026-12-26): in the same measurement a cap brought the median private peak to
+  18.2 GB (8 runs) at no cost in time; three runs of the real build peaked at
+  17.9 to 18.1 GB. Output is bit-identical.
 - [x] **Tests to add:** an end-to-end check of `--linear-negative-exposure` in
   `RunnerTests`; `--resume` refusals for a changed backend, `--look-dir` or
   assembly MVID, and for a damaged middle row of `scores.csv` (one that still

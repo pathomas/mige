@@ -1,9 +1,30 @@
 using Mige.Codecs.Dng.Develop.Detail;
+using Mige.Codecs.Dng.Develop.Post;
 
 namespace Mige.Tests.Develop.Detail;
 
 public class GaussianBlurTests
 {
+    // A lent plane read before it is written would carry a NaN into the result.
+    [Fact]
+    public void Lent_planes_that_hold_nan_change_nothing()
+    {
+        const int Width = 65, Height = 40;
+        float[] input = Enumerable.Range(0, Width * Height).Select(i => i * 37 % 101 / 100f).ToArray();
+        float[] unscoped = GaussianBlur.Apply(input, Width, Height, 2);
+
+        using var scratch = PlaneScratch.Enter();
+        float[][] held = [PlaneScratch.Rent(input.Length), PlaneScratch.Rent(input.Length)];
+        foreach (float[] array in held)
+        {
+            Array.Fill(array, float.NaN);
+            PlaneScratch.Return(array);
+        }
+
+        Assert.Equal(unscoped, GaussianBlur.Apply(input, Width, Height, 2));
+        Assert.All(held, a => Assert.DoesNotContain(a, float.IsNaN)); // both were used: the source and the rows
+    }
+
     [Fact]
     public void Gaussian_keeps_a_constant_and_an_impulse_sums_to_one()
     {

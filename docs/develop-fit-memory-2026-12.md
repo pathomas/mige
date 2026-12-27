@@ -350,8 +350,8 @@ commands) and `scratchpad\m13heldprobe`.
 
 The question (M14): CLI batch mode runs ProcessorCount/2 conversions at once. The `PlaneScratch` scope of each keeps
 every plane returned to it on the thread that opened it, for the next rent of exactly the same length, until it is
-disposed after the last post step; a rent on another thread just allocates. Does keeping those planes raise the peak
-on large files, compared with allocating each one?
+disposed after the last post step (as of `6604db4`; it now keeps at most 2); a rent on another thread just allocates.
+Does keeping those planes raise the peak on large files, compared with allocating each one?
 
 **Method.** Two Release builds of `6604db4`: as is ("lent"), and with a `PlaneScratch` that lends nothing
 ("allocated": `Rent` always allocates, `Return` does nothing). A single conversion gives the same JPEG with both. The
@@ -394,13 +394,14 @@ allocated, and that the second group of lent runs alternated with the remedies b
   17.2/17.7/64, 17.4/17.6/65, 17.5/17.8/65, 17.7/18.1/65, 17.2/17.6/64, 17.6/17.8/66, 17.6/18.1/69.
 - **Control, lent:** 14.5/15.8/41, 14.6/15.8/38. **Control, allocated:** 12.5/13.7/40, 11.8/13.0/39.
 
-**Conclusion: a typical lent run peaks about 1.8 GB higher.** The median private peak is 19.61 GB lent and 17.77 GB
-allocated. 12 of the 18 lent runs are above the highest allocated run (18.11 GB), and 10 of them are at 19.6–19.7 GB.
-Wall time is the same.
+**Conclusion: a typical lent run peaked about 1.8 GB higher, so a scope now holds at most 2 idle planes** (the user's
+decision, 2026-12-26; see the end of this section). The median private peak is 19.61 GB lent and 17.77 GB allocated.
+12 of the 18 lent runs are above the highest allocated run (18.11 GB), and 10 of them are at 19.6–19.7 GB. Wall time
+is the same.
 
-The code is unchanged only because the rule for changing it, a peak higher by more than the spread between runs, was
-read on the mean: 18.00 against 17.79 GB of private bytes, and a working set 0.6 GB lower. The result depends on that
-choice:
+The rule for changing the code, a peak higher by more than the spread between runs, did not settle it. It is not met
+on the mean: 18.00 against 17.79 GB of private bytes, and a working set 0.6 GB lower. The result depends on how it is
+read:
 
 - **The statistic.** Three lent runs at 12.8 GB pull the lent mean back; the median does not hide the difference.
 - **Whose spread.** The allocated runs span 0.5 GB. The lent runs span 6.9 GB, mostly because of the same three low
@@ -424,7 +425,12 @@ choice:
 
 The cap of 2 idle planes brings the median private peak to 18.2 GB (19.6 GB as is, 17.8 GB allocated) at no cost in
 time. In the control one run with it peaked at 15.0 GB (15.8 GB as is, 13.3 GB allocated), so there it removes less of
-the difference. Whether to add it is open (`TODO.md`, section 2).
+the difference.
+
+**The cap is in the code** (`PlaneScratch.MaxIdle`). Three runs of the real build, 8 at once with the sliders:
+17.7/18.0/65, 17.8/18.1/66, 17.7/17.9/67. They are few, but agree with the scratch build's median of 18.2 GB. The
+seven-step chain at 1200×800 now allocates 66% of what it does unlent (54% without the cap). The same file converted
+to PNG with Clarity, Dehaze, local tone and grain is identical before and after, on the GPU and on the CPU.
 
 The remedies were small patches to `6604db4`: a scope for each step in `DngDevelop.ApplyPostSteps` (release), a
 `Return` that drops the plane when the scope already holds 2 (cap), and dropping all but 2 held planes after each step
