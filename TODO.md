@@ -143,8 +143,9 @@ items), which the 266-file reference set does not have.
 - [x] **Benchmark mode:** a CPU-vs-GPU column, so Mige reports its own
   speed-up. It is a second table with one row per input, since the colour
   render does not depend on the output format.
-- [ ] **Reuse a `PreparedNegative`** when a batch renders one file several ways
-  (benchmarks, several formats).
+- [x] **Reuse a `PreparedNegative`** when a batch renders one file several ways.
+  Not done: a run writes one output format (several at once were turned down by
+  the user, 2026-12-27), and `benchmark` measures whole conversions.
 - [ ] HDR profiles always render on the CPU (`CanRender` declines them);
   upstream item if HDR files become common.
 - [ ] **Audit every image transformation for unsafe code, shared memory and
@@ -198,6 +199,10 @@ items), which the 266-file reference set does not have.
   `lightroom-basic-sliders` item once they measure well; a public
   white-balance override in `RenderSettings` (Mige must use `ProfileEdits`
   gains, since `DngShared` has no public copy for `SetAsShotNeutral`).
+- [ ] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
+  backend, and a parallel `Quantize16`. Draft in
+  `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`. Until then 16-bit output
+  renders on the CPU.
 - [ ] **On the next package bump:** check
   `tests/Mige.Tests/Dng/GpuParityTests.cs:48`, which repeats dngSharp's
   total-exposure gate for linear negative exposure.
