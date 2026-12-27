@@ -3,9 +3,9 @@ using SkiaSharp;
 namespace Mige.Codecs.Common;
 
 /// <summary>
-/// Shared helper for turning an RGB24 <see cref="Mige.Core.DecodedImage"/>
-/// pixel buffer into an <see cref="SKBitmap"/>, used by every SkiaSharp-based
-/// encoder in this project.
+/// Shared helper for turning the samples of a
+/// <see cref="Mige.Core.DecodedImage"/> into an <see cref="SKBitmap"/>, used
+/// by every SkiaSharp-based encoder in this project.
 /// </summary>
 internal static class SkiaBitmapFactory
 {
@@ -31,6 +31,34 @@ internal static class SkiaBitmapFactory
                 dst[1] = rgbBytes[srcIdx + 1];
                 dst[2] = rgbBytes[srcIdx + 2];
                 dst[3] = 255;
+            }
+        }
+
+        return bmp;
+    }
+
+    /// <summary>
+    /// Creates an opaque 16-bit <see cref="SKBitmap"/> from interleaved
+    /// 16-bit R, G, B samples (no alpha channel).
+    /// </summary>
+    public static SKBitmap CreateFromRgb48(ReadOnlySpan<ushort> rgb, int width, int height)
+    {
+        // Skia has no 16-bit RGB layout without alpha. Because the bitmap is
+        // opaque, its PNG encoder leaves the alpha out of the file.
+        var info = new SKImageInfo(width, height, SKColorType.Rgba16161616, SKAlphaType.Opaque);
+        var bmp = new SKBitmap(info);
+
+        unsafe
+        {
+            ushort* dst = (ushort*)bmp.GetPixels().ToPointer();
+            int srcIdx = 0;
+            int pixels = width * height;
+            for (int i = 0; i < pixels; i++, srcIdx += 3, dst += 4)
+            {
+                dst[0] = rgb[srcIdx];
+                dst[1] = rgb[srcIdx + 1];
+                dst[2] = rgb[srcIdx + 2];
+                dst[3] = ushort.MaxValue;
             }
         }
 
