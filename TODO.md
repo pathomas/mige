@@ -126,8 +126,9 @@ items), which the 266-file reference set does not have.
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
-- [ ] **Benchmark mode:** a CPU-vs-GPU column, so Mige reports its own
-  speed-up.
+- [x] **Benchmark mode:** a CPU-vs-GPU column, so Mige reports its own
+  speed-up. It is a second table with one row per input, since the colour
+  render does not depend on the output format.
 - [ ] **Reuse a `PreparedNegative`** when a batch renders one file several ways
   (benchmarks, several formats).
 - [ ] HDR profiles always render on the CPU (`CanRender` declines them);

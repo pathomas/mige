@@ -75,12 +75,10 @@ public static class DngDevelop
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(note);
 
-        if (options.Overrides is { } overrides) settings = settings.With(overrides);
-
         if (negative.MaskWarning is { } maskWarning) note(maskWarning);
         if (negative.SemanticMaskWarning is { } semanticWarning) note(semanticWarning);
 
-        var plan = DevelopRenderer.Plan(negative, settings, options);
+        var plan = Plan(negative, settings, options);
         foreach (string planNote in plan.Notes) note(planNote);
         if (plan.Unapplied.Count > 0) note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
         if (plan.Unrecognised.Count > 0) note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
@@ -101,6 +99,10 @@ public static class DngDevelop
         // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
         return ApplyPostSteps(new DecodedImage(width, height, rgb), plan.PostSteps, note);
     }
+
+    /// <summary>The plan <see cref="Render"/> executes: <paramref name="settings"/> with the overrides on top.</summary>
+    internal static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options) =>
+        DevelopRenderer.Plan(negative, options.Overrides is { } overrides ? settings.With(overrides) : settings, options);
 
     // The steps in order, lending their scratch planes to one another (PlaneScratch).
     internal static DecodedImage ApplyPostSteps(DecodedImage image, IReadOnlyList<IPostRenderStep> steps, Action<string> note)

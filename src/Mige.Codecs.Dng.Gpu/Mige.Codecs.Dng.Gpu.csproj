@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Mige.Tests" />
+    <InternalsVisibleTo Include="mige" />
   </ItemGroup>
 
   <ItemGroup>

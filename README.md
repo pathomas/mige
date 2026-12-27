@@ -419,6 +419,7 @@ Linux/macOS, `cmake` is required on PATH.
 mige <input> <output> [--format <fmt>] [--gpu auto|cuda|opencl|off]
      [--xmp-develop] [--exposure <stops>] [--recover-highlights]
      [--linear-negative-exposure] [--set Name=value]... [--look-dir <dir>]...
+mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>] [render options]
 ```
 
 Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
@@ -431,6 +432,22 @@ The Camera Raw options are described under **Camera Raw settings**.
 Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.
+
+`mige benchmark` converts each input to every built-in format, one conversion
+at a time, and prints the size and the whole conversion time (decode, render,
+encode, write) of each. A second table has one row per input with the DNG
+colour-render time on the CPU and on the GPU and the speed-up (CPU time over
+GPU time). Both render the same prepared file with the settings of the
+conversion, and only that call is timed: the GPU time includes copying the
+image to the device and back, and neither includes decode (`Prepare`),
+rotation, post steps or encoding. Each figure is the median of 3 renders after
+1 untimed warm-up (device start-up, kernel compilation), so a DNG costs one
+more `Prepare` and up to 8 more renders. Without a GPU time the cell is a dash
+with the reason: `GPU off`, `no device`, `HDR profile`, `out of memory`,
+`declined` (other profiles the GPU backend does not take, and files skipped
+after an earlier one ran out of device memory), `failed`, `unreadable`, or
+`not a DNG`. A GPU render that fell back to the CPU is never shown as a GPU
+time.
 
 ## Camera Raw settings
 

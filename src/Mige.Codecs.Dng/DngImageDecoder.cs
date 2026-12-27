@@ -92,8 +92,6 @@ public sealed class DngImageDecoder : IImageDecoder
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var prepared = DngDevelop.Prepare(stream, out bool floatingPoint);
-
         // Each note at most once per file: a step or the plan may report the same problem twice.
         // With a source path every note names the file, since batch mode interleaves files.
         var noted = new HashSet<string>(StringComparer.Ordinal);
@@ -103,12 +101,20 @@ public sealed class DngImageDecoder : IImageDecoder
             if (_diagnostics is { } sink && noted.Add(message)) sink(prefix + message);
         }
 
-        var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, floatingPoint, Note) : DevelopSettings.Empty;
+        var (prepared, settings, options) = Load(stream, context, Note);
+        return DngDevelop.Render(prepared, settings, options, _accelerated, Note);
+    }
+
+    /// <summary>What <see cref="Decode(Stream, DecodeContext)"/> renders: the prepared file, its settings and the options.</summary>
+    internal (PreparedNegative Negative, DevelopSettings Settings, DngDecodeOptions Options) Load(Stream stream, DecodeContext context, Action<string> note)
+    {
+        var prepared = DngDevelop.Prepare(stream, out bool floatingPoint);
+        var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, floatingPoint, note) : DevelopSettings.Empty;
 
         // The file name seeds the grain; a stream with no path keeps the caller's SourceName.
         var options = string.IsNullOrEmpty(context.SourcePath) ? _options
             : _options with { SourceName = Path.GetFileName(context.SourcePath) };
-        return DngDevelop.Render(prepared, settings, options, _accelerated, Note);
+        return (prepared, settings, options);
     }
 
     // dngSharp reports most damage as DngException, but truncated or corrupt data also

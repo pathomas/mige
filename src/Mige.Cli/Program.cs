@@ -308,13 +308,16 @@ internal static class Program
             items, options: null, progress, cancellationToken: default);
 
         stopwatch.Stop();
-        lock (ConsoleLock)
-        {
-            ClearProgressLine();
-        }
+        List<string[]> renderRows = TimeRenders(inputFiles);
 
         bool multipleInputs = inputFiles.Count > 1;
         PrintBenchmarkTable(results, multipleInputs);
+
+        Console.WriteLine();
+        Console.WriteLine(
+            $"DNG colour render only (no decode, post steps or encoding): median of {RenderBenchmark.Repeats} " +
+            $"after {RenderBenchmark.WarmUps} warm-up");
+        WriteTable(RenderBenchmark.Headers, renderRows);
 
         int failedCount = results.Count(r => !r.Success);
         Console.WriteLine();
@@ -324,6 +327,31 @@ internal static class Program
         Console.WriteLine($"output written to {resolvedOutputDirectory}");
 
         return failedCount > 0 ? 1 : 0;
+    }
+
+    /// <summary>One row of CPU and GPU colour-render times for each input, under a status line.</summary>
+    private static List<string[]> TimeRenders(List<string> inputFiles)
+    {
+        var rows = new List<string[]>(inputFiles.Count);
+        foreach (string inputFile in inputFiles)
+        {
+            lock (ConsoleLock)
+            {
+                ClearProgressLine();
+                Console.Write($"timing the colour render {rows.Count + 1}/{inputFiles.Count}");
+                _progressLineActive = true;
+            }
+
+            RenderTimes times = RenderBenchmark.Measure(inputFile, DecoderRegistry.Default, WriteNote);
+            rows.Add(RenderBenchmark.Row(Path.GetFileName(inputFile), times));
+        }
+
+        lock (ConsoleLock)
+        {
+            ClearProgressLine();
+        }
+
+        return rows;
     }
 
     private static void PrintBenchmarkTable(IReadOnlyList<BenchmarkResultEntry> results, bool includeInputColumn)
@@ -341,10 +369,15 @@ internal static class Program
                 : new[] { r.EncoderName, sizeCell, timeCell };
         }).ToList();
 
+        Console.WriteLine();
+        WriteTable(headers, rows);
+    }
+
+    private static void WriteTable(string[] headers, List<string[]> rows)
+    {
         var widths = headers.Select((h, i) => Math.Max(h.Length, rows.Count == 0 ? 0 : rows.Max(r => r[i].Length)))
             .ToArray();
 
-        Console.WriteLine();
         WriteTableRow(headers, widths);
         Console.WriteLine(string.Join("-+-", widths.Select(w => new string('-', w))));
         foreach (var row in rows)
@@ -370,7 +403,7 @@ internal static class Program
         };
     }
 
-    private static string FormatDuration(TimeSpan elapsed) =>
+    internal static string FormatDuration(TimeSpan elapsed) =>
         elapsed.TotalMilliseconds < 1000 ? $"{elapsed.TotalMilliseconds:0} ms" : $"{elapsed.TotalSeconds:0.00} s";
 
     private static bool TryParseBenchmarkArgs(
@@ -614,7 +647,9 @@ internal static class Program
         Console.Error.WriteLine("benchmark mode: converts each <input> (literal file or wildcard, one or");
         Console.Error.WriteLine("more) to every built-in output format, one conversion at a time (no");
         Console.Error.WriteLine("concurrency, so timings are comparable), then prints a results table of");
-        Console.Error.WriteLine("File Type, File Size, and Processing Time. [--output-dir <dir>], if given,");
+        Console.Error.WriteLine("File Type, File Size, and Processing Time, and a second table with each");
+        Console.Error.WriteLine("DNG's colour-render time on the CPU and on the GPU and the speed-up");
+        Console.Error.WriteLine($"(median of {RenderBenchmark.Repeats} renders after {RenderBenchmark.WarmUps} warm-up). [--output-dir <dir>], if given,");
         Console.Error.WriteLine("is created if missing; otherwise a fresh .\\mige-benchmark-<timestamp>\\");
         Console.Error.WriteLine("directory is created under the current directory. Each input file gets its");
         Console.Error.WriteLine("own subfolder holding one output file per format.");
