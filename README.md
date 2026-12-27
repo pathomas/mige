@@ -40,18 +40,26 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--gpu <mode>
 ### `Mige.Core`
 
 - **`DecodedImage`** — the common currency between every decoder and
-  encoder: `Width`, `Height`, and an RGB24 (`byte[]`, interleaved R/G/B,
-  row-major) pixel buffer.
+  encoder: `Width`, `Height`, and an interleaved R/G/B, row-major pixel buffer
+  at one of two depths. `BitDepth` says which: 8 (`Pixels`, a `byte[]`) or 16
+  (`Pixels16`, a `ushort[]`). Reading the buffer of the other depth throws, so
+  no code narrows an image unnoticed.
 - **`IImageDecoder`** — `CanDecode(string path)` / `CanDecode(ReadOnlySpan<byte> header)`
   for extension + magic-byte matching, and `Decode(Stream) → DecodedImage`.
+  `Decode(Stream, DecodeContext)` also gets the source path and the bit depth
+  asked for; a decoder that cannot give 16 bits returns an 8-bit image.
 - **`IImageEncoder`** — `CanEncode(string format)` and
-  `Encode(DecodedImage, EncodeOptions) → byte[]`.
+  `Encode(DecodedImage, EncodeOptions) → byte[]`, plus `MaxBitDepth`, the most
+  bits per channel it can write (8 unless it says otherwise). An encoder with
+  more than 8 must accept 16-bit images; it writes the depth of the image it is
+  given, up to its limit.
 - **`DecoderRegistry`** / **`EncoderRegistry`** — mutable registries
   (`Register(...)`) that hosts populate at startup; `Resolve(...)` picks a
   decoder by extension (falling back to TIFF/DNG magic-byte sniffing for
   ambiguous/extension-less files) or an encoder by format string.
 - **`ImageConverter`** — the single orchestration entry point: resolves a
   decoder and encoder from the registries, decodes, encodes, writes the file.
+  `EncodeOptions.BitDepth` (8 by default, or 16) is passed to the decoder.
   Throws `MigeConversionException` with a clear message when no decoder/
   encoder is registered for a given input/output.
 
@@ -69,6 +77,9 @@ demosaic, crop, transparency and semantic masks; CPU) →
 tables, gain map, RGB tables; GPU when available, else
 `DngRenderer.RenderRgb8` on the CPU) → `OrientedImage.Rotate` (upright for
 the Orientation tag or its XMP fallback).
+
+When 16 bits are asked for, the colour render is `DngRenderer.RenderRgb16`,
+always on the CPU, and the post-render steps work on 16-bit samples.
 
 Output matches native `dng_validate` within 1 code (8-bit) on all 14 DNG SDK
 sample files, on both CPU and GPU. As in native, a file with an HDR profile
@@ -239,8 +250,9 @@ Linux/macOS, `cmake` is required on PATH.
 
 ### `Mige.Codecs.Common`
 
-SkiaSharp-based `IImageEncoder`s for JPEG, PNG, and WebP (SDR, 8-bit). Pinned
-to the same SkiaSharp version (`4.148.0`) as `Dng.Sdk.Preview` so both
+SkiaSharp-based `IImageEncoder`s for JPEG, PNG, and WebP. All are SDR; PNG
+keeps a 16-bit image at 16 bits, JPEG and WebP hold 8. Pinned to the
+same SkiaSharp version (`4.148.0`) as `Dng.Sdk.Preview` so both
 solutions can be loaded/built side by side without version conflicts — but
 this project does **not** depend on `Dng.Sdk.Preview` itself, keeping output
 encoding fully decoupled from any one decoder library.
@@ -257,12 +269,13 @@ decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's
 Also includes `TiffImageEncoder`, a hand-written baseline/uncompressed TIFF
 6.0 writer for the `"tif"`/`"tiff"` output formats — **not** SkiaSharp-based,
 since SkiaSharp has no TIFF encoder (`SKEncodedImageFormat` has no `Tiff`
-member). No native dependency was needed either: `DecodedImage`'s RGB24
-interleaved buffer already matches TIFF's baseline chunky-RGB layout
-byte-for-byte (`PhotometricInterpretation=RGB`, `SamplesPerPixel=3`,
-`BitsPerSample=8/8/8`, `PlanarConfiguration=1`), so encoding is just a TIFF
-header + single strip + IFD wrapped around the existing pixel buffer, with
-zero pixel conversion. Always lossless — `EncodeOptions.Quality` is ignored,
+member). No native dependency was needed either: `DecodedImage`'s interleaved
+buffer already matches TIFF's baseline chunky-RGB layout
+(`PhotometricInterpretation=RGB`, `SamplesPerPixel=3`, `BitsPerSample=8/8/8` or
+`16/16/16`, `PlanarConfiguration=1`), so encoding is just a TIFF header +
+single strip + IFD wrapped around the existing samples (little-endian at
+16 bits). An image whose samples take about 2 GB or more (357.9 MP at 16 bits)
+is refused with an error. Always lossless — `EncodeOptions.Quality` is ignored,
 same as PNG.
 
 ### `Mige.Codecs.Jpegli`
@@ -324,8 +337,9 @@ Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
 `JpegXlImageEncoder` claims the `"jxl"` output format (opt-in via
 `--format jxl`) and produces JPEG XL bytes using
 [libjxl](https://github.com/libjxl/libjxl)'s `cjxl` command-line encoder.
-`DecodedImage`'s RGB24 buffer is written to a temporary binary PPM (P6),
-which `cjxl` accepts, then `cjxl -q <N> <in>.ppm <out>.jxl` is run. The
+`DecodedImage`'s buffer is written to a temporary binary PPM (P6; a 16-bit
+image with maxval 65535), which `cjxl` accepts, then
+`cjxl -q <N> <in>.ppm <out>.jxl` is run. The
 resulting JXL bytes are read back and the temp files cleaned up;
 `EncodeOptions.Quality` maps to cjxl's 1–100 quality scale, where 100 is
 lossless.
@@ -353,8 +367,10 @@ backed by `aom` as the AV1 codec. `avifenc` doesn't accept raw PPM input, so
 `Mige.Codecs.Common.PngImageEncoder` (one of avifenc's supported input
 formats), then `avifenc --qcolor <N> --qalpha <N> <in>.png <out>.avif` is
 run on it (`EncodeOptions.Quality`, 0–100, maps directly onto avifenc's own
-0–100 quality scale, where 100 is lossless), and the resulting AVIF bytes are
-read back and the temp files cleaned up.
+0–100 quality scale; 100 is the highest quality, but not lossless, because the
+RGB to YUV conversion rounds, at 8 bits too), and the resulting AVIF bytes are
+read back and the temp files cleaned up. For a 16-bit image the PNG has 16 bits
+and `--depth 12` is added, 12 being the most AVIF holds.
 
 mige doesn't build or bundle libavif in-repo — see **"Getting AVIF
 support"** below for how an `avifenc` binary is fetched/built, and where
@@ -417,17 +433,21 @@ Linux/macOS, `cmake` is required on PATH.
 ### `Mige.Cli`
 
 ```
-mige <input> <output> [--format <fmt>] [--gpu auto|cuda|opencl|off]
-     [--xmp-develop] [--exposure <stops>] [--recover-highlights]
-     [--linear-negative-exposure] [--set Name=value]... [--look-dir <dir>]...
-mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--gpu <mode>] [render options]
-mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>] [render options]
+mige <input> <output> [--format <fmt>] [--bit-depth 8|16]
+     [--gpu auto|cuda|opencl|off] [--xmp-develop] [--exposure <stops>]
+     [--recover-highlights] [--linear-negative-exposure] [--set Name=value]...
+     [--look-dir <dir>]...
+mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]
+     [--gpu <mode>] [render options]
+mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]
+     [--gpu <mode>] [render options]
 ```
 
 Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
 jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,
 then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension.
+`--bit-depth 16` keeps more than 8 bits per channel; see **Bit depth** below.
 `--gpu` (every mode, default `auto`) picks where DNG colour rendering runs:
 `auto` tries CUDA then OpenCL and otherwise uses the CPU, `off` is CPU only.
 The Camera Raw options are described under **Camera Raw settings**.
@@ -457,7 +477,32 @@ JIT), so a DNG costs one more `Prepare` and, on each side (CPU and GPU), about
 that needed no more device memory ran out of it), `declined` (another profile
 the GPU backend does not take), `failed`, `unreadable`, or `not a DNG`. A GPU
 render that fell back to the CPU is never shown as a GPU time. The table is
-left out when no input is a DNG.
+left out when no input is a DNG. With `--bit-depth 16` the CPU time is that of
+the 16-bit render and the GPU cell is `- (8-bit only)`.
+
+#### Bit depth
+
+`--bit-depth 8|16` (every mode, default 8) sets the bits per channel. 16 means
+as many as the format holds, up to 16:
+
+| Format | `--bit-depth 16` writes, from a DNG |
+|---|---|
+| `png`, `tif`/`tiff`, `jxl` | 16 bits |
+| `avif` | 12 bits, the most it holds, with one note per run |
+| `jpg`/`jpeg`, `webp`, `jpegli` | nothing: a usage error (exit 2) before any file is decoded |
+
+- **Only DNGs render at 16 bits.** Every other source (JPEG, PNG, WebP, HEIC,
+  non-DNG raws) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
+  converted, to an 8-bit file, with a note that names it.
+- **16-bit renders run on the CPU**, whatever `--gpu` says, because dngSharp's
+  GPU backend returns 8 bits only. With `--gpu` not `off`, one note per run says
+  so.
+- **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
+  with one note that lists them, and the others as in the table.
+- The colours are the same sRGB as at 8 bits; there is no wide gamut or HDR.
+- Not measured yet: the time and memory of 16-bit conversions. The depth of the
+  files `avifenc` and `cjxl` write has not been checked yet either, only what
+  Mige hands them.
 
 ## Camera Raw settings
 
@@ -777,7 +822,8 @@ detail modifier and parametric split names, `ConvertToGrayscale`, the B&W mix
 and the M9 modifiers (`CameraRawSet`).
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
-(`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders,
+(`--gpu auto`) and falls back to the CPU per file (16-bit renders always run on
+the CPU, see **Bit depth**). Exposure, the tone sliders,
 the parametric and master point curves, Vibrance, Saturation, HSL, white
 balance and the look are part of the colour render and work on both;
 grayscale and the B&W mix are a look-table edit and work on both too;
@@ -800,6 +846,9 @@ coefficients; see [`docs/develop-fit.md`](docs/develop-fit.md).
    `EncoderRegistry.Default` (or a custom registry, for library consumers who
    don't want the shared default) wherever your host app starts up — e.g.
    `Mige.Cli`'s `Program.RegisterBuiltIns()`.
+
+An encoder that can write more than 8 bits per channel says so in
+`MaxBitDepth`.
 
 No changes to `Mige.Core`, `ImageConverter`, or existing codec projects are
 needed to add a new format.

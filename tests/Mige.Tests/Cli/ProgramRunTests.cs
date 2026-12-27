@@ -1,0 +1,260 @@
+using System.Collections.Concurrent;
+using DngSharp.Dng.Sdk.Render;
+using Mige.Cli;
+using Mige.Codecs.Dng;
+using Mige.Core;
+using Mige.Tests.Support;
+
+namespace Mige.Tests.Cli;
+
+/// <summary>Tests that replace the console, which the whole process shares, run alone.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ConsoleCollection
+{
+    public const string Name = "console";
+}
+
+/// <summary>What the command line makes the converters do, with fake codecs.</summary>
+[Collection(ConsoleCollection.Name)]
+public sealed class ProgramRunTests : IDisposable
+{
+    private const string AvifNote = "note: avif holds at most 12 bits per channel; writing at most 12";
+    private readonly string _dir = Directory.CreateTempSubdirectory().FullName;
+    private readonly DecoderRegistry _decoders = new();
+    private readonly EncoderRegistry _encoders = new();
+    private readonly TextWriter _out = Console.Out, _error = Console.Error;
+    private readonly StringWriter _stdout = new(), _stderr = new();
+
+    public ProgramRunTests()
+    {
+        _encoders.Register(new Encoder("jpg", 8));
+        _encoders.Register(new Encoder("webp", 8));
+        _encoders.Register(new Encoder("png", 16));
+        _encoders.Register(new Encoder("avif", 12));
+        Console.SetOut(_stdout); // a synchronized wrapper
+        Console.SetError(_stderr);
+    }
+
+    public void Dispose()
+    {
+        Console.SetOut(_out);
+        Console.SetError(_error);
+        Directory.Delete(_dir, true);
+    }
+
+    /// <summary>Holds each decode until <paramref name="meet"/> run at once, and fails when they never do.</summary>
+    private sealed class Decoder(int depth = 16, int meet = 1) : IImageDecoder
+    {
+        private readonly Barrier _meeting = new(meet);
+        private int _running, _mostAtOnce;
+        public readonly ConcurrentQueue<int> Requested = [];
+        public int MostAtOnce => _mostAtOnce;
+        public string Name => "Fake";
+        public bool CanDecode(string path) => path.EndsWith(".src");
+        public bool CanDecode(ReadOnlySpan<byte> header) => false;
+        public DecodedImage Decode(Stream stream) => throw new InvalidOperationException("the context was not passed");
+
+        public DecodedImage Decode(Stream stream, DecodeContext context)
+        {
+            Requested.Enqueue(context.BitDepth);
+            int now = Interlocked.Increment(ref _running), most;
+            while (now > (most = Volatile.Read(ref _mostAtOnce)) && Interlocked.CompareExchange(ref _mostAtOnce, now, most) != most) { }
+            try
+            {
+                if (!_meeting.SignalAndWait(TimeSpan.FromSeconds(10))) throw new InvalidOperationException("too few conversions at once");
+                return Math.Min(depth, context.BitDepth) == 16 ? new(1, 1, new ushort[3]) : new(1, 1, new byte[3]);
+            }
+            finally { Interlocked.Decrement(ref _running); }
+        }
+    }
+
+    /// <summary>Writes the depth of the image it is given as its only byte.</summary>
+    private sealed class Encoder(string format, int maxBitDepth) : IImageEncoder
+    {
+        public string Name => format;
+        public int MaxBitDepth => maxBitDepth;
+        public bool CanEncode(string f) => f.Equals(format, StringComparison.OrdinalIgnoreCase);
+        public byte[] Encode(DecodedImage image, EncodeOptions options) => [(byte)image.BitDepth];
+    }
+
+    /// <summary>A stand-in for the GPU.</summary>
+    private sealed class Device : IRenderBackend
+    {
+        public int Renders;
+        public string Name => "Fake";
+        public bool CanRender(PreparedNegative n, RenderSettings s) => true;
+
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
+        {
+            Renders++;
+            return DngRenderer.RenderRgb8(n, s);
+        }
+    }
+
+    private Decoder Use(int depth = 16, int meet = 1)
+    {
+        var decoder = new Decoder(depth, meet);
+        _decoders.Register(decoder);
+        return decoder;
+    }
+
+    private string At(string name) => Path.Combine(_dir, name);
+
+    private void Inputs(int count)
+    {
+        for (int i = 0; i < count; i++) File.WriteAllBytes(At($"{i}.src"), [1]);
+    }
+
+    private Task<int> Run(params string[] args) => Program.RunAsync(args, _decoders, _encoders, renderWarmUp: TimeSpan.Zero);
+
+    // The usage text also holds option names, so only whole lines are looked for.
+    private string[] Lines(string start) =>
+        [.. _stderr.ToString().Split(['\r', '\n']).Where(l => l.StartsWith(start, StringComparison.Ordinal))];
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(8, "--bit-depth", "8")]
+    [InlineData(16, "--bit-depth", "16")]
+    public async Task A_single_file_is_converted_at_the_depth_asked_for(int expected, params string[] option)
+    {
+        var decoder = Use();
+        Inputs(1);
+
+        Assert.Equal(0, await Run([At("0.src"), At("0.png"), .. option]));
+
+        Assert.Equal([expected], decoder.Requested);
+        Assert.Equal([(byte)expected], File.ReadAllBytes(At("0.png")));
+        Assert.Empty(_stderr.ToString());
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16, "--bit-depth", "16")]
+    public async Task A_batch_is_converted_at_the_depth_asked_for(int expected, params string[] option)
+    {
+        var decoder = Use();
+        Inputs(3);
+
+        Assert.Equal(0, await Run([At("*.src"), "--format", "png", "--jobs", "1", .. option]));
+
+        Assert.Equal([expected, expected, expected], decoder.Requested);
+        Assert.Empty(_stderr.ToString());
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1, "--jobs", "1")]
+    [InlineData(3, "--jobs", "3")]
+    public async Task A_batch_converts_as_many_files_at_once_as_asked_for(int expected, params string[] option)
+    {
+        var decoder = Use(meet: expected);
+        Inputs(6);
+
+        Assert.Equal(0, await Run([At("*.src"), "--format", "png", .. option]));
+
+        Assert.Equal(expected, decoder.MostAtOnce);
+        Assert.Equal(6, decoder.Requested.Count);
+    }
+
+    [Theory]
+    [InlineData("0.src", "0.jpg")]
+    [InlineData("0.src", "0.png", "--format", "JPG")]
+    [InlineData("*.src", "--format", "jpg")]
+    public async Task Sixteen_bits_to_an_8_bit_format_is_a_usage_error(string input, params string[] rest)
+    {
+        var decoder = Use();
+        Inputs(2);
+        if (!rest[0].StartsWith('-')) rest[0] = At(rest[0]);
+
+        Assert.Equal(2, await Run(["--bit-depth", "16", At(input), .. rest]));
+
+        // The formats named are those of this test's registry.
+        Assert.Equal(["error: --bit-depth 16 needs a format that holds more than 8 bits (png, avif), not jpg"], Lines("error:"));
+        Assert.NotEmpty(Lines("usage:"));
+        Assert.Empty(decoder.Requested);
+        Assert.Equal(2, Directory.GetFiles(_dir).Length);
+    }
+
+    [Fact]
+    public async Task A_bad_depth_is_a_usage_error()
+    {
+        Assert.Equal(2, await Run("0.src", "0.png", "--bit-depth", "12"));
+        Assert.Equal(["error: --bit-depth requires 8 or 16, e.g. --bit-depth 16"], Lines("error:"));
+        Assert.NotEmpty(Lines("usage:"));
+    }
+
+    [Fact]
+    public async Task The_avif_limit_is_noted_once_per_run()
+    {
+        Use();
+        Inputs(3);
+
+        Assert.Equal(0, await Run(At("0.src"), At("single.avif"), "--bit-depth", "16"));
+        Assert.Equal([AvifNote], Lines("note:"));
+
+        Assert.Equal(0, await Run(At("*.src"), "--format", "avif", "--bit-depth", "16"));
+        Assert.Equal([AvifNote, AvifNote], Lines("note:"));
+    }
+
+    [Fact]
+    public async Task An_8_bit_source_is_noted_in_every_mode()
+    {
+        Use(depth: 8);
+        Inputs(1);
+        const string note = "note: 0.src: decoded at 8 bits, so the output is 8-bit";
+
+        Assert.Equal(0, await Run(At("0.src"), At("single.png"), "--bit-depth", "16"));
+        Assert.Equal([note], Lines("note:"));
+
+        Assert.Equal(0, await Run(At("*.src"), "--format", "png", "--bit-depth", "16"));
+        Assert.Equal([note, note], Lines("note:"));
+
+        // Both deep formats decode the file, but one note tells it.
+        Assert.Equal(0, await Run("benchmark", At("0.src"), "--output-dir", At("bench"), "--bit-depth", "16"));
+        Assert.Equal(3, Lines(note).Length);
+    }
+
+    [Fact]
+    public async Task A_benchmark_converts_each_format_as_deep_as_it_goes()
+    {
+        var decoder = Use();
+        Inputs(2);
+
+        Assert.Equal(0, await Run("benchmark", At("*.src"), "--output-dir", At("bench"), "--bit-depth", "16"));
+
+        Assert.Equal([8, 16, 8, 16, 8, 16, 8, 16], decoder.Requested); // jpg, png, webp, avif of each input
+        Assert.Equal(["note: benchmarked at 8 bits, the most they hold: jpg, webp", AvifNote], Lines("note:"));
+    }
+
+    [Fact]
+    public async Task A_benchmark_uses_8_bits_by_default()
+    {
+        var decoder = Use();
+        Inputs(1);
+
+        Assert.Equal(0, await Run("benchmark", At("0.src"), "--output-dir", At("bench")));
+
+        Assert.Equal([8, 8, 8, 8], decoder.Requested);
+        Assert.Empty(_stderr.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_benchmark_times_the_render_at_the_depth_asked_for(bool sixteen)
+    {
+        var device = new Device();
+        _decoders.Register(new DngImageDecoder(device));
+        File.WriteAllBytes(At("a.dng"), SyntheticDng.LinearRaw(8, 8, [.. Enumerable.Range(0, 8 * 8 * 3).Select(i => (ushort)(i * 300))]));
+
+        string[] option = sixteen ? ["--bit-depth", "16"] : [];
+        Assert.Equal(0, await Run(["benchmark", At("a.dng"), "--output-dir", At("bench"), .. option]));
+
+        string text = _stdout.ToString();
+        Assert.Equal(sixteen, text.Contains("- (8-bit only)"));
+        Assert.Equal(sixteen, text.Contains("DNG colour render only at 16 bits (no decode"));
+        Assert.Equal(!sixteen, text.Contains("DNG colour render only (no decode"));
+        // Conversions to the 8-bit formats use the device at either depth.
+        Assert.Equal(sixteen ? 2 : 4 + 1 + RenderBenchmark.Repeats, device.Renders);
+    }
+}

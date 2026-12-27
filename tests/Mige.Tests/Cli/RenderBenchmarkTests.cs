@@ -148,6 +148,32 @@ public class RenderBenchmarkTests
     }
 
     [Fact]
+    public void Sixteen_bit_benchmark_times_the_16_bit_render_and_skips_the_GPU()
+    {
+        var device = new FakeDevice();
+        using var gpu = device.Backend();
+
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero, bitDepth: 16);
+
+        Assert.NotNull(times.Cpu);
+        Assert.Equal((null, "8-bit only"), (times.Gpu, times.GpuReason));
+        Assert.Equal("- (8-bit only)", RenderBenchmark.Row("a.dng", times)[2]);
+        Assert.Empty(device.Seen);
+        Assert.Equal("8-bit only", RenderBenchmark.Measure(Negative(), Settings, null, Assert.Fail, TimeSpan.Zero, 16).GpuReason);
+    }
+
+    [Theory]
+    [InlineData(8, "RenderRgb8")]
+    [InlineData(16, "RenderRgb16")]
+    public void Cpu_column_times_the_render_of_the_depth(int bitDepth, string render)
+    {
+        // Without tone mapping either render fails, with a message that names it.
+        var notes = new List<string>();
+        RenderBenchmark.Measure(Negative(), Settings with { ToneMapToSdr = false }, null, notes.Add, TimeSpan.Zero, bitDepth);
+        Assert.Contains($"{render} requires", Assert.Single(notes));
+    }
+
+    [Fact]
     public void No_device_is_named()
     {
         using var gpu = new GpuDngRenderBackend(() => null, null);

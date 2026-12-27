@@ -19,7 +19,7 @@ internal sealed record RenderTimes(TimeSpan? Cpu, TimeSpan? Gpu, string? GpuReas
 
 /// <summary>
 /// Times the DNG colour render on the CPU and on the GPU for benchmark mode, with the settings the
-/// conversion renders with. Only the render call is timed (on the GPU with its upload and download), not
+/// conversion renders with. At 16 bits the GPU side is left out, since it returns 8 bits only. Only the render call is timed (on the GPU with its upload and download), not
 /// <see cref="DngDevelop.Prepare(Stream)"/>, rotation, post-render steps or encoding. Each side renders
 /// untimed for <see cref="WarmUp"/>, at least once, for device start-up, kernel compilation and the JIT, then
 /// <see cref="Repeats"/> times for the median.
@@ -61,7 +61,8 @@ internal static class RenderBenchmark
     /// <param name="decoders">Where the conversion finds its decoder; only a <see cref="DngImageDecoder"/> has a colour render to time.</param>
     /// <param name="note">Receives why a render that was tried failed.</param>
     /// <param name="warmUp">Null for <see cref="WarmUp"/>.</param>
-    internal static RenderTimes Measure(string path, DecoderRegistry decoders, Action<string> note, TimeSpan? warmUp = null)
+    /// <param name="bitDepth">The depth to render at, 8 or 16.</param>
+    internal static RenderTimes Measure(string path, DecoderRegistry decoders, Action<string> note, TimeSpan? warmUp = null, int bitDepth = 8)
     {
         string reason = "unreadable";
         try
@@ -73,7 +74,7 @@ internal static class RenderBenchmark
             var (negative, settings, options) = dng.Load(stream, new DecodeContext(Path.GetFullPath(path)), _ => { });
             reason = Failed;
             var plan = DngDevelop.Plan(negative, settings, options);
-            return Measure(plan.Negative, plan.Settings, dng.RenderBackend, message => note($"{Path.GetFileName(path)}: {message}"), warmUp);
+            return Measure(plan.Negative, plan.Settings, dng.RenderBackend, message => note($"{Path.GetFileName(path)}: {message}"), warmUp, bitDepth);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -83,12 +84,13 @@ internal static class RenderBenchmark
     }
 
     /// <summary>Times the renders of a prepared negative, which is not changed. A side that fails does not lose the other's time.</summary>
-    internal static RenderTimes Measure(PreparedNegative negative, RenderSettings settings, IRenderBackend? gpu, Action<string> note, TimeSpan? warmUp = null)
+    internal static RenderTimes Measure(PreparedNegative negative, RenderSettings settings, IRenderBackend? gpu, Action<string> note, TimeSpan? warmUp = null, int bitDepth = 8)
     {
-        var (gpuTime, gpuReason) = MeasureGpu(negative, settings, gpu, note, warmUp ?? WarmUp);
+        var (gpuTime, gpuReason) = bitDepth == 16 ? (null, "8-bit only") : MeasureGpu(negative, settings, gpu, note, warmUp ?? WarmUp);
+        Func<Array> render = bitDepth == 16 ? () => DngRenderer.RenderRgb16(negative, settings) : () => DngRenderer.RenderRgb8(negative, settings);
         try
         {
-            return new RenderTimes(MedianTime(() => DngRenderer.RenderRgb8(negative, settings), warmUp ?? WarmUp), gpuTime, gpuReason);
+            return new RenderTimes(MedianTime(render, warmUp ?? WarmUp), gpuTime, gpuReason);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -117,7 +119,7 @@ internal static class RenderBenchmark
         }
     }
 
-    private static TimeSpan MedianTime(Func<byte[]> render, TimeSpan warmUp)
+    private static TimeSpan MedianTime(Func<Array> render, TimeSpan warmUp)
     {
         long start = Stopwatch.GetTimestamp();
         do render();

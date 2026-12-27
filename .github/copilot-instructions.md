@@ -54,8 +54,9 @@ allocates. Treat `H:\git\dngSharp` as
 in it (read other versions with `git show <tag>:<path>`).
 
 `DngImageDecoder` must render through dngSharp's public `DngRenderer`
-(`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8` →
-`OrientedImage.Rotate`), not by re-wiring dngSharp's pipeline stages itself:
+(`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8`, or
+`DngRenderer.RenderRgb16` for 16-bit output → `OrientedImage.Rotate`), not by
+re-wiring dngSharp's pipeline stages itself:
 `DngRenderer` is what dngSharp validates against native `dng_validate`. To
 check a change, run `dotnet test Mige.slnx` with the dngSharp checkout
 present: it renders the 31 golden samples (14 DNG SDK + 17 synthetic) on the CPU
@@ -63,7 +64,8 @@ and (with a device) the GPU and diffs both against dngSharp's native renders
 (`tests\golden\<sample>\rendered.tif`): within 1 code on all except
 `24_synthetic_triple_illuminant` (within 4); GPU-vs-CPU parity is also
 checked on 5 samples within 2 codes. With no `--gpu` option Mige renders on the GPU when one is available
-(default `auto`), falling back to the CPU.
+(default `auto`), falling back to the CPU. 16-bit renders (`--bit-depth 16`)
+always run on the CPU and never call the backend, which returns 8 bits only.
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
 conversion fail: no device, a declined file (`CanRender` false) or a GPU
@@ -129,7 +131,15 @@ It plugs into one of four places, the first three of which run on both backends:
    Highlights/Shadows, colour grading, vignette, grain). CPU only. Post steps
    take their place from `DevelopRenderer.PostStepOrder`, the one list that
    orders them; a new step is inserted at its place there. A step never mutates
-   its input and parallelises over rows (`Parallel.For`). The shared helpers:
+   its input and parallelises over rows (`Parallel.For`). It takes 8-bit and
+   16-bit images and returns the depth it was given: read and write pixels
+   through `PostPixels`/`Luma`, or with one kernel generic over the sample and
+   `ISample<T>` (`Sample8`, `Sample16` in `Develop/Post/Samples.cs`), chosen
+   once by `DecodedImage.BitDepth`, with no delegate or interface call per
+   sample. Nothing on the way may go through 8 bits, and 8-bit output must stay
+   byte-identical (`EightBitOutputTests` holds the hashes; never update one to
+   make a refactoring pass). Add a new step to `PostStepCases`, which runs it at
+   both depths. The shared helpers:
    `PostPixels` (`Develop/Post`: float planes, Rec.709 luma, the luma change
    added to R, G and B, size scaling by `max(W,H)/6000`, slider reading with
    clamp-and-note), `GuidedFilter` (the edge-aware filter; guide and input the
@@ -311,6 +321,17 @@ copyleft dependency.
   knob every encoder maps onto its own tool's quality flag (e.g. jpegli's
   `--quality`, avifenc's `--qcolor`/`--qalpha`) — reuse this convention
   rather than adding per-codec quality types.
+- **Bit depth**: `DecodedImage` holds 8-bit (`Pixels`) or 16-bit (`Pixels16`)
+  samples, and reading the wrong one throws. `EncodeOptions.BitDepth` (8 or 16)
+  reaches the decoder in `DecodeContext.BitDepth`; a decoder that cannot give 16
+  returns an 8-bit image, never a padded one, and `ImageConverter` notes it. An
+  encoder states its limit in `IImageEncoder.MaxBitDepth` (default 8); with more
+  than 8 it must accept 16-bit images and reduce them itself (AVIF to 12). The
+  CLI's `BitDepthOption.Check` reads that limit, so a new format needs only its
+  entry in `Program.BuiltInFormats`.
+- **CLI options** that change how files are converted are tested through
+  `Program.RunAsync` with fake codecs (`ProgramRunTests`), so a parsed value that
+  never reaches the converter fails a test.
 - **`Mige.Codecs.Common`** holds the SkiaSharp-based encoders (jpg/png/webp)
   and is also referenced by other codec projects that need a throwaway
   intermediate format — e.g. `Mige.Codecs.Avif` reuses its `PngImageEncoder`

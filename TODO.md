@@ -173,9 +173,18 @@ items), which the 266-file reference set does not have.
 
 ## 4. Output model and CLI
 
-- [ ] **16-bit output.** `DngRenderer.RenderRgb16` gives 16-bit sRGB, but
-  `DecodedImage` is fixed at RGB24; a 16-bit variant would let PNG, TIFF,
-  AVIF and JPEG XL keep the precision of raw sources.
+- [ ] **16-bit output.** Implemented: `--bit-depth 16` renders DNGs at 16 bits
+  on the CPU and writes PNG, TIFF and JPEG XL at 16 bits and AVIF at 12; 8-bit
+  sources are converted with a note (user decisions, 2026-12-27). Open until it
+  is verified (Task 9 of `docs/superpowers/plans/2026-12-27-16-bit-output.md`,
+  heavy runs, when the PC is ready): the full test gate, 8-bit output identical
+  on the golden samples, the depth of real `avifenc` and `cjxl` files, 8-bit
+  speed before and after, and the time and peak memory of 16-bit conversions.
+- [ ] **16-bit LibRaw raws** (the cheapest next source): `dcraw_emu -6` writes
+  16-bit output; `ReadPpm` would have to accept maxval 65535, big-endian.
+- [ ] **16-bit PNG input, and HEIC over 8 bits:** `SkiaImageReader` needs a
+  16-bit path. Whether `heif-dec` writes a 16-bit PNG for such files is not
+  checked. JPEG, WebP, GIF and BMP inputs stay at 8 bits.
 - [ ] **Wide gamut / HDR.** `RenderLinear` and `DngRenderer.IsHdrOutput` give
   linear float output for HDR profiles and P3/Rec.2020 primaries. Needs
   `DecodedImage` to carry a colour space and the AVIF/JXL encoders to tag it
@@ -227,7 +236,8 @@ ignore").
 - **GPU:** `Mige.Codecs.Dng.Gpu` with per-file CPU fallback, `--gpu
   auto|cuda|opencl|off` (default `auto`), GPU-vs-CPU parity tests.
 - **CLI options:** `--exposure`, `--recover-highlights`,
-  `--linear-negative-exposure`, `--xmp-develop`, `--set`, `--look-dir`.
+  `--linear-negative-exposure`, `--xmp-develop`, `--set`, `--look-dir`,
+  `--jobs`, `--bit-depth`.
 - **Camera Raw develop (M2–M11):** every slider in the table below is applied,
   with "never silently ignore" reporting closed over the 266 reference DNGs
   (`CameraRawClosureTests`). Fitted so far: tone (M4, refitted in M11 Parts B,
