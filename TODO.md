@@ -132,6 +132,28 @@ items), which the 266-file reference set does not have.
   (benchmarks, several formats).
 - [ ] HDR profiles always render on the CPU (`CanRender` declines them);
   upstream item if HDR files become common.
+- [ ] **Audit every image transformation for unsafe code, shared memory and
+  intrinsics** (requested by the user, 2026-12-26). An analysis first: list
+  each transformation, measure it, and rank the opportunities; each change
+  worth making becomes its own item.
+  - Scope: everything that reads or writes pixels. The post steps (crop,
+    channel curves, detail, local, colour grading, vignette, grain and the
+    `PostPixels`/`Luma` conversions), the white-balance gains and Stage 3
+    copies, look-table building, and the decoders' and encoders' pixel copies.
+    dngSharp's own stages are read only: findings there are upstream offers.
+  - **Intrinsics:** only `GaussianBlur`, `GuidedFilter` and `DehazeStep` use
+    `Vector<T>` today; the other `Parallel.For` pixel loops are scalar. Weigh
+    `Vector<T>` against `Vector256`/`Vector512` and FMA. FMA and reordered sums
+    change the rounding, so say which steps can stay bit-identical.
+  - **Unsafe code:** only `SkiaBitmapFactory` and `SkiaImageReader` use it.
+    Measure what bounds checks cost before proposing more, and try spans and
+    `MemoryMarshal`/`Unsafe` first.
+  - **Shared memory:** copies between stages that could share a buffer; pooled
+    or lent buffers beyond `PlaneScratch`; and memory-mapped or piped data in
+    place of the temporary files handed to the external codecs (`cjpegli`,
+    `avifenc`, `cjxl`, `heif-dec`, `dcraw_emu`), where the tool accepts it.
+  - For each: time and allocations at 24 and 60 MP in a Release build, share
+    of a whole conversion, expected gain, risk, and how to test it.
 
 ## 4. Output model and CLI
 
