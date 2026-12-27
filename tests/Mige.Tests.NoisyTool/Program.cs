@@ -1,6 +1,14 @@
 using System.Diagnostics;
 
-// Takes any arguments, writes more than a pipe holds (4 KB on Windows, 64 KB on Linux) to the normal output
+// "<in> <out>", with a real input: copies it, as heif-dec would write the decoded image. The test gives the
+// image to be "decoded" as the input.
+if (args is [var input, var output] && new FileInfo(input).Length > 1)
+{
+    File.Copy(input, output);
+    return 0;
+}
+
+// Otherwise: takes any arguments, writes more than a pipe holds (4 KB on Windows, 64 KB on Linux) to the normal output
 // and then to the error output, and fails with exit code 3.
 
 // A caller that does not read both leaves this process blocked in a write: it then ends itself, so that

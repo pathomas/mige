@@ -62,6 +62,26 @@ public sealed class ExternalToolTests
         }
     }
 
+    [Fact]
+    public void A_heic_is_not_turned_again()
+    {
+        // heif-dec has already turned the pixels, so an orientation still in its file must not count.
+        // A JPEG stands in for its PNG: Skia does not report the orientation of a PNG today.
+        byte[] decoded = OrientedImages.Create("jpg", 37, 21, 6);
+        HeifDecLocator.ExplicitPath = NoisyTool;
+        try
+        {
+            DecodedImage image = new HeifImageDecoder().Decode(new MemoryStream(decoded));
+
+            Assert.Equal((37, 21), (image.Width, image.Height));
+            Assert.Equal("RG/BW", OrientedImages.Corners(image));
+        }
+        finally
+        {
+            HeifDecLocator.ExplicitPath = null;
+        }
+    }
+
     /// <summary>What the codec throws with <paramref name="tool"/> as its tool.</summary>
     private static async Task<Exception?> Run(string codec, string tool)
     {

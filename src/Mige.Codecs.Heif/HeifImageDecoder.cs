@@ -68,7 +68,9 @@ public sealed class HeifImageDecoder : IImageDecoder
             RunHeifDec(heifDec, inPath, outPath);
 
             using var pngStream = new FileStream(outPath, FileMode.Open, FileAccess.Read);
-            return SkiaImageReader.DecodeToRgb24(pngStream);
+            // heif-dec writes the pixels upright. It also copies the EXIF data, normally with the orientation reset,
+            // but an orientation left in the PNG must not turn the image a second time.
+            return SkiaImageReader.DecodeToRgb24(pngStream, applyOrientation: false);
         }
         finally
         {

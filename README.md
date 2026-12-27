@@ -190,7 +190,8 @@ and decodes via [libheif](https://github.com/strukturag/libheif)'s `heif-dec`
 sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
 → temp file → `heif-dec <in> <out.png>` → PNG bytes →
 `Mige.Codecs.Common.SkiaImageReader.DecodeToRgb24` (a small shared SkiaSharp
-helper) → RGB24 `DecodedImage`.
+helper) → RGB24 `DecodedImage`. `heif-dec` turns the image as the file says, so
+an EXIF orientation is not applied a second time.
 
 **This codec is decode-only, on purpose.** HEIC *encoding* needs the x265
 HEVC encoder (GPL-2.0-or-later); to keep mige's dependency licensing
@@ -270,6 +271,11 @@ Deliberately does **not** claim `.tif`/`.tiff` — those stay with
 `Mige.Codecs.Dng`'s `DngImageDecoder`, preserving the existing
 decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's
 `SKBitmap.Decode` behavior); no animated-GIF support.
+
+A JPEG or WebP with an EXIF orientation (a photo taken with the phone turned) is
+turned or mirrored upright, so the output's width and height can be swapped
+against the stored ones. The output carries no EXIF data. An orientation in a
+PNG (rare) is not applied, because SkiaSharp does not report it.
 
 Also includes `TiffImageEncoder`, a hand-written baseline/uncompressed TIFF
 6.0 writer for the `"tif"`/`"tiff"` output formats — **not** SkiaSharp-based,

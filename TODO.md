@@ -186,10 +186,11 @@ items), which the 266-file reference set does not have.
   blocked forever. `ExternalTool` (Mige.Core) now reads both at the same time, and
   a path that is not a program is the codec's own exception, no longer a
   `Win32Exception`. Found by the audit.
-- [ ] **JPEG, WebP and HEIC input: EXIF orientation.** `SkiaImageReader` ignores
-  it and no encoder writes metadata, so a turned phone photo comes out sideways.
-  Found by the audit; `heif-dec` may already turn the image, so do not turn it
-  twice.
+- [x] **JPEG and WebP input: EXIF orientation.** `SkiaImageReader` ignored it and
+  no encoder writes metadata, so a turned phone photo came out sideways. All
+  eight orientations are applied now. HEIC was right already: `heif-dec` turns the
+  image itself, so its PNG is never turned again. Not covered: an orientation in
+  a PNG, which SkiaSharp 4.148.0 does not report. Found by the audit.
 
 ## 4. Output model and CLI
 
