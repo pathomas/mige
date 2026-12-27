@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using DngSharp.Dng.Sdk.Container;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Primitives;
@@ -55,7 +56,8 @@ public static class DngDevelop
     /// <summary>
     /// Plans and renders <paramref name="negative"/> with <paramref name="settings"/>: the colour render
     /// on <paramref name="backend"/> when it accepts the plan (falling back to the CPU, with a note, when
-    /// it fails), otherwise on the CPU; then orientation, then the plan's post-render steps.
+    /// it fails), otherwise on the CPU; then orientation, then the plan's post-render steps. A 16-bit
+    /// render always runs on the CPU.
     /// <paramref name="negative"/> is not changed, so it can be rendered again.
     /// </summary>
     /// <param name="negative">From <see cref="Prepare"/>.</param>
@@ -65,18 +67,25 @@ public static class DngDevelop
     /// <see cref="DevelopSettings.Empty"/> renders with the overrides alone.
     /// </param>
     /// <param name="options">Render and develop options.</param>
-    /// <param name="backend">Optional accelerated backend tried before the CPU.</param>
+    /// <param name="backend">
+    /// Optional accelerated backend tried before the CPU. Not used at 16 bits, which it cannot return; the
+    /// caller says so if that matters (<see cref="DngImageDecoder"/> does).
+    /// </param>
     /// <param name="note">
     /// Receives non-fatal notes (mask warnings, the plan's notes, unapplied and unrecognised settings,
     /// GPU fallback, post-step notes), unprefixed and possibly repeated.
     /// </param>
+    /// <param name="bitDepth">The bits per sample of the returned image, 8 or 16.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bitDepth"/> is neither 8 nor 16.</exception>
     /// <exception cref="MigeConversionException">The file cannot be rendered.</exception>
-    public static DecodedImage Render(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options, IRenderBackend? backend, Action<string> note)
+    public static DecodedImage Render(
+        PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options, IRenderBackend? backend, Action<string> note, int bitDepth = 8)
     {
         ArgumentNullException.ThrowIfNull(negative);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(note);
+        if (bitDepth is not (8 or 16)) throw new ArgumentOutOfRangeException(nameof(bitDepth), bitDepth, "The bit depth must be 8 or 16.");
 
         if (negative.MaskWarning is { } maskWarning) note(maskWarning);
         if (negative.SemanticMaskWarning is { } semanticWarning) note(semanticWarning);
@@ -86,21 +95,39 @@ public static class DngDevelop
         if (plan.Unapplied.Count > 0) note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
         if (plan.Unrecognised.Count > 0) note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
 
-        byte[] rgb = RenderRgb8(plan.Negative, plan.Settings, backend, note);
-
         int width = (int)plan.Negative.Stage3.Bounds.W;
         int height = (int)plan.Negative.Stage3.Bounds.H;
         // Native dng_validate turns the final image upright for its Orientation
         // tag (or the XMP tiff:Orientation fallback); do the same, since the
         // encoders write no orientation metadata.
         var orientation = DngOrientation.FromTiff(plan.Negative.Orientation);
-        if (orientation.IsValid && plan.Negative.Orientation != 1)
+        bool turn = orientation.IsValid && plan.Negative.Orientation != 1;
+        DecodedImage image;
+        if (bitDepth == 16)
         {
-            (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
+            ushort[] rgb = RenderOnCpu(() => DngRenderer.RenderRgb16(plan.Negative, plan.Settings));
+            if (turn) (rgb, width, height) = Rotate16(rgb, width, height, orientation);
+            image = new DecodedImage(width, height, rgb);
+        }
+        else
+        {
+            byte[] rgb = RenderRgb8(plan.Negative, plan.Settings, backend, note);
+            if (turn) (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
+            image = new DecodedImage(width, height, rgb);
         }
 
         // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
-        return ApplyPostSteps(new DecodedImage(width, height, rgb), plan.PostSteps, note);
+        return ApplyPostSteps(image, plan.PostSteps, note);
+    }
+
+    /// <summary>
+    /// <see cref="OrientedImage.Rotate"/> for interleaved 16-bit RGB. That method moves whole pixels of any number
+    /// of one-byte planes, so each pixel goes through it as 6 planes, with its bytes left in memory order.
+    /// </summary>
+    internal static (ushort[] Pixels, int Width, int Height) Rotate16(ReadOnlySpan<ushort> pixels, int width, int height, DngOrientation orientation)
+    {
+        var (bytes, turnedWidth, turnedHeight) = OrientedImage.Rotate(MemoryMarshal.AsBytes(pixels), width, height, 6, orientation);
+        return (MemoryMarshal.Cast<byte, ushort>(bytes).ToArray(), turnedWidth, turnedHeight);
     }
 
     /// <summary>The plan <see cref="Render"/> executes: <paramref name="settings"/> with the overrides on top.</summary>
@@ -143,9 +170,14 @@ public static class DngDevelop
             }
         }
 
+        return RenderOnCpu(() => DngRenderer.RenderRgb8(prepared, settings));
+    }
+
+    private static T[] RenderOnCpu<T>(Func<T[]> render)
+    {
         try
         {
-            return DngRenderer.RenderRgb8(prepared, settings);
+            return render();
         }
         catch (Exception ex) when (DngImageDecoder.IsUnreadableFile(ex))
         {
