@@ -349,6 +349,10 @@ commands) and `scratchpad\m13heldprobe`.
 
 ## Batch-mode peak with PlaneScratch
 
+**Correction (2026-12-27):** batch mode then converted one file at a time, whatever the worker count (see
+`batch-performance-2026-12.md`). "N at once" below means N files one after another in one process, which is why the
+wall times grow in step with N. The comparison was not repeated with conversions that overlap.
+
 The question (M14): CLI batch mode runs ProcessorCount/2 conversions at once. The `PlaneScratch` scope of each keeps
 every plane returned to it on the thread that opened it, for the next rent of exactly the same length, until it is
 disposed after the last post step (as of `6604db4`; it now keeps at most 2); a rent on another thread just allocates.

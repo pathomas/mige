@@ -89,8 +89,9 @@ items), which the 266-file reference set does not have.
   lent from `PlaneScratch` too, bit-identical; a `--resume` refusal test for a
   changed `proxy-stage3` part; disposing a `PlaneScratch` scope out of order
   (last in, first out) throws.
-- [x] **Measure the batch-mode peak with `PlaneScratch`:** with 8 conversions
-  of a 61.6 MP file at once, with Clarity, Dehaze and local tone, a typical run
+- [x] **Measure the batch-mode peak with `PlaneScratch`:** (these runs, meant
+  as 8 at once, converted one file after another: see "Overlap in batch mode")
+  with 8 conversions of a 61.6 MP file, with Clarity, Dehaze and local tone, a typical run
   peaks about 1.8 GB higher with it: median private bytes 19.6 GB against
   17.8 GB, and 12 of 18 runs above the highest of the 14 without it. The rule
   for a change (higher by more than the spread between runs) is not met on the
@@ -120,12 +121,17 @@ items), which the 266-file reference set does not have.
   linearize and demosaic on the device for files with no opcode lists. Needs
   an upstream API that takes a Stage 1 image plus the prepared metadata, or a
   `DngRenderer.Prepare` overload with a GPU backend.
-- [ ] **Overlap in batch mode.** Renders are serialized behind one lock.
-  Measure GPU utilisation in a batch; if the device idles, use a small pool of
-  `GpuRenderPipeline`s sized from `GpuDevice.MemorySize` and the image size.
-  The pool must not rely on an out-of-memory exception: on Windows with a 12 GB
-  RTX 3060 a single 13 GiB buffer was granted 21 of 21 times, probably from
-  system memory, so exceeding device memory may slow a render rather than fail it.
+- [x] **Overlap in batch mode.** Measured: batch mode converted one file at a
+  time, whatever the worker count. It now converts two at once: 24 files of
+  about 24 MP in 24.1 s instead of 32.0, and 41.0 s instead of 52.9 with
+  `--xmp-develop` (peak 11.0 GB instead of 5.9). Four were 10-12% faster still,
+  but with 61.6 MP files they left under 6 GB free of 48. No pool of
+  pipelines: the device is busy 16-19% of the time, a pool could save at most
+  3%, and one of 2 with four conversions at once gained nothing. See
+  `docs/batch-performance-2026-12.md`.
+- [ ] **Finish the batch check on large files:** 61.6 MP files with develop
+  sliders, two at once against one. The PC crashed during that series; single
+  exploratory runs gave 53 s and 24.6 GB against 64 s and 18.3 GB.
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
@@ -170,8 +176,12 @@ items), which the 266-file reference set does not have.
   (CICP/ICC).
 - [ ] `--color-space srgb|adobergb|prophoto|p3|rec2020` →
   `RenderSettings.ColorSpace`, after the wide-gamut item (ICC tagging).
-- [ ] **Pass a `DngHost`** (threads, allocation) so batch conversion can bound
-  parallelism.
+- [x] **Pass a `DngHost`** (threads, allocation) so batch conversion can bound
+  parallelism. Measured, not done: with four conversions at once, 4 or 8
+  threads each gained at most 5% and lost up to 28%, with no clearly lower
+  peak, and 8 threads slow a single conversion by 12-15%. dngSharp never reads
+  `DngHost.Allocator`. The number of files at once bounds the memory. See
+  `docs/batch-performance-2026-12.md`.
 - [ ] **Camera Raw edits on non-DNG raws.** LibRaw's `dcraw_emu` ignores them.
   Route raws with a sidecar through the DNG path (raw → DNG in memory if
   dngSharp gains that, or Adobe DNG Converter where installed), or apply only

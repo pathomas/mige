@@ -1,0 +1,120 @@
+# Batch performance (December 2026)
+
+Two TODO items were measured: overlapping GPU renders in batch mode, and passing a `DngHost` to bound the threads of
+a conversion. Neither pays. The measurement found something else: **batch mode converted one file at a time**. It
+now converts two at once, which takes 22 to 25% less time.
+
+## Batch mode was serial
+
+The CLI asked `BatchConverter` for `ProcessorCount / 2` workers (8 here), but the workers were bare async calls that
+read an already full queue. Such a read never suspends, so the first worker converted every file on the calling
+thread before the second one was created. The stage log shows each file starting when the one before it ended, and no
+time spent waiting for the GPU lock. The workers now start with `Task.Run`, and `BatchConverterTests` fails without it.
+
+This also applies to the "N at once" runs in `develop-fit-memory-2026-12.md`: they ran one file after another.
+
+## Method
+
+- i7-10700F (16 threads), 48 GB RAM, RTX 3060 12 GB, Windows 11; Release builds of `88bdc30`. Desktop programs, among
+  them an idle Lightroom, stayed open.
+- 24 DNGs from the reference set: 8 Bayer raws (26 MP) and 16 linear ones (24 MP), warm file cache, to JPEG, "plain"
+  and with `--xmp-develop`. All colour renders ran on the GPU.
+- Exploratory variants come from one instrumented scratch build with switches; "serial" is the old behaviour. The
+  variants alternated, the order reversed on every other repetition, 3 repetitions. Tables give the median, with the
+  range in brackets. Wall time includes process start. Memory is peak private bytes; free memory and `nvidia-smi`
+  were sampled during each run.
+- Raw numbers and scripts, in the session's scratch folder `m15-t3`: `runs.csv`, `decide.log`, `final.log`, `logs\`,
+  `bench.py`, `patch.py`.
+
+## Conversions at once
+
+| | Plain, s | Peak, GB | CPU | Develop, s | Peak, GB | CPU |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 (old behaviour) | 29.5 (28.4–29.6) | 5.6 (5.6–5.7) | 40% | 50.4 (50.0–52.1) | 6.4 (6.2–7.3) | 51% |
+| **2** | **21.2 (20.7–21.5)** | **5.3 (4.9–6.4)** | 60% | **39.0 (38.7–39.7)** | **9.6 (9.4–11.0)** | 72% |
+| 4 | 18.7 (18.3–19.2) | 10.1 (8.9–11.8) | 75% | 35.1 (34.7–36.7) | 15.6 (14.6–16.5) | 82% |
+| 8 | 18.7 (18.2–18.8) | 13.2 (12.4–15.1) | 69% | 33.1 (32.7–33.7) | 20.5 (16.1–20.8) | 84% |
+
+The real change (2 workers, no instrumentation) against `88bdc30`; batches 3 runs each, one 24 MP file 5 runs each:
+
+| | Before, s | After, s | Peak before, GB | Peak after, GB |
+|---|---:|---:|---:|---:|
+| Batch, plain | 32.0 (31.0–35.6) | 24.1 (23.0–24.6) | 5.0 (5.0–5.2) | 6.5 (5.0–6.6) |
+| Batch, develop | 52.9 (50.7–54.8) | 41.0 (40.0–41.4) | 5.9 (5.7–6.8) | 11.0 (10.1–11.8) |
+| One file, plain | 2.40 (2.40–2.45) | 2.44 (2.40–2.60) | 1.8 | 1.8 |
+| One file, develop | 3.52 (3.21–3.72) | 3.49 (3.24–3.60) | 2.2 | 2.2 |
+
+**Decision: 2 at once.** Four are a further 10 to 12% faster and eight 12 to 15%, but four need 1.6 to 1.9 times the
+memory of two, and eight 2.1 to 2.5 times. That matters on large files. Eight copies of the 61.6 MP
+`IMG_9235-HDR-Pano.dng` with Clarity, Dehaze and local tone, **exploratory, one run each**:
+
+| At once | Time, s | Peak private, GB | Lowest free memory, GB |
+|---|---:|---:|---:|
+| 1 (`88bdc30`) | 63.7 | 18.3 | 16.3 |
+| 2 (instrumented build) | 53.2 | 24.6 | 12.9 |
+| 3 (instrumented build) | 53.7 | 27.3 | 10.5 |
+| 4 (instrumented build) | stopped after 22.4 | – | 5.9 (the limit set for the test was 6) |
+
+**This panorama comparison is incomplete.** Windows stopped with a bugcheck (0x0A) during the final series, after the
+first run of `88bdc30`; the runs of the real change on these files are missing and were not repeated. The rows for
+2 to 4 are from the instrumented build, earlier the same evening. One develop run with 8 at once and quantization
+outside the lock (24 MP files) was also stopped at 5.9 GB free.
+
+## The GPU: no pool of pipelines
+
+Where the time goes, seconds summed over the 24 files (medians of the 3 runs):
+
+| | Prepare, plan | Lock wait | Device, with transfers | Quantize (CPU, in the lock) | Post steps | Encode, write | Device busy | Lock held |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Plain, 1 | 10.9 | 0.0 | 3.3 | 4.6 | 0.0 | 7.7 | 11% | 30% |
+| Plain, 2 | 16.0 | 1.3 | 3.9 | 6.2 | 0.0 | 10.5 | 19% | 54% |
+| Plain, 4 | 25.8 | 11.4 | 6.0 | 7.2 | 0.0 | 14.3 | 34% | 80% |
+| Plain, 8 | 44.1 | 58.4 | 5.1 | 8.6 | 0.0 | 12.6 | 28% | 87% |
+| Develop, 1 | 13.5 | 0.0 | 4.3 | 4.6 | 16.1 | 9.0 | 9% | 20% |
+| Develop, 2 | 22.4 | 1.5 | 6.4 | 6.2 | 23.3 | 13.5 | 16% | 35% |
+| Develop, 4 | 34.9 | 8.5 | 10.2 | 8.7 | 47.9 | 19.4 | 30% | 59% |
+| Develop, 8 | 60.4 | 51.6 | 11.8 | 13.2 | 76.8 | 20.2 | 36% | 81% |
+
+"Device busy" is the time in `GpuRenderPipeline.Render` over the batch's time, "Lock held" also counts opening the
+device; `nvidia-smi` showed 7 to 13% use on average in these runs. **The device idles, and it does not limit the
+batch; the work on the CPU does**, although at 1 and 2 at once not every core is busy all the time.
+
+- With 2 at once, removing every wait for the lock could save at most 1.3 / 2 = 0.65 s of 20.7 (3%) plain, and 2%
+  with develop.
+- With 4 at once the same bound is 16% plain and 6% develop, so a pool of 2 pipelines (a device context each) was
+  measured: 19.0 s (18.7–19.1) against 18.7 plain, 35.2 s (35.0–35.3) against 35.1 develop. No gain, and up to 2.5 GB
+  of device memory in use instead of 1.9 (desktop included).
+- Quantizing outside the lock, also with 4 at once: 17.4 s (17.3–17.7) plain, 33.8 s (33.6–34.1) develop: 7% and 4%,
+  below the 10% asked of a change, and it would mean copying dngSharp's `GpuRenderBackend`.
+
+## Threads: no `DngHost`
+
+Mige passes no host, so dngSharp uses up to `ProcessorCount` threads in each parallel loop (`DngHost.MaxThreads`).
+`DngHost.Allocator` is read nowhere in dngSharp, so a host cannot bound the memory. Nor would it
+reach Mige's own `Parallel.For` loops or the GPU backend's quantizing; the scratch build bounded all of these.
+
+| Threads per conversion | Batch of 4 at once, plain, s | Peak, GB | Batch of 4 at once, develop, s | Peak, GB | One file, plain, s | One file, develop, s |
+|---|---:|---:|---:|---:|---:|---:|
+| unlimited | 18.7 (18.3–19.2) | 10.1 | 35.1 (34.7–36.7) | 15.6 | 2.42 (2.41–2.45) | 3.46 (3.36–3.55) |
+| 8 | 19.5 (18.7–19.6) | 8.2 (7.2–10.6) | 33.5 (33.2–35.0) | 15.5 | 2.70 (2.67–2.77) | 3.98 (3.73–4.04) |
+| 4 | 23.9 (23.8–23.9) | 9.3 (7.6–10.4) | 36.5 (36.1–36.7) | 16.2 | 3.23 (3.17–3.23) | 4.77 (4.64–5.04) |
+| 2 | – | – | – | – | 4.13 (4.08–4.23) | 6.83 (6.55–7.05) |
+
+Single runs with 8 at once: 2 threads 36.2 s plain and 45.4 s develop, 4 threads 24.1 s and 34.4 s, unlimited 18.5 s
+and 34.2 s. **No bound is 10% faster or clearly lower in memory in a batch, and each slows a single conversion**
+(8 threads by 12 to 15%). The number of conversions at once is what bounds the memory. Threads with 2 at once were not
+measured.
+
+## Output
+
+Every completed run of a setting gave the same files: one SHA-256 over the 24 outputs, for serial, 2, 4 and 8 at
+once, two pipelines, bounded threads, `88bdc30` and the real change (plain `f8bb755ce98a`, develop `6021b2ee7bff`).
+The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the completed panorama runs' too
+(`43396b386888`).
+
+## Not measured
+
+- The real change on the panoramas (see above), and machines with less memory: a batch of large files now peaks
+  higher than before.
+- Batches of other inputs, and the encoders that run an external tool (`jpegli`, `avif`, `jxl`), which now run two
+  processes at once.

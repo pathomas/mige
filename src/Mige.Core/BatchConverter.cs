@@ -101,7 +101,14 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
         var failures = new List<(BatchWorkItem, Exception)>();
         var failuresLock = new object();
 
-        var workers = Enumerable.Range(0, workerCount).Select(async _ =>
+        // Task.Run, not a bare async call: the queue is already full, so reading it never suspends, and a worker
+        // started on this thread would convert every item before the next worker was even created.
+        var workers = Enumerable.Range(0, workerCount).Select(_ => Task.Run(WorkAsync));
+        await Task.WhenAll(workers);
+
+        return new BatchResult(items.Count, failures);
+
+        async Task WorkAsync()
         {
             await foreach (var item in channel.Reader.ReadAllAsync(cancellationToken))
             {
@@ -130,10 +137,6 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
                 int nowCompleted = Interlocked.Increment(ref completed);
                 progress?.Report(new BatchProgressEvent(item, nowCompleted, items.Count, error));
             }
-        });
-
-        await Task.WhenAll(workers);
-
-        return new BatchResult(items.Count, failures);
+        }
     }
 }

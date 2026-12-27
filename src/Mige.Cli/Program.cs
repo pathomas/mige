@@ -37,13 +37,14 @@ internal static class Program
         ["jpg", "png", "webp", "tiff", "jpegli", "avif", "jxl"];
 
     /// <summary>
-    /// Default worker count for wildcard batch mode: half the machine's
-    /// logical processor count (rounded down), floored at 1 — leaves
-    /// headroom for other work on the machine instead of saturating every
-    /// core. <see cref="BatchConverter.ConvertBatchAsync"/> further clamps
-    /// this down to the number of items being converted.
+    /// Files converted at once in wildcard batch mode. Two, whatever the
+    /// machine: one conversion already spreads its pixel work over every
+    /// core, so a second brings most of the gain, and each more adds
+    /// little speed but the memory of a whole conversion (four 61.6 MP
+    /// files with develop sliders left a 48 GB machine under 6 GB; see
+    /// docs/batch-performance-2026-12.md).
     /// </summary>
-    private static int DefaultMaxParallelism => Math.Max(1, Environment.ProcessorCount / 2);
+    private const int BatchWorkers = 2;
 
     private static async Task<int> Main(string[] args)
     {
@@ -161,7 +162,7 @@ internal static class Program
         var progress = new SynchronousProgress<BatchProgressEvent>(e => ReportProgress(e, stopwatch, ref highestCompleted));
         var batchConverter = new BatchConverter();
         BatchResult result = await batchConverter.ConvertBatchAsync(
-            items, format, options: null, maxDegreeOfParallelism: DefaultMaxParallelism, progress);
+            items, format, options: null, maxDegreeOfParallelism: BatchWorkers, progress);
 
         stopwatch.Stop();
         lock (ConsoleLock)
