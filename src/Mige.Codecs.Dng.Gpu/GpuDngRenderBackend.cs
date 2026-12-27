@@ -72,6 +72,16 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
         }
     }
 
+    /// <summary>True when <see cref="CanRender"/> declines this render because one that needed no more device memory ran out of it.</summary>
+    internal bool IsOverMemoryLimit(PreparedNegative n, RenderSettings s)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _memoryLimit.Excludes(DeviceMemoryLimit.RequiredBytes(n, s));
+        }
+    }
+
     public bool CanRender(PreparedNegative n, RenderSettings s)
     {
         lock (_gate)

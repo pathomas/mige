@@ -184,6 +184,17 @@ public class GpuOutOfMemoryTests
     }
 
     [Fact]
+    public void Device_that_cannot_be_opened_leaves_the_cpu()
+    {
+        var notes = new List<string>();
+        using var gpu = new GpuDngRenderBackend(() => throw new InvalidOperationException("broken driver"), notes.Add);
+
+        Assert.False(gpu.IsAvailable);
+        Assert.False(gpu.CanRender(Negative(10), Settings));
+        Assert.Contains("broken driver", Assert.Single(notes));
+    }
+
+    [Fact]
     public void Other_failures_do_not_change_what_the_device_is_tried_for()
     {
         var device = new FakeDevice(_ => throw Cuda(CudaError.CUDA_ERROR_INVALID_VALUE));

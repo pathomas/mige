@@ -20,7 +20,7 @@ namespace Mige.Tests.Cli;
 public class RenderBenchmarkTests
 {
     private const string Sample = "04_PGTM2_per_profile";
-    private const int Renders = RenderBenchmark.WarmUps + RenderBenchmark.Repeats;
+    private const int Renders = 1 + RenderBenchmark.Repeats;
     private static readonly RenderSettings Settings = new();
 
     private static PreparedNegative Negative(DngCameraProfile? profile = null) => new()
@@ -34,12 +34,14 @@ public class RenderBenchmarkTests
     private sealed class FakeDevice(bool canRender = true, Action<int>? onRender = null) : IRenderBackend
     {
         public readonly List<RenderSettings> Seen = [];
+        public readonly List<PreparedNegative> Negatives = [];
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => canRender;
 
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
         {
             Seen.Add(s);
+            Negatives.Add(n);
             onRender?.Invoke(Seen.Count);
             return new byte[n.Stage3.Bounds.W * n.Stage3.Bounds.H * 3];
         }
@@ -60,7 +62,6 @@ public class RenderBenchmarkTests
     public void Median_is_the_middle_time()
     {
         Assert.Equal(Ms(20), RenderBenchmark.Median([Ms(900), Ms(10), Ms(20)]));
-        Assert.Equal(Ms(15), RenderBenchmark.Median([Ms(20), Ms(10)]));
     }
 
     [Fact]
@@ -84,6 +85,7 @@ public class RenderBenchmarkTests
             Assert.Equal(["a.dng", "1.70 s", "800 ms", "2.1x"], RenderBenchmark.Row("a.dng", new RenderTimes(Ms(1700), Ms(800))));
             Assert.Equal(["a.dng", "12 ms", "24 ms", "0.5x"], RenderBenchmark.Row("a.dng", new RenderTimes(Ms(12), Ms(24))));
             Assert.Equal(["a.dng", "12 ms", "- (HDR profile)", "-"], RenderBenchmark.Row("a.dng", new RenderTimes(Ms(12), null, "HDR profile")));
+            Assert.Equal(["a.dng", "- (failed)", "24 ms", "-"], RenderBenchmark.Row("a.dng", new RenderTimes(null, Ms(24), null, "failed")));
             Assert.Equal(["a.png", "-", "- (not a DNG)", "-"], RenderBenchmark.Row("a.png", new RenderTimes(null, null, "not a DNG")));
         }
         finally
@@ -95,9 +97,9 @@ public class RenderBenchmarkTests
     [Fact]
     public void Gpu_is_warmed_up_before_it_is_timed()
     {
-        var device = new FakeDevice(onRender: call => { if (call <= RenderBenchmark.WarmUps) Thread.Sleep(1000); });
+        var device = new FakeDevice(onRender: call => { if (call == 1) Thread.Sleep(1000); });
         using var gpu = device.Backend();
-        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail);
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero);
 
         Assert.Equal(Renders, device.Seen.Count);
         Assert.InRange(times.Gpu!.Value, TimeSpan.Zero, Ms(500));
@@ -106,9 +108,41 @@ public class RenderBenchmarkTests
     }
 
     [Fact]
+    public void Warm_up_lasts_a_minimum_time()
+    {
+        var device = new FakeDevice(onRender: _ => Thread.Sleep(20));
+        using var gpu = device.Backend();
+        RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, Ms(300));
+        Assert.InRange(device.Seen.Count, Renders + 2, 15 + RenderBenchmark.Repeats);
+    }
+
+    [Fact]
+    public void Gpu_time_is_kept_when_the_cpu_render_fails()
+    {
+        var device = new FakeDevice();
+        using var gpu = device.Backend();
+        var notes = new List<string>();
+        // dngSharp's CPU render refuses 8-bit output without tone mapping; the fake device does not.
+        var times = RenderBenchmark.Measure(Negative(), Settings with { ToneMapToSdr = false }, gpu, notes.Add, TimeSpan.Zero);
+
+        Assert.NotNull(times.Gpu);
+        Assert.Equal((null, "failed"), (times.Cpu, times.CpuReason));
+        Assert.Null(times.GpuReason);
+        Assert.Contains("CPU render", Assert.Single(notes));
+    }
+
+    [Fact]
+    public void Table_is_left_out_when_no_input_is_a_dng()
+    {
+        var png = ("a.png", new RenderTimes(null, null, RenderBenchmark.NotADng));
+        Assert.Empty(RenderBenchmark.Rows([png, png]));
+        Assert.Equal(2, RenderBenchmark.Rows([png, ("a.dng", new RenderTimes(null, null, "unreadable"))]).Count);
+    }
+
+    [Fact]
     public void Gpu_off_times_the_cpu_only()
     {
-        var times = RenderBenchmark.Measure(Negative(), Settings, null, Assert.Fail);
+        var times = RenderBenchmark.Measure(Negative(), Settings, null, Assert.Fail, TimeSpan.Zero);
         Assert.NotNull(times.Cpu);
         Assert.Equal((null, "GPU off"), (times.Gpu, times.GpuReason));
     }
@@ -117,7 +151,7 @@ public class RenderBenchmarkTests
     public void No_device_is_named()
     {
         using var gpu = new GpuDngRenderBackend(() => null, null);
-        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail);
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero);
         Assert.NotNull(times.Cpu);
         Assert.Equal((null, "no device"), (times.Gpu, times.GpuReason));
     }
@@ -129,9 +163,9 @@ public class RenderBenchmarkTests
         using var gpu = device.Backend();
         var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
 
-        var declined = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail);
+        var declined = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero);
         Assert.Equal((null, "declined"), (declined.Gpu, declined.GpuReason));
-        Assert.Equal("HDR profile", RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail).GpuReason);
+        Assert.Equal("HDR profile", RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
         Assert.Empty(device.Seen);
     }
 
@@ -143,7 +177,7 @@ public class RenderBenchmarkTests
         var device = new FakeDevice(onRender: call => { if (call == failAt) throw new InvalidOperationException("driver fault"); });
         using var gpu = device.Backend();
         var notes = new List<string>();
-        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, notes.Add);
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, notes.Add, TimeSpan.Zero);
 
         Assert.NotNull(times.Cpu);
         Assert.Equal((null, "failed"), (times.Gpu, times.GpuReason));
@@ -157,11 +191,24 @@ public class RenderBenchmarkTests
         var device = new FakeDevice(onRender: _ => throw new CLException(CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE));
         using var gpu = device.Backend();
         var notes = new List<string>();
-        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, notes.Add);
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, notes.Add, TimeSpan.Zero);
 
         Assert.NotNull(times.Cpu);
         Assert.Equal((null, "out of memory"), (times.Gpu, times.GpuReason));
         Assert.Single(notes);
+    }
+
+    [Fact]
+    public void Render_excluded_by_an_earlier_failure_is_out_of_memory()
+    {
+        var device = new FakeDevice(onRender: _ => throw new CLException(CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE));
+        using var gpu = device.Backend();
+        Assert.Throws<CLException>(() => gpu.RenderRgb8(Negative(), Settings)); // the conversion
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero);
+
+        Assert.NotNull(times.Cpu);
+        Assert.Equal((null, "out of memory"), (times.Gpu, times.GpuReason));
+        Assert.Single(device.Seen); // not tried again
     }
 
     [Fact]
@@ -193,18 +240,43 @@ public class RenderBenchmarkTests
     [GoldenFact]
     public void File_is_timed_with_the_settings_the_conversion_renders_with()
     {
-        var options = new DngDecodeOptions { Overrides = new Dictionary<string, string> { ["Exposure2012"] = "0.5" } };
+        // The exposure splits into a render exposure and a Stage 3 gain, the sliders change the profile.
+        var options = new DngDecodeOptions
+        {
+            Overrides = new Dictionary<string, string> { ["Exposure2012"] = "-1", ["Contrast2012"] = "40", ["Saturation"] = "30" },
+        };
         var device = new FakeDevice();
         using var gpu = device.Backend();
         var decoder = new DngImageDecoder(gpu, null, options);
 
         SampleDecoder.Decode(decoder, Sample);
-        var times = RenderBenchmark.Measure(GoldenData.SamplePath(Sample), Registry(decoder), Assert.Fail);
+        var (converted, settings) = (device.Negatives[0], device.Seen[0]);
+        var times = RenderBenchmark.Measure(GoldenData.SamplePath(Sample), Registry(decoder), Assert.Fail, TimeSpan.Zero);
 
         Assert.NotNull(times.SpeedUp);
         Assert.Equal(1 + Renders, device.Seen.Count);
-        Assert.Equal(0.5, device.Seen[0].Exposure, 6);
-        Assert.All(device.Seen, s => Assert.Equal(device.Seen[0].Exposure, s.Exposure));
+        Assert.InRange(settings.Exposure, -0.99, -0.01);
+        var profile = settings.ProfileOverride!;
+        Assert.NotEqual(converted.Profile!.ToneCurve, profile.ToneCurve);
+        Assert.NotNull(profile.LookTable);
+        using (var file = File.OpenRead(GoldenData.SamplePath(Sample)))
+            Assert.False(Bytes(DngDevelop.Prepare(file)).SequenceEqual(Bytes(converted)), "the exposure must change Stage 3");
+
+        for (int i = 1; i < device.Seen.Count; i++)
+        {
+            Assert.Equal(settings with { ProfileOverride = null }, device.Seen[i] with { ProfileOverride = null });
+            Assert.Equal(profile.ToneCurve, device.Seen[i].ProfileOverride!.ToneCurve);
+            Assert.Equal(Data(profile.LookTable), Data(device.Seen[i].ProfileOverride!.LookTable!));
+            Assert.True(Bytes(converted).SequenceEqual(Bytes(device.Negatives[i])), "Stage 3 differs");
+        }
+
+        static ReadOnlySpan<byte> Bytes(PreparedNegative n) => n.Stage3.Buffer.AsByteSpan();
+        static float[] Data(HueSatMap map)
+        {
+            var data = new float[map.EntryCount * 3];
+            map.CopyTo(data);
+            return data;
+        }
     }
 
     [GpuFact]

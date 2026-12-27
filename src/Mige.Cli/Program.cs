@@ -308,16 +308,19 @@ internal static class Program
             items, options: null, progress, cancellationToken: default);
 
         stopwatch.Stop();
-        List<string[]> renderRows = TimeRenders(inputFiles);
+        List<string[]> renderRows = RenderBenchmark.Rows(TimeRenders(inputFiles));
 
         bool multipleInputs = inputFiles.Count > 1;
         PrintBenchmarkTable(results, multipleInputs);
 
-        Console.WriteLine();
-        Console.WriteLine(
-            $"DNG colour render only (no decode, post steps or encoding): median of {RenderBenchmark.Repeats} " +
-            $"after {RenderBenchmark.WarmUps} warm-up");
-        WriteTable(RenderBenchmark.Headers, renderRows);
+        if (renderRows.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine(
+                $"DNG colour render only (no decode, post steps or encoding): median of {RenderBenchmark.Repeats} " +
+                $"after {RenderBenchmark.WarmUp.TotalSeconds:0.#} s of warm-up");
+            WriteTable(RenderBenchmark.Headers, renderRows);
+        }
 
         int failedCount = results.Count(r => !r.Success);
         Console.WriteLine();
@@ -329,21 +332,20 @@ internal static class Program
         return failedCount > 0 ? 1 : 0;
     }
 
-    /// <summary>One row of CPU and GPU colour-render times for each input, under a status line.</summary>
-    private static List<string[]> TimeRenders(List<string> inputFiles)
+    /// <summary>The CPU and GPU colour-render times of each input, measured under a status line.</summary>
+    private static List<(string Input, RenderTimes Times)> TimeRenders(List<string> inputFiles)
     {
-        var rows = new List<string[]>(inputFiles.Count);
+        var results = new List<(string, RenderTimes)>(inputFiles.Count);
         foreach (string inputFile in inputFiles)
         {
             lock (ConsoleLock)
             {
                 ClearProgressLine();
-                Console.Write($"timing the colour render {rows.Count + 1}/{inputFiles.Count}");
+                Console.Write($"timing the colour render {results.Count + 1}/{inputFiles.Count}");
                 _progressLineActive = true;
             }
 
-            RenderTimes times = RenderBenchmark.Measure(inputFile, DecoderRegistry.Default, WriteNote);
-            rows.Add(RenderBenchmark.Row(Path.GetFileName(inputFile), times));
+            results.Add((Path.GetFileName(inputFile), RenderBenchmark.Measure(inputFile, DecoderRegistry.Default, WriteNote)));
         }
 
         lock (ConsoleLock)
@@ -351,7 +353,7 @@ internal static class Program
             ClearProgressLine();
         }
 
-        return rows;
+        return results;
     }
 
     private static void PrintBenchmarkTable(IReadOnlyList<BenchmarkResultEntry> results, bool includeInputColumn)
@@ -649,7 +651,7 @@ internal static class Program
         Console.Error.WriteLine("concurrency, so timings are comparable), then prints a results table of");
         Console.Error.WriteLine("File Type, File Size, and Processing Time, and a second table with each");
         Console.Error.WriteLine("DNG's colour-render time on the CPU and on the GPU and the speed-up");
-        Console.Error.WriteLine($"(median of {RenderBenchmark.Repeats} renders after {RenderBenchmark.WarmUps} warm-up). [--output-dir <dir>], if given,");
+        Console.Error.WriteLine($"(median of {RenderBenchmark.Repeats} renders after a warm-up). [--output-dir <dir>], if given,");
         Console.Error.WriteLine("is created if missing; otherwise a fresh .\\mige-benchmark-<timestamp>\\");
         Console.Error.WriteLine("directory is created under the current directory. Each input file gets its");
         Console.Error.WriteLine("own subfolder holding one output file per format.");
