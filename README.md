@@ -443,9 +443,9 @@ conversion, and only that call is timed: the GPU time includes copying the
 image to the device and back, and neither includes decode (`Prepare`),
 rotation, post steps or encoding. Each figure is the median of 3 renders after
 untimed ones for at least 1 second (device start-up, kernel compilation, the
-JIT), so a DNG costs one more `Prepare` and at least 4 more renders on each
-side. Without a time the cell is a dash with the reason: `GPU off`,
-`no device`, `HDR profile`, `out of memory` (also a file skipped because one
+JIT), so a DNG costs one more `Prepare` and, on each side (CPU and GPU), about
+1 second plus up to 4 renders. Without a time the cell is a dash with the reason:
+`GPU off`, `no device`, `HDR profile`, `out of memory` (also a file skipped because one
 that needed no more device memory ran out of it), `declined` (another profile
 the GPU backend does not take), `failed`, `unreadable`, or `not a DNG`. A GPU
 render that fell back to the CPU is never shown as a GPU time. The table is

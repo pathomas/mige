@@ -104,7 +104,8 @@ internal static class RenderBenchmark
         try
         {
             // The conversions ran first, so a file too large for the device has usually failed on it already.
-            if (gpu is GpuDngRenderBackend limited && limited.IsOverMemoryLimit(negative, settings)) return (null, OutOfMemory);
+            if (gpu is GpuDngRenderBackend limited && !DngRenderer.IsHdrOutput(negative, settings) && limited.IsOverMemoryLimit(negative, settings))
+                return (null, OutOfMemory);
             if (gpu.CanRender(negative, settings)) return (MedianTime(() => gpu.RenderRgb8(negative, settings), warmUp), null);
             if (gpu is GpuDngRenderBackend { IsAvailable: false }) return (null, "no device");
             return (null, DngRenderer.IsHdrOutput(negative, settings) ? "HDR profile" : "declined");

@@ -48,7 +48,8 @@ end-to-end.
 `ProjectReference`. `Mige.Codecs.Dng.Gpu` adds the `DngSharp.Dng.Sdk.Gpu`
 package (ILGPU), which pins `DngSharp.Dng.Sdk` to the **same exact version**:
 bump both together in `Directory.Packages.props`, and recheck
-`DeviceMemoryLimit.RequiredBytes` against what `GpuRenderPipeline.Render` allocates. Treat `H:\git\dngSharp` as
+`DeviceMemoryLimit.RequiredBytes` against what `GpuRenderPipeline.Render`
+allocates. Treat `H:\git\dngSharp` as
 **read-only reference material** — never modify it, and never `git checkout`
 in it (read other versions with `git show <tag>:<path>`).
 

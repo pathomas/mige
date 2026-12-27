@@ -48,8 +48,9 @@ internal sealed class DeviceMemoryLimit
     /// buffer over OpenCL's limit for one buffer. That limit is on a buffer, while <see cref="RequiredBytes"/> is
     /// a total, so a smaller image with several masks can be skipped although each of its buffers would fit; it
     /// then renders on the CPU. ILGPU throws the driver's error as a <see cref="CudaException"/> or
-    /// <see cref="CLException"/>, and dngSharp lets it through unwrapped. OpenCL's CL_OUT_OF_RESOURCES is left out: drivers also report it for faults that have
-    /// nothing to do with memory. A managed <see cref="OutOfMemoryException"/> is the host's memory, not the device's.
+    /// <see cref="CLException"/>, and dngSharp lets it through unwrapped. OpenCL's CL_OUT_OF_RESOURCES is left
+    /// out: drivers also report it for faults that have nothing to do with memory. A managed
+    /// <see cref="OutOfMemoryException"/> is the host's memory, not the device's.
     /// </summary>
     public static bool IsOutOfDeviceMemory(Exception ex) => ex switch
     {

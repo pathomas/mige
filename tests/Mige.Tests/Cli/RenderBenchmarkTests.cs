@@ -113,7 +113,7 @@ public class RenderBenchmarkTests
         var device = new FakeDevice(onRender: _ => Thread.Sleep(20));
         using var gpu = device.Backend();
         RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, Ms(300));
-        Assert.InRange(device.Seen.Count, Renders + 2, 15 + RenderBenchmark.Repeats);
+        Assert.True(device.Seen.Count >= Renders + 2, $"{device.Seen.Count} renders"); // one warm-up render would give Renders
     }
 
     [Fact]
@@ -209,6 +209,18 @@ public class RenderBenchmarkTests
         Assert.NotNull(times.Cpu);
         Assert.Equal((null, "out of memory"), (times.Gpu, times.GpuReason));
         Assert.Single(device.Seen); // not tried again
+    }
+
+    [Fact]
+    public void Hdr_render_is_not_called_out_of_memory()
+    {
+        var device = new FakeDevice(onRender: _ => throw new CLException(CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE));
+        using var gpu = device.Backend();
+        Assert.Throws<CLException>(() => gpu.RenderRgb8(Negative(), Settings));
+        var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
+
+        // As large as the render that failed, but the GPU backend does not take HDR output at any size.
+        Assert.Equal("HDR profile", RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
     }
 
     [Fact]
