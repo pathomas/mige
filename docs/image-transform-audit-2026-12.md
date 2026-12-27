@@ -377,11 +377,11 @@ multiple of 8, images of 1 pixel, and values at 0, 1, just above 1, negative and
 
 These are not performance items, and none was reproduced.
 
-- **A tool could hang the conversion.** All five wrappers read the error text to its end before they read the normal output. A tool
+- **A tool could hang the conversion** (confirmed and fixed in `8115408`). All five wrappers read the error text to its end before they read the normal output. A tool
   that writes more than the pipe holds to its normal output would wait forever, and so would Mige. See `AvifImageEncoder.cs:77-78`,
   `HeifImageDecoder.cs:107-108`, `JpegliImageEncoder.cs:75-76`, `JpegXlImageEncoder.cs:86-87` and `LibRawImageDecoder.cs:115-116`.
   The tools write little there today, so it is a risk, not a known failure. Pipes (C7) would make it real.
-- **Photos may come out sideways.** `SkiaImageReader.cs:22` uses `SKBitmap.Decode`, which as far as I know ignores the EXIF orientation,
+- **Photos may come out sideways** (confirmed for JPEG and WebP and fixed in `ab7a01c`). `SkiaImageReader.cs:22` uses `SKBitmap.Decode`, which as far as I know ignores the EXIF orientation,
   and the encoders write no metadata. A turned phone JPEG would lose its orientation. Test with one such file.
 - **`DngDevelop.Rotate16` passes 6 bytes per pixel** to a method with `int` sizes, so it fails above about 357 MP.
 

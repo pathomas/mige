@@ -191,6 +191,10 @@ items), which the 266-file reference set does not have.
   eight orientations are applied now. HEIC was right already: `heif-dec` turns the
   image itself, so its PNG is never turned again. Not covered: an orientation in
   a PNG, which SkiaSharp 4.148.0 does not report. Found by the audit.
+- [ ] **External tools, rare cases:** no time limit, so a tool that hangs by
+  itself blocks Mige; and a tool is not killed when reading its output throws.
+- [ ] **Single-file errors:** a parallel failure that mixes out-of-memory with
+  another error still ends in a stack trace.
 
 ## 4. Output model and CLI
 

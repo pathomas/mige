@@ -262,7 +262,10 @@ each native-backed codec project follows this exact pattern (see
    whatever format the CLI tool accepts (PPM, PNG, ...), shells out to the
    tool via `ExternalTool.Run` (`Mige.Core`), reads the result back, cleans up temp files.
    Throws `<Codec>NotAvailableException` (a small custom exception per
-   codec) if the process fails to start or exits non-zero.
+   codec) if the process fails to start; an encoder also if it exits
+   non-zero, where a decoder (HEIF, LibRaw) throws `MigeConversionException`.
+   A decoder that reads its tool's output with `SkiaImageReader` passes
+   `applyOrientation: false` when the tool has already turned the image.
 2. **`<Tool>Locator`** — a static resolver with a fixed lookup order:
    explicit override property → a `MIGE_<TOOL>_PATH` environment variable →
    `PATH` → a repo-local `tools\<codec>\<rid>\<tool>(.exe)` path (found by
