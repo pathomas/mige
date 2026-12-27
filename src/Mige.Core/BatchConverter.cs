@@ -91,6 +91,14 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// Cancels remaining, not-yet-started items. Items under way are finished
     /// first; then the call throws and returns no result.
     /// </param>
+    /// <param name="diagnostics">
+    /// Optional sink for non-fatal notes about single items (see
+    /// <see cref="ImageConverter.Convert"/>); each note names its file. Called
+    /// from the workers, so it must be safe to call concurrently from multiple
+    /// threads; notes of different items arrive in no guaranteed order, but
+    /// before the progress event of their own item. It must not throw: that
+    /// would record a finished item as failed.
+    /// </param>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was cancelled.
     /// </exception>
@@ -100,7 +108,8 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
         EncodeOptions? options = null,
         int maxDegreeOfParallelism = 1,
         IProgress<BatchProgressEvent>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? diagnostics = null)
     {
         if (items.Count == 0)
         {
@@ -135,7 +144,7 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    converter.Convert(item.InputPath, item.OutputPath, format, options);
+                    converter.Convert(item.InputPath, item.OutputPath, format, options, diagnostics);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {

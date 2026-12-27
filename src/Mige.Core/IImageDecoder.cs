@@ -2,7 +2,7 @@ namespace Mige.Core;
 
 /// <summary>
 /// Decodes an image file/stream of some source format into a fully-rendered
-/// <see cref="DecodedImage"/> (RGB24 pixel buffer). Implementations register
+/// <see cref="DecodedImage"/> (RGB pixel buffer). Implementations register
 /// themselves into a <see cref="DecoderRegistry"/> so the format-conversion
 /// pipeline (<see cref="ImageConverter"/>) can pick the right decoder without
 /// knowing about it at compile time — this is the extension point for adding

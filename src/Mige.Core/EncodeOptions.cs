@@ -13,4 +13,9 @@ namespace Mige.Core;
 /// When supported by the target format (e.g. WebP, PNG is always lossless),
 /// prefer a lossless encode over a lossy one at <see cref="Quality"/>.
 /// </param>
-public sealed record EncodeOptions(int Quality = 90, bool Lossless = false);
+/// <param name="BitDepth">
+/// Bits per sample asked for: 8, or 16 for as many as the format holds, up to
+/// 16. <see cref="ImageConverter"/> also asks the decoder for this depth. An
+/// encoder writes the depth of the image it is given, not this one.
+/// </param>
+public sealed record EncodeOptions(int Quality = 90, bool Lossless = false, int BitDepth = 8);

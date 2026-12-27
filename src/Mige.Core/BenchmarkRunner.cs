@@ -8,7 +8,8 @@ namespace Mige.Core;
 /// <param name="InputPath">Path to the source image.</param>
 /// <param name="Format">The output format token to encode as (e.g. "jpg").</param>
 /// <param name="OutputPath">Path to write the converted image to.</param>
-public readonly record struct BenchmarkWorkItem(string InputPath, string Format, string OutputPath);
+/// <param name="Options">Encode options for this item, or null for those of the run.</param>
+public readonly record struct BenchmarkWorkItem(string InputPath, string Format, string OutputPath, EncodeOptions? Options = null);
 
 /// <summary>
 /// Reported once for each finished benchmark item, so a host (CLI, GUI, ...)
@@ -49,18 +50,25 @@ public sealed class BenchmarkRunner(DecoderRegistry decoders, EncoderRegistry en
     /// going.
     /// </summary>
     /// <param name="items">The (input, format, output) triples to benchmark.</param>
-    /// <param name="options">Shared encode options for every item, or defaults if null.</param>
+    /// <param name="options">Encode options for every item without its own, or defaults if null.</param>
     /// <param name="progress">
     /// Optional progress sink, invoked once per finished item (success or
     /// failure), always from the calling thread — this runner has no
     /// internal concurrency.
     /// </param>
     /// <param name="cancellationToken">Checked between items; cancels remaining, not-yet-started items.</param>
+    /// <param name="diagnostics">
+    /// Optional sink for non-fatal notes about single items (see
+    /// <see cref="ImageConverter.Convert"/>), always called from the calling
+    /// thread. The time it takes counts towards the item. It must not throw:
+    /// that would record a finished item as failed.
+    /// </param>
     public IReadOnlyList<BenchmarkResultEntry> Run(
         IReadOnlyList<BenchmarkWorkItem> items,
         EncodeOptions? options = null,
         IProgress<BenchmarkResultEntry>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? diagnostics = null)
     {
         var converter = new ImageConverter(decoders, encoders);
         var results = new List<BenchmarkResultEntry>(items.Count);
@@ -75,7 +83,7 @@ public sealed class BenchmarkRunner(DecoderRegistry decoders, EncoderRegistry en
             long? size = null;
             try
             {
-                converter.Convert(item.InputPath, item.OutputPath, item.Format, options);
+                converter.Convert(item.InputPath, item.OutputPath, item.Format, item.Options ?? options, diagnostics);
                 size = new FileInfo(item.OutputPath).Length;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
