@@ -61,7 +61,12 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
   decoder and encoder from the registries, decodes, encodes, writes the file.
   `EncodeOptions.BitDepth` (8 by default, or 16) is passed to the decoder.
   Throws `MigeConversionException` with a clear message when no decoder/
-  encoder is registered for a given input/output.
+  encoder is registered for a given input/output. `Convert` returns the bits
+  per channel written.
+- **Diagnostics:** `ImageConverter`, `BatchConverter` and `BenchmarkRunner`
+  take an optional callback for non-fatal notes, such as a source that decodes
+  to fewer bits than asked for. It must not throw, and must be thread-safe:
+  `BatchConverter` calls it from several threads at once.
 
 ### `Mige.Codecs.Dng`
 
@@ -458,7 +463,11 @@ and unregistered output formats.
 When `<input>` contains `*` or `?`, every matching file is converted
 (wildcard mode), two at once by default. `--jobs <n>` sets how many (at least
 1). In the measured batches four at once took 10 to 12% less time than two, but
-1.6 to 1.9 times the memory; use `--jobs 1` if large files run out of memory. See
+1.6 to 1.9 times the memory; use `--jobs 1` if large files run out of memory.
+Those batches rendered on the GPU, which takes one file at a time. Renders on
+the CPU (`--bit-depth 16`, `--gpu off`, or no device) do not wait for each
+other, so two run at once and are expected to need more memory (not measured);
+`--jobs 1` lowers it. See
 `docs/batch-performance-2026-12.md`. `--jobs` with a single file or with
 `benchmark` is an error, since both convert one at a time.
 

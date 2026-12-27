@@ -67,6 +67,11 @@ outside the lock (24 MP files) was also stopped at 5.9 GB free.
 `--jobs <n>` changes the number for one run: `--jobs 1` is the choice when large files run out of memory. Mige neither
 looks at the free memory nor retries a failed file.
 
+These numbers are for 8-bit renders on the GPU, which its lock lets through one at a time. Renders on the CPU have no
+such lock: all 16-bit renders, and 8-bit ones with `--gpu off`, without a device, or of files the GPU declines. Two of
+them run at the same time, so such a batch is expected to need more memory. That is not measured; `--jobs 1` is the way
+to lower it.
+
 ## The GPU: no pool of pipelines
 
 Where the time goes, seconds summed over the 24 files (medians of the 3 runs):
@@ -121,9 +126,12 @@ The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the co
 
 ## Not measured
 
+- 16-bit batches (`--bit-depth 16`): every render is on the CPU, two at the same time, and the images are twice the
+  size.
 - The real change on the panoramas (see above), and machines with less memory: a batch of large files now peaks
   higher than before (`--jobs 1` converts one at a time again).
 - Batches rendered on the CPU: `--gpu off`, no device, or files the GPU declines, such as those with an HDR profile.
-  The render then competes for the same cores, so the gain from two at once may differ.
+  The render then competes for the same cores, so the gain from two at once may differ, and two renders hold
+  their memory at the same time.
 - Batches of other inputs, and the encoders that run an external tool (`jpegli`, `avif`, `jxl`), which now run two
   processes at once.

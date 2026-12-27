@@ -32,7 +32,10 @@ from a dngSharp checkout at `..\dngSharp` (next to this repo) or at
 `MIGE_GOLDEN_REQUIRED=1` to make a missing checkout a failure instead, so a
 misconfigured machine cannot report green by skipping. GPU parity tests skip
 without a CUDA/OpenCL device. CI has neither a checkout nor a GPU, so it runs
-only the fake-based and option-parsing tests; run the full set locally.
+only the fake-based and option-parsing tests; run the full set locally. The
+pinned 8-bit hash tests (`PinnedFact`/`PinnedTheory`, `EightBitOutputTests`)
+skip outside Windows x64, so CI (Ubuntu) does not run them either: run them
+locally after any change to pixel code.
 Don't copy Adobe's samples or dngSharp's golden TIFFs into this repo.
 
 A normal `dotnet build` never touches git/CMake/native toolchains and never

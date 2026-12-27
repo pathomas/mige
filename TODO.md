@@ -135,8 +135,11 @@ items), which the 266-file reference set does not have.
   during or just before its first run. The cause is not known; the PC had five
   earlier bugchecks since 2026-12-10 and suspected faulty memory. Single
   exploratory runs, two at once on an instrumented build, gave 53 s and 24.6 GB
-  against 64 s and 18.3 GB. `--jobs 1` converts one at a time. Measure a batch
-  rendered on the CPU (`--gpu off`) too.
+  against 64 s and 18.3 GB. `--jobs 1` converts one at a time. This is the
+  optional last step (g) of Task 9 in
+  `docs/superpowers/plans/2026-12-27-16-bit-output.md`; the item stays open if
+  that step is skipped. A batch rendered on the CPU is measured in its step e,
+  with 24 MP files at 16 bits.
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
@@ -179,10 +182,16 @@ items), which the 266-file reference set does not have.
   is verified (Task 9 of `docs/superpowers/plans/2026-12-27-16-bit-output.md`,
   heavy runs, when the PC is ready). Checked on one 60 MP DNG
   (`01_jxl_linear_raw_integer`): by their headers the PNG, TIFF and JPEG XL are
-  16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1 code of the 8-bit render
-  on 30 rows. Still to check: the full test gate, 8-bit output identical on the
-  golden samples, develop settings and the wider sample set at 16 bits, 8-bit speed before and after, and the time and
-  peak memory of 16-bit conversions.
+  16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1 code of
+  the 8-bit GPU render on 30 rows. Still to do, steps a to f of Task 9:
+  - the full test gate, once, with 0 skipped;
+  - 8-bit TIFFs byte-identical to `39ba577` on the 31 golden samples (plain on
+    the CPU, `--xmp-develop` on the GPU);
+  - 16-bit against 8-bit on the CPU: the 31 samples plain, about 5 with develop;
+  - 8-bit speed against `39ba577` on one 24 MP file with develop;
+  - a 16-bit batch of 8 files of 24 MP at `--jobs 1` and `2`: equal hashes, time
+    and peak memory;
+  - small `--jobs 2` batches to AVIF and JPEG XL at 16 bits.
 - [ ] **16-bit LibRaw raws** (the cheapest next source): `dcraw_emu -6` writes
   16-bit output; `ReadPpm` would have to accept maxval 65535, big-endian.
 - [ ] **16-bit PNG input, and HEIC over 8 bits:** `SkiaImageReader` needs a
