@@ -299,7 +299,8 @@ M13 (`docs/superpowers/plans/2026-12-26-m13-fit-memory-2.md`) did the three defe
   `GuidedFilter`, `GaussianBlur`, `LocalContrastStep` and `DehazeStep` to the steps after them. Renders are
   bit-identical. A six-step chain (ColorNoise, LuminanceNoise, Dehaze, Clarity/Texture, LocalTone, Sharpen) at
   1200×800 allocates 139.4 MB instead of 246.9 MB (56.5%). The scope keeps the planes it has lent alive until the
-  render ends (about 5 planes, about 480 MB at 24 MP).
+  render ends (about 5 planes, about 480 MB at 24 MP). Since M14 it keeps at
+  most 2 (see "Batch-mode peak with PlaneScratch").
 - **Task 2 (#7).** A proxy's transparency mask is UInt16, not Float32 (5.7 → 2.9 MB per 24 MP proxy with a mask, 2.9 MB
   saved; 94 of the group's 100 proxies have one). The GPU backend takes it.
 - **Task 3 (#4).** A proxy's Stage 3 is held as `Half` and expanded into one reused Float32 image of the session

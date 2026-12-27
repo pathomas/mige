@@ -68,6 +68,21 @@ public sealed class PlaneScratchTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_dropped_plane_returned_again_is_held_once()
+    {
+        using var scratch = PlaneScratch.Enter();
+        float[][] planes = [PlaneScratch.Rent(10), PlaneScratch.Rent(10), PlaneScratch.Rent(10)];
+        foreach (float[] plane in planes) PlaneScratch.Return(plane); // the third is dropped
+        PlaneScratch.Rent(10);
+        PlaneScratch.Rent(10);
+
+        PlaneScratch.Return(planes[2]);
+
+        Assert.Same(planes[2], PlaneScratch.Rent(10));
+        Assert.NotSame(planes[2], PlaneScratch.Rent(10));
+    }
+
+    [Fact]
     public void The_limit_counts_planes_of_every_length()
     {
         using var scratch = PlaneScratch.Enter();

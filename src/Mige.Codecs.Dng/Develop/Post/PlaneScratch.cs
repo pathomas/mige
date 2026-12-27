@@ -17,6 +17,9 @@ internal sealed class PlaneScratch : IDisposable
     // The most planes a scope holds idle, of all lengths together. Unlimited, a scope kept every plane until the
     // render ended, and a batch of 61.6 MP files typically peaked about 1.8 GB higher than with no lending; 2 took
     // most of that back at no cost in time (docs/develop-fit-memory-2026-12.md, "Batch-mode peak with PlaneScratch").
+    // One limit for all lengths works because every post step after the crop rents planes of one length, a value per
+    // pixel (CropStep runs first and rents nothing). A step that rented another size could fill the limit with
+    // planes the others cannot use, and lose the reuse.
     private const int MaxIdle = 2;
 
     [ThreadStatic] private static PlaneScratch? t_current;
