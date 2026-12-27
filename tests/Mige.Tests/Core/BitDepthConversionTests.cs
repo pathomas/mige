@@ -237,4 +237,19 @@ public sealed class BitDepthConversionTests : IDisposable
         Assert.All(results, r => Assert.Null(r.Error));
         Assert.Equal([8, 16], decoder.Requested);
     }
+
+    [Theory]
+    [InlineData(16, 16, 12, 16)]
+    [InlineData(8, 8, 8, 8)] // the depth written, not the one asked for
+    public void A_benchmark_result_says_how_deep_the_file_is(int sourceDepth, params int?[] expected)
+    {
+        Use(sourceDepth);
+        string input = Input();
+        BenchmarkWorkItem Item(string format, EncodeOptions? options = null) => new(input, format, Output(format), options);
+        var results = new BenchmarkRunner(_decoders, _encoders).Run(
+            [Item("deep"), Item("twelve"), Item("deep"), Item("deep", new EncodeOptions()), Item("shallow")], Sixteen);
+
+        // The last is refused: that format holds 8 bits.
+        Assert.Equal([.. expected, 8, null], results.Select(r => r.OutputBitDepth));
+    }
 }

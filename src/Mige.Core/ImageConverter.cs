@@ -30,6 +30,10 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// the calling thread, once the output is written. It must not throw: that
     /// would report a finished conversion as failed.
     /// </param>
+    /// <returns>
+    /// The bits per sample written: those of the decoded image, or the format's
+    /// limit (<see cref="IImageEncoder.MaxBitDepth"/>) if that is lower.
+    /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="EncodeOptions.BitDepth"/> is neither 8 nor 16.
     /// </exception>
@@ -38,7 +42,7 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// requested output format, that format cannot hold the requested bit
     /// depth, or the decoder returned a deeper image than requested.
     /// </exception>
-    public void Convert(
+    public int Convert(
         string inputPath, string outputPath, string? format = null, EncodeOptions? options = null, Action<string>? diagnostics = null)
     {
         options ??= new EncodeOptions();
@@ -89,6 +93,8 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
         {
             diagnostics?.Invoke($"{Path.GetFileName(inputPath)}: decoded at 8 bits, so the output is 8-bit");
         }
+
+        return Math.Min(decoded.BitDepth, encoder.MaxBitDepth);
     }
 
     private string DescribeDecoders() =>

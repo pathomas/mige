@@ -34,7 +34,7 @@ Mige.Codecs.Common     — IImageDecoder for jpg/png/webp/bmp/gif + IImageEncode
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
-Mige.Cli               — `mige <input> <output> [--format <fmt>] [--gpu <mode>]`
+Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--gpu <mode>]`
 ```
 
 ### `Mige.Core`
@@ -478,7 +478,10 @@ that needed no more device memory ran out of it), `declined` (another profile
 the GPU backend does not take), `failed`, `unreadable`, or `not a DNG`. A GPU
 render that fell back to the CPU is never shown as a GPU time. The table is
 left out when no input is a DNG. With `--bit-depth 16` the CPU time is that of
-the 16-bit render and the GPU cell is `- (8-bit only)`.
+the 16-bit render and the GPU cell is `- (8-bit only)`; the first table then
+has a `Bits` column with the depth of each file written (8 for an 8-bit source).
+Its times do not compare across bit depths: an 8-bit row of a DNG may render on
+the GPU, a deeper one always renders on the CPU.
 
 #### Bit depth
 
@@ -495,14 +498,16 @@ as many as the format holds, up to 16:
   non-DNG raws) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
   converted, to an 8-bit file, with a note that names it.
 - **16-bit renders run on the CPU**, whatever `--gpu` says, because dngSharp's
-  GPU backend returns 8 bits only. With `--gpu` not `off`, one note per run says
-  so.
+  GPU backend returns 8 bits only. Unless `--gpu` is `off`, the first DNG
+  rendered at 16 bits in a run gives a note that says so.
 - **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
   with one note that lists them, and the others as in the table.
 - The colours are the same sRGB as at 8 bits; there is no wide gamut or HDR.
-- Not measured yet: the time and memory of 16-bit conversions. The depth of the
-  files `avifenc` and `cjxl` write has not been checked yet either, only what
-  Mige hands them.
+- Checked so far on one 60 MP DNG: the PNG and TIFF are 16-bit and the AVIF
+  12-bit by its header, and the PNG reduced to 8 bits is within 1 code of the
+  8-bit render on the 30 rows compared. Not checked yet: the depth of the file
+  `cjxl` writes, 16-bit develop renders and more real files, and the time and
+  memory of 16-bit conversions.
 
 ## Camera Raw settings
 
@@ -845,7 +850,9 @@ coefficients; see [`docs/develop-fit.md`](docs/develop-fit.md).
 3. Register an instance into `DecoderRegistry.Default` /
    `EncoderRegistry.Default` (or a custom registry, for library consumers who
    don't want the shared default) wherever your host app starts up — e.g.
-   `Mige.Cli`'s `Program.RegisterBuiltIns()`.
+   `Mige.Cli`'s `Program.RegisterBuiltIns()`. For an encoder in the CLI, also
+   add its format token to `Program.BuiltInFormats`, which `benchmark` and the
+   `--bit-depth` error use.
 
 An encoder that can write more than 8 bits per channel says so in
 `MaxBitDepth`.
@@ -885,7 +892,7 @@ dotnet test Mige.slnx
 
 ```powershell
 dotnet build Mige.slnx
-dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>] [--gpu <mode>]
+dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>] [--bit-depth 8|16] [--gpu <mode>]
 ```
 
 `Mige.Codecs.Dng` depends on the `DngSharp.Dng.Sdk` NuGet package from

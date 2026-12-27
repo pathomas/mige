@@ -20,8 +20,9 @@ public readonly record struct BenchmarkWorkItem(string InputPath, string Format,
 /// <param name="OutputSizeBytes">The written output file's size in bytes, or null if the conversion failed.</param>
 /// <param name="Elapsed">Wall-clock time spent on this single conversion (decode + encode + write).</param>
 /// <param name="Error">Null on success, otherwise the exception that caused the item to fail.</param>
+/// <param name="OutputBitDepth">The bits per sample of the written file, or null if the conversion failed.</param>
 public sealed record BenchmarkResultEntry(
-    BenchmarkWorkItem Item, string EncoderName, long? OutputSizeBytes, TimeSpan Elapsed, Exception? Error)
+    BenchmarkWorkItem Item, string EncoderName, long? OutputSizeBytes, TimeSpan Elapsed, Exception? Error, int? OutputBitDepth = null)
 {
     /// <summary>True if this item converted successfully.</summary>
     public bool Success => Error is null;
@@ -81,10 +82,12 @@ public sealed class BenchmarkRunner(DecoderRegistry decoders, EncoderRegistry en
             var stopwatch = Stopwatch.StartNew();
             Exception? error = null;
             long? size = null;
+            int? bitDepth = null;
             try
             {
-                converter.Convert(item.InputPath, item.OutputPath, item.Format, item.Options ?? options, diagnostics);
+                int written = converter.Convert(item.InputPath, item.OutputPath, item.Format, item.Options ?? options, diagnostics);
                 size = new FileInfo(item.OutputPath).Length;
+                bitDepth = written;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -95,7 +98,7 @@ public sealed class BenchmarkRunner(DecoderRegistry decoders, EncoderRegistry en
             }
             stopwatch.Stop();
 
-            var entry = new BenchmarkResultEntry(item, encoderName, size, stopwatch.Elapsed, error);
+            var entry = new BenchmarkResultEntry(item, encoderName, size, stopwatch.Elapsed, error, bitDepth);
             results.Add(entry);
             progress?.Report(entry);
         }

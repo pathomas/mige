@@ -19,10 +19,10 @@ internal sealed record RenderTimes(TimeSpan? Cpu, TimeSpan? Gpu, string? GpuReas
 
 /// <summary>
 /// Times the DNG colour render on the CPU and on the GPU for benchmark mode, with the settings the
-/// conversion renders with. At 16 bits the GPU side is left out, since it returns 8 bits only. Only the render call is timed (on the GPU with its upload and download), not
-/// <see cref="DngDevelop.Prepare(Stream)"/>, rotation, post-render steps or encoding. Each side renders
-/// untimed for <see cref="WarmUp"/>, at least once, for device start-up, kernel compilation and the JIT, then
-/// <see cref="Repeats"/> times for the median.
+/// conversion renders with. At 16 bits the GPU side is left out, since it returns 8 bits only. Only the render
+/// call is timed (on the GPU with its upload and download), not <see cref="DngDevelop.Prepare(Stream)"/>,
+/// rotation, post-render steps or encoding. Each side renders untimed for <see cref="WarmUp"/>, at least once,
+/// for device start-up, kernel compilation and the JIT, then <see cref="Repeats"/> times for the median.
 /// </summary>
 internal static class RenderBenchmark
 {

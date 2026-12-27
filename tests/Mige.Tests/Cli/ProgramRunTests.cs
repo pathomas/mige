@@ -238,6 +238,69 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Empty(_stderr.ToString());
     }
 
+    /// <summary>The cells of the benchmark's first table, without the size and time.</summary>
+    private string[][] Table(int dropped = 2) =>
+        [.. _stdout.ToString().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).SkipWhile(l => !l.Contains("File Type")).TakeWhile(l => l.Contains('|') || l.Contains("-+-"))
+            .Where(l => l.Contains('|')).Select(l => l.Split('|').Select(c => c.Trim()).SkipLast(dropped).ToArray())];
+
+    [Theory]
+    [InlineData(16, "16", "12")]
+    [InlineData(8, "8", "8")]
+    public async Task A_16_bit_benchmark_shows_the_depth_written(int sourceDepth, string png, string avif)
+    {
+        Use(sourceDepth);
+        Inputs(1);
+
+        Assert.Equal(0, await Run("benchmark", At("0.src"), "--output-dir", At("bench"), "--bit-depth", "16"));
+
+        Assert.Equal([["File Type", "Bits"], ["jpg", "8"], ["png", png], ["webp", "8"], ["avif", avif]], Table());
+        Assert.Contains("times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU",
+            _stdout.ToString());
+    }
+
+    [Fact]
+    public async Task A_16_bit_benchmark_of_several_inputs_shows_the_depth_too()
+    {
+        Use();
+        Inputs(1);
+        File.WriteAllBytes(At("bad.xyz"), [1]); // nothing decodes it
+
+        Assert.Equal(1, await Run("benchmark", At("0.src"), At("bad.xyz"), "--output-dir", At("bench"), "--bit-depth", "16"));
+
+        var table = Table();
+        Assert.Equal(["Input", "File Type", "Bits"], table[0]);
+        Assert.Equal(["0.src", "png", "16"], table[2]);
+        Assert.Equal(["bad.xyz", "png", "-"], table[6]);
+    }
+
+    [Fact]
+    public async Task The_8_bit_benchmark_table_has_no_depth()
+    {
+        Use();
+        Inputs(1);
+
+        Assert.Equal(0, await Run("benchmark", At("0.src"), "--output-dir", At("bench")));
+
+        Assert.Equal(["File Type", "File Size", "Processing Time"], Table(dropped: 0)[0]);
+        Assert.DoesNotContain("bit depths", _stdout.ToString());
+    }
+
+    [Fact]
+    public async Task A_benchmark_notes_files_of_the_same_name_separately()
+    {
+        Use(depth: 8);
+        foreach (string folder in new[] { "a", "b" })
+        {
+            Directory.CreateDirectory(At(folder));
+            File.WriteAllBytes(Path.Combine(At(folder), "same.src"), [1]);
+        }
+
+        Assert.Equal(0, await Run("benchmark", Path.Combine(At("a"), "same.src"), Path.Combine(At("b"), "same.src"),
+            "--output-dir", At("bench"), "--bit-depth", "16"));
+
+        Assert.Equal(2, Lines("note: same.src: decoded at 8 bits").Length);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

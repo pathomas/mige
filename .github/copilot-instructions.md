@@ -327,8 +327,9 @@ copyleft dependency.
   returns an 8-bit image, never a padded one, and `ImageConverter` notes it. An
   encoder states its limit in `IImageEncoder.MaxBitDepth` (default 8); with more
   than 8 it must accept 16-bit images and reduce them itself (AVIF to 12). The
-  CLI's `BitDepthOption.Check` reads that limit, so a new format needs only its
-  entry in `Program.BuiltInFormats`.
+  CLI's `BitDepthOption.Check` reads that limit, so a new format needs only to
+  be registered in `Program.RegisterBuiltIns` and listed in
+  `Program.BuiltInFormats`.
 - **CLI options** that change how files are converted are tested through
   `Program.RunAsync` with fake codecs (`ProgramRunTests`), so a parsed value that
   never reaches the converter fails a test.

@@ -354,18 +354,25 @@ internal static class Program
             }
         });
 
-        // Every format decodes the file again, and would repeat its notes.
-        var noted = new HashSet<string>(StringComparer.Ordinal);
+        // Every format decodes the file again, and would repeat its notes. A note holds only the file name, which
+        // inputs in different folders can share, so they are told apart by the item under way: the runner converts
+        // one at a time, on this thread.
+        var noted = new HashSet<(string Input, string Message)>();
         var runner = new BenchmarkRunner(decoders, encoders);
         IReadOnlyList<BenchmarkResultEntry> results = runner.Run(
             items, options: null, progress, cancellationToken: default,
-            diagnostics: message => { if (noted.Add(message)) WriteNote(message); });
+            diagnostics: message => { if (noted.Add((items[completed].InputPath, message))) WriteNote(message); });
 
         stopwatch.Stop();
         List<string[]> renderRows = RenderBenchmark.Rows(TimeRenders(inputFiles, bitDepth, decoders, renderWarmUp));
 
         bool multipleInputs = inputFiles.Count > 1;
-        PrintBenchmarkTable(results, multipleInputs);
+        PrintBenchmarkTable(results, multipleInputs, includeBitDepth: bitDepth > 8);
+        if (bitDepth > 8)
+        {
+            Console.WriteLine(
+                "times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU");
+        }
 
         if (renderRows.Count > 0)
         {
@@ -411,23 +418,21 @@ internal static class Program
         return results;
     }
 
-    private static void PrintBenchmarkTable(IReadOnlyList<BenchmarkResultEntry> results, bool includeInputColumn)
+    private static void PrintBenchmarkTable(
+        IReadOnlyList<BenchmarkResultEntry> results, bool includeInputColumn, bool includeBitDepth)
     {
-        string[] headers = includeInputColumn
-            ? ["Input", "File Type", "File Size", "Processing Time"]
-            : ["File Type", "File Size", "Processing Time"];
-
-        var rows = results.Select(r =>
-        {
-            string sizeCell = r.Success ? FormatSize(r.OutputSizeBytes!.Value) : "ERROR";
-            string timeCell = FormatDuration(r.Elapsed);
-            return includeInputColumn
-                ? new[] { Path.GetFileName(r.Item.InputPath), r.EncoderName, sizeCell, timeCell }
-                : new[] { r.EncoderName, sizeCell, timeCell };
-        }).ToList();
+        var rows = results.Select(r => Row(
+            Path.GetFileName(r.Item.InputPath),
+            r.EncoderName,
+            r.OutputBitDepth?.ToString() ?? "-",
+            r.Success ? FormatSize(r.OutputSizeBytes!.Value) : "ERROR",
+            FormatDuration(r.Elapsed))).ToList();
 
         Console.WriteLine();
-        WriteTable(headers, rows);
+        WriteTable(Row("Input", "File Type", "Bits", "File Size", "Processing Time"), rows);
+
+        string[] Row(string input, string type, string bits, string size, string time) =>
+            [.. includeInputColumn ? [input] : Array.Empty<string>(), type, .. includeBitDepth ? [bits] : Array.Empty<string>(), size, time];
     }
 
     private static void WriteTable(string[] headers, List<string[]> rows)

@@ -20,7 +20,7 @@ namespace Mige.Tests.Dng;
 /// <summary>DNG renders at 16 bits, on small synthetic negatives.</summary>
 public class SixteenBitRenderTests(ITestOutputHelper output)
 {
-    private const string CpuNote = "16-bit output renders on the CPU, for every file in this run; GPU rendering is 8-bit only";
+    private const string CpuNote = "16-bit renders run on the CPU (noted once per run); GPU rendering is 8-bit only";
 
     private static PreparedNegative Negative(
         int width, int height, Func<int, int, int, float> value, uint orientation = 1, SimpleImage? mask = null, uint planes = 3)

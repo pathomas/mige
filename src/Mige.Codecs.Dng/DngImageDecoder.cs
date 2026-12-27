@@ -111,7 +111,7 @@ public sealed class DngImageDecoder : IImageDecoder
         var (prepared, settings, options) = Load(stream, context, Note);
         if (context.BitDepth == 16 && _accelerated is not null && Interlocked.Exchange(ref _cpuFor16BitsNoted, 1) == 0)
         {
-            Note("16-bit output renders on the CPU, for every file in this run; GPU rendering is 8-bit only");
+            Note("16-bit renders run on the CPU (noted once per run); GPU rendering is 8-bit only");
         }
 
         return DngDevelop.Render(prepared, settings, options, _accelerated, Note, context.BitDepth);
