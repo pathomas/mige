@@ -123,8 +123,9 @@ items), which the 266-file reference set does not have.
 - [ ] **Overlap in batch mode.** Renders are serialized behind one lock.
   Measure GPU utilisation in a batch; if the device idles, use a small pool of
   `GpuRenderPipeline`s sized from `GpuDevice.MemorySize` and the image size.
-- [ ] **Skip the GPU after an out-of-memory failure** for files at least that
-  large, for the rest of the batch.
+- [x] **Skip the GPU after an out-of-memory failure** for files at least that
+  large, for the rest of the batch. "Large" is the device memory the render
+  holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
 - [ ] **Benchmark mode:** a CPU-vs-GPU column, so Mige reports its own
   speed-up.
 - [ ] **Reuse a `PreparedNegative`** when a batch renders one file several ways

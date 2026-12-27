@@ -65,7 +65,11 @@ checked on 5 samples within 2 codes. With no `--gpu` option Mige renders on the 
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
 conversion fail: no device, a declined file (`CanRender` false) or a GPU
-exception all fall back to the CPU render. ILGPU does not work under
+exception all fall back to the CPU render. After a device out-of-memory error
+(`DeviceMemoryLimit.IsOutOfDeviceMemory`, by error code, never by message) it
+declines renders that need at least as much device memory for its lifetime, with
+one note at the first skip, and reopens the device for smaller ones, because
+dngSharp can leave an upload buffer allocated. ILGPU does not work under
 NativeAOT/trimming (its `Context` fails to initialize), so keep it out of
 `Mige.Codecs.Dng` and out of any AOT-published host.
 

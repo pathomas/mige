@@ -9,6 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Mige.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Mige.Codecs.Dng\Mige.Codecs.Dng.csproj" />
     <!-- dngSharp's ILGPU render backend (CUDA / OpenCL). Version must match
          DngSharp.Dng.Sdk exactly: the package pins it. -->
