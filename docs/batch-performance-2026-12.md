@@ -20,7 +20,8 @@ This also applies to the "N at once" runs in `develop-fit-memory-2026-12.md`: th
 - 24 DNGs from the reference set: 8 Bayer raws (26 MP) and 16 linear ones (24 MP), warm file cache, to JPEG, "plain"
   and with `--xmp-develop`. All colour renders ran on the GPU.
 - Exploratory variants come from one instrumented scratch build with switches; "serial" is the old behaviour. The
-  variants alternated, the order reversed on every other repetition, 3 repetitions. Tables give the median, with the
+  variants alternated, the order reversed on every other repetition, 3 repetitions (4 for the single file in the
+  thread table). Tables give the median, with the
   range in brackets. Wall time includes process start. Memory is peak private bytes; free memory and `nvidia-smi`
   were sampled during each run.
 - Raw numbers and scripts, in the session's scratch folder `m15-t3`: `runs.csv`, `decide.log`, `final.log`, `logs\`,
@@ -58,8 +59,11 @@ memory of two, and eight 2.1 to 2.5 times. That matters on large files. Eight co
 `--jobs <n>` changes the number for one run: `--jobs 1` is the choice when large files run out of memory. Mige neither
 looks at the free memory nor retries a failed file.
 
-**This panorama comparison is incomplete.** Windows stopped with a bugcheck (0x0A) during the final series, after the
-first run of `88bdc30`; the runs of the real change on these files are missing and were not repeated. The rows for
+**This panorama comparison is incomplete.** Windows stopped with bugcheck 0x0000000A on 2026-12-26 at 23:44, in
+the final series. The first run of `88bdc30` had finished; the next in the series was the real change (2 at once,
+committed afterwards) on these files, so the crash most likely came during or just before that run. **The shipped build has
+therefore never completed a batch of large files.** The cause of the crash is not known: this PC had five earlier
+bugchecks since 2026-12-10 and is suspected of having faulty memory. The runs were not repeated. The rows for
 2 to 4 are from the instrumented build, earlier the same evening. One develop run with 8 at once and quantization
 outside the lock (24 MP files) was also stopped at 5.9 GB free.
 
@@ -119,5 +123,7 @@ The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the co
 
 - The real change on the panoramas (see above), and machines with less memory: a batch of large files now peaks
   higher than before (`--jobs 1` converts one at a time again).
+- Batches rendered on the CPU: `--gpu off`, no device, or files the GPU declines, such as those with an HDR profile.
+  The render then competes for the same cores, so the gain from two at once may differ.
 - Batches of other inputs, and the encoders that run an external tool (`jpegli`, `avif`, `jxl`), which now run two
   processes at once.

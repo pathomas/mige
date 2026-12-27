@@ -130,8 +130,13 @@ items), which the 266-file reference set does not have.
   3%, and one of 2 with four conversions at once gained nothing. See
   `docs/batch-performance-2026-12.md`.
 - [ ] **Finish the batch check on large files:** 61.6 MP files with develop
-  sliders, two at once against one. The PC crashed during that series; single
-  exploratory runs gave 53 s and 24.6 GB against 64 s and 18.3 GB.
+  sliders, two at once against one. The shipped build has never completed such
+  a batch: Windows stopped (bugcheck 0x0000000A, 2026-12-26 23:44) most likely
+  during or just before its first run. The cause is not known; the PC had five
+  earlier bugchecks since 2026-12-10 and suspected faulty memory. Single
+  exploratory runs, two at once on an instrumented build, gave 53 s and 24.6 GB
+  against 64 s and 18.3 GB. `--jobs 1` converts one at a time. Measure a batch
+  rendered on the CPU (`--gpu off`) too.
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
