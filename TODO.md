@@ -4,7 +4,7 @@ Consolidated on 2026-12-26, after M12. Mige references `DngSharp.Dng.Sdk` and
 `DngSharp.Dng.Sdk.Gpu` 0.2.2 from nuget.org. Milestones and their plans are
 in `docs/superpowers/plans/2026-12-21-roadmap.md`. The distance to Camera Raw
 over the reference set (ΔE2000, mean over the compared files) is in
-`docs/develop-baseline-2026-12.md`; it was 4.5784 (242 files) after M11 Part D.
+`docs/develop-baseline-2026-12.md`; it was 4.5744 (243 files) after M11 Part D.
 
 Open items come first, most valuable first within each section. What is done
 is summarised at the end; git history and the milestone plans hold the
@@ -12,15 +12,19 @@ detail.
 
 ## 1. Render fidelity against Camera Raw (the biggest lever)
 
-- [x] **M11 Part D: base tone.** Done: all files go 4.8951 -> 4.5784 (242
-  files at the end, `IMG_8734-HDR` missing). Camera Raw's defaults for
+- [x] **M11 Part D: base tone.** Done: all files go 4.8951 -> 4.5784 on the
+  242 files that decoded in the last run. With `IMG_8734-HDR` (3.6197) added to
+  that result it is 4.5744 over 243 files; that is computed, not a fresh full
+  run. Camera Raw's defaults for
   unprocessed files (4.6719), a split negative exposure, share 0.65 (4.6123),
   and `Tone.*` refitted on the whole Contrast2012 group (4.5784). The defaults
   apply to floating-point DNGs only (user decision, 2026-12-26).
-- [ ] **`IMG_8734-HDR` and `IMG_8776-HDR` no longer decode** (`Unexpected
-  JxlDecoderStatus Error (1) during ProcessInput`). `IMG_8734-HDR` decoded
-  earlier on 2026-12-26 and the file dates are unchanged. The user will restore
-  both files from a backup; then re-run the two files.
+- [x] **`IMG_8734-HDR` and `IMG_8776-HDR` did not decode** (`Unexpected
+  JxlDecoderStatus Error (1) during ProcessInput`). Resolved, no restore needed:
+  the files were never damaged. The error came from corrupted file data in the
+  PC's memory (inferred for these two, seen directly on `IMG_9630-HDR`), and
+  both decode again since a restart. See `docs/develop-baseline-2026-12.md`,
+  "Files that stopped decoding for a while".
 - [ ] **`Tone.ContrastStrength` has not converged** (0.207 -> 0.642 over three
   passes, still rising): a later refit with more passes.
 - [ ] **Refit local Highlights/Shadows on more of the set, now that M12 lifted

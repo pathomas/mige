@@ -5,8 +5,9 @@ These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
 are in the M3 section, and M4's result is in the section after it.
 
 The current distance to Camera Raw (ΔE2000, mean over the compared files) is
-4.5784 on 242 files, after "M11 Part D: tone refit" at the end
-(`IMG_8734-HDR` no longer decodes and is left out).
+4.5744 on 243 files, after "M11 Part D: tone refit" at the end. It is computed:
+the last full run gave 4.5784 on 242 files, without `IMG_8734-HDR`, which did
+not decode then, and that file's later score, 3.6197, is added to it.
 
 ## Method
 
@@ -1921,16 +1922,39 @@ From `m11d-d2\tone.md` (243 files, with `IMG_8734-HDR`) -> `m11d-f1\tone.md`
 
 (`tone.md`'s MeanDeltaE differs from `compare.md`'s by 0.0002 at most here.)
 
-### Files that stopped decoding
+### Files that stopped decoding for a while
 
-`IMG_8734-HDR` and `IMG_8776-HDR` now fail with `Dng decoder: Unexpected
+`IMG_8734-HDR` and `IMG_8776-HDR` failed with `Dng decoder: Unexpected
 JxlDecoderStatus Error (1) during ProcessInput`, in `m11d-t1` and `m11d-f1`,
 with every frozen build and with the `mige` CLI. `IMG_8734-HDR` decoded in
 `m11d-d1` and `m11d-d2` earlier the same day (`MeanDeltaE` 3.6197);
 `IMG_8776-HDR` has no reference JPEG. The DNG SDK's JXL samples (`01` to `03`,
-`*_jxl_*`) decode, the file dates are unchanged (2026-12-18), reads are
-repeatable and the disks healthy. The cause is unknown, so the last runs
-compare 242 files, not 243 (ruling D-4).
+`*_jxl_*`) decoded and the file dates were unchanged (2026-12-18). So the last
+runs of Part D compare 242 files, not 243 (ruling D-4).
+
+The files were never damaged: the error came from corrupted file data in the
+PC's memory.
+
+- The same error later hit `IMG_9630-HDR`, which had decoded the same evening.
+  The SHA-256 of a normal (cached) read of it differed from that of an
+  unbuffered read from disk. After the unbuffered reads the cached copy matched,
+  and the file decoded 8 of 8 times.
+- Windows crashed and restarted at 17:13 on 2026-12-26 (bugcheck 0x4E,
+  `PFN_LIST_CORRUPT`). Since then `IMG_8734-HDR` and `IMG_8776-HDR` decode 8 of 8
+  times, with identical output each time.
+- All 266 reference DNGs now match between cached and unbuffered reads.
+
+The cached copies of the two files were not tested while they failed, so for
+them the cause is inferred. Which hardware part is at fault is not known.
+
+With the current code `IMG_8734-HDR` scores 3.6197, as in `m11d-d2`;
+`IMG_8776-HDR` has no reference JPEG and adds no score (`m14-restored`). Adding
+that one file to the 242-file result gives 4.5744 over 243 files, which is not
+from a fresh full run.
+
+If a JXL error of this kind appears again, first compare a cached with an
+unbuffered read: `sha256sum < file` against
+`dd if=file iflag=direct bs=1M | sha256sum`.
 
 ### Left for later
 
@@ -1939,4 +1963,3 @@ compare 242 files, not 243 (ruling D-4).
   about 1 code when share × |exposure| > 1.
 - Every develop render with a negative exposure pays one extra Stage 3 copy.
 - `ContrastStrength` has not converged: a later refit with more passes.
-- Why `IMG_8734-HDR` and `IMG_8776-HDR` no longer decode.
