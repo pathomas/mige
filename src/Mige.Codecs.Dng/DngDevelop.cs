@@ -107,11 +107,21 @@ public static class DngDevelop
     internal static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options) =>
         DevelopRenderer.Plan(negative, options.Overrides is { } overrides ? settings.With(overrides) : settings, options);
 
-    // The steps in order, lending their scratch planes to one another (PlaneScratch).
+    // The steps in order, lending their scratch planes to one another (PlaneScratch). A step must keep the bit depth.
     internal static DecodedImage ApplyPostSteps(DecodedImage image, IReadOnlyList<IPostRenderStep> steps, Action<string> note)
     {
         using var scratch = PlaneScratch.Enter();
-        foreach (var step in steps) image = step.Apply(image, note);
+        foreach (var step in steps)
+        {
+            int bitDepth = image.BitDepth;
+            image = step.Apply(image, note);
+            if (image.BitDepth != bitDepth)
+            {
+                throw new InvalidOperationException(
+                    $"The post-render step '{step.Name}' changed the image from {bitDepth} to {image.BitDepth} bits per sample.");
+            }
+        }
+
         return image;
     }
 

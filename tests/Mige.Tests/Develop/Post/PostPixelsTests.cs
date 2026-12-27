@@ -16,7 +16,7 @@ public sealed class PostPixelsTests
         var before = (byte[])pixels.Clone();
 
         float[] rgb = PostPixels.ToGamma(image);
-        DecodedImage back = PostPixels.FromGamma(rgb, 256, 2);
+        DecodedImage back = PostPixels.FromGamma(rgb, 256, 2, 8);
 
         Assert.Equal(1f, rgb[255]);
         Assert.Equal((256, 2), (back.Width, back.Height));
@@ -24,10 +24,10 @@ public sealed class PostPixelsTests
         Assert.Equal(before, image.Pixels);
     }
 
-    // ToByte replaces Math.Round(Math.Clamp(v, 0, 1) * 255.0, MidpointRounding.AwayFromZero), which it must
+    // Sample8.FromUnit replaces Math.Round(Math.Clamp(v, 0, 1) * 255.0, MidpointRounding.AwayFromZero), which it must
     // match for every float (checked once over all 2^32 of them; here at the half-way points and edges).
     [Fact]
-    public void ToByte_matches_round_half_away_from_zero()
+    public void FromUnit_matches_round_half_away_from_zero()
     {
         static byte Expected(float v) => (byte)Math.Round(Math.Clamp(v, 0f, 1f) * 255.0, MidpointRounding.AwayFromZero);
         var values = new List<float> { float.NaN, float.NegativeInfinity, float.PositiveInfinity, -0f, 0f, 1f,
@@ -42,7 +42,7 @@ public sealed class PostPixelsTests
         var random = new Random(3);
         for (int i = 0; i < 100_000; i++) values.Add(BitConverter.Int32BitsToSingle(random.Next(int.MinValue, int.MaxValue)));
 
-        foreach (float v in values) Assert.Equal(Expected(v), PostPixels.ToByte(v));
+        foreach (float v in values) Assert.Equal(Expected(v), Sample8.FromUnit(v));
     }
 
     // The fused forms that the luma steps use must give the bits of ToGamma, Luma, AddLuma and FromGamma.
@@ -57,7 +57,7 @@ public sealed class PostPixelsTests
         float[] rgb = PostPixels.ToGamma(image);
         float[] expectedLuma = PostPixels.Luma(rgb, w, h);
         PostPixels.AddLuma(rgb, delta, w);
-        byte[] expected = PostPixels.FromGamma(rgb, w, h).Pixels;
+        byte[] expected = PostPixels.FromGamma(rgb, w, h, 8).Pixels;
 
         Assert.Equal(expectedLuma.Select(BitConverter.SingleToInt32Bits), PostPixels.Luma(image).Select(BitConverter.SingleToInt32Bits));
         byte[] before = [.. image.Pixels];
@@ -69,7 +69,7 @@ public sealed class PostPixelsTests
     [Fact]
     public void FromGamma_clamps_and_rounds_away_from_zero()
     {
-        DecodedImage image = PostPixels.FromGamma([-0.5f, 1.5f, 0.5f], 1, 1);
+        DecodedImage image = PostPixels.FromGamma([-0.5f, 1.5f, 0.5f], 1, 1, 8);
         Assert.Equal(new byte[] { 0, 255, 128 }, image.Pixels);
     }
 
