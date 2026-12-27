@@ -93,6 +93,9 @@ public sealed class SixteenBitEncoderTests
         var error = Assert.Throws<MigeConversionException>(() => TiffImageEncoder.StripByteCount(35_800, 10_000, 16));
 
         Assert.Equal("A 35800x10000 image with 16 bits per sample is too large for the TIFF writer.", error.Message);
+        // The last size that fits, and the first that does not.
+        Assert.Equal(2_147_483_334, TiffImageEncoder.StripByteCount(357_913_889, 1, 16));
+        Assert.Throws<MigeConversionException>(() => TiffImageEncoder.StripByteCount(357_913_890, 1, 16));
         Assert.Equal(1_074_000_000, TiffImageEncoder.StripByteCount(35_800, 10_000, 8));
     }
 

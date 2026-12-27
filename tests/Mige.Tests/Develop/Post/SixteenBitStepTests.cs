@@ -14,6 +14,15 @@ public sealed class SixteenBitStepTests
 {
     public static TheoryData<string> Steps => PostStepCases.Names;
 
+    /// <summary>Fails on a note, except the one the full-frame angled crop must give.</summary>
+    private static DecodedImage Apply(string name, IPostRenderStep step, DecodedImage image)
+    {
+        var notes = new List<string>();
+        var output = step.Apply(image, notes.Add);
+        Assert.Equal(name == PostStepCases.FullFrameAngledCrop ? ["crop extends outside the rotated image; edges repeated"] : [], notes);
+        return output;
+    }
+
     [Theory]
     [MemberData(nameof(Steps))]
     public void Widened_input_gives_the_8_bit_output(string name)
@@ -21,7 +30,7 @@ public sealed class SixteenBitStepTests
         var step = PostStepCases.Create(name);
         foreach (var image in new[] { TestImages.ColourNoise(64, 48, seed: 1), TestImages.Noise(64, 48, 128, 60, seed: 2), MidTones() })
         {
-            AssertSamePicture(step.Apply(image, _ => { }), step.Apply(TestImages.Widen(image), _ => { }));
+            AssertSamePicture(Apply(name, step, image), Apply(name, step, TestImages.Widen(image)));
         }
     }
 
@@ -34,7 +43,7 @@ public sealed class SixteenBitStepTests
         // Both reduce to the same bytes, so a pass through 8 bits on the way in would give one output.
         DecodedImage Shifted(int by) => new(64, 48, [.. codes.Select(v => (ushort)(v + by))]);
 
-        ushort[] low = step.Apply(Shifted(-50), _ => { }).Pixels16, high = step.Apply(Shifted(50), _ => { }).Pixels16;
+        ushort[] low = Apply(name, step, Shifted(-50)).Pixels16, high = Apply(name, step, Shifted(50)).Pixels16;
 
         Assert.NotEqual(low, high);
         // Not only here and there: the difference of 100 comes through about as large as it went in.

@@ -57,6 +57,15 @@ public sealed class BitDepthConversionTests : IDisposable
         public byte[] Encode(DecodedImage image, EncodeOptions options) => [(byte)image.Pixels.Length];
     }
 
+    /// <summary>Does not mention the context, like a decoder written before there was one.</summary>
+    private sealed class PlainDecoder : IImageDecoder
+    {
+        public string Name => "Plain";
+        public bool CanDecode(string path) => path.EndsWith(".src");
+        public bool CanDecode(ReadOnlySpan<byte> header) => false;
+        public DecodedImage Decode(Stream stream) => new(1, 1, new byte[3]);
+    }
+
     private Decoder Use(int depth, bool ignoresRequest = false)
     {
         var decoder = new Decoder(depth, ignoresRequest);
@@ -135,6 +144,15 @@ public sealed class BitDepthConversionTests : IDisposable
     }
 
     [Fact]
+    public void A_decoder_that_does_not_know_the_context_gives_the_8_bit_note()
+    {
+        _decoders.Register(new PlainDecoder());
+        Convert("deep", Sixteen);
+        Assert.Equal([8], File.ReadAllBytes(Output("deep")));
+        Assert.Equal([Note], _notes);
+    }
+
+    [Fact]
     public void An_8_bit_source_is_converted_without_a_diagnostics_callback()
     {
         Use(8);
@@ -143,15 +161,39 @@ public sealed class BitDepthConversionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_batch_notes_each_8_bit_source_once()
+    public async Task A_batch_notes_each_8_bit_source_once_from_both_workers_at_a_time()
     {
         Use(8);
         string[] names = [.. Enumerable.Range(0, 8).Select(i => $"f{i}")];
+        // Each note is held until the other worker gives one too. A throw makes its item a failure.
+        using var pair = new Barrier(2);
         var result = await new BatchConverter(_decoders, _encoders).ConvertBatchAsync(
             [.. names.Select(n => new BatchWorkItem(Input(n), Output("deep", n)))], "deep", Sixteen,
-            maxDegreeOfParallelism: 2, diagnostics: _notes.Enqueue);
+            maxDegreeOfParallelism: 2, diagnostics: note =>
+            {
+                if (!pair.SignalAndWait(TimeSpan.FromSeconds(10))) throw new InvalidOperationException("the other worker gave no note");
+                _notes.Enqueue(note);
+            });
         Assert.Empty(result.Failures);
         Assert.Equal(names.Select(n => $"{n}.src: decoded at 8 bits, so the output is 8-bit"), _notes.Order());
+    }
+
+    [Fact]
+    public async Task A_diagnostics_callback_that_throws_fails_only_its_own_item()
+    {
+        Use(8);
+        BatchWorkItem[] items = [.. Enumerable.Range(0, 6).Select(i => new BatchWorkItem(Input($"f{i}"), Output("deep", $"f{i}")))];
+        var thrown = new InvalidOperationException("no console");
+        var result = await new BatchConverter(_decoders, _encoders).ConvertBatchAsync(
+            items, "deep", Sixteen, maxDegreeOfParallelism: 2, diagnostics: note =>
+            {
+                if (note.StartsWith("f2.src")) throw thrown;
+                _notes.Enqueue(note);
+            });
+
+        Assert.Equal([(items[2], thrown)], result.Failures);
+        Assert.Equal(5, _notes.Count);
+        Assert.All(items, i => Assert.Equal([8], File.ReadAllBytes(i.OutputPath))); // the failed one was written too
     }
 
     [Fact]

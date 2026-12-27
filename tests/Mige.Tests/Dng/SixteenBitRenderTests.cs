@@ -20,7 +20,7 @@ namespace Mige.Tests.Dng;
 /// <summary>DNG renders at 16 bits, on small synthetic negatives.</summary>
 public class SixteenBitRenderTests(ITestOutputHelper output)
 {
-    private const string CpuNote = "16-bit output: rendering on the CPU, the GPU renders 8 bits only";
+    private const string CpuNote = "16-bit output renders on the CPU, for every file in this run; GPU rendering is 8-bit only";
 
     private static PreparedNegative Negative(
         int width, int height, Func<int, int, int, float> value, uint orientation = 1, SimpleImage? mask = null, uint planes = 3)
@@ -71,6 +71,8 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
         Assert.Equal((8, 16), (shallow.BitDepth, deep.BitDepth));
         Assert.Equal((shallow.Width, shallow.Height), (deep.Width, deep.Height));
         deep.Validate();
+        // An 8-bit render widened to 16 bits would hold only multiples of 257, and match.
+        Assert.Contains(deep.Pixels16, v => v % 257 != 0);
         int max = 0, differing = 0;
         for (int i = 0; i < shallow.Pixels.Length; i++)
         {
@@ -344,13 +346,20 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
             """);
         var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []);
         var n = Ramp(512, 128);
+        var plan = DngDevelop.Plan(n, settings, options);
         Assert.Equal([typeof(CropStep), typeof(DehazeStep), typeof(LocalContrastStep), typeof(SharpenStep), typeof(VignetteStep)],
-            DngDevelop.Plan(n, settings, options).PostSteps.Select(s => s.GetType()));
+            plan.PostSteps.Select(s => s.GetType()));
 
         var image = Render(n, 16, options, settings);
 
         output.WriteLine($"{Distinct(image)} levels");
         Assert.Equal(16, image.BitDepth);
         Assert.True(Distinct(image) > 1000, $"{Distinct(image)} levels");
+
+        // The filters make new levels from an 8-bit render too, so the count alone does not show what they were given.
+        DecodedImage Chain(DecodedImage rendered) => DngDevelop.ApplyPostSteps(rendered, plan.PostSteps, _ => { });
+        Assert.Equal(Chain(new(512, 128, DngRenderer.RenderRgb16(plan.Negative, plan.Settings))).Pixels16, image.Pixels16);
+        var widened = TestImages.Widen(new(512, 128, DngRenderer.RenderRgb8(plan.Negative, plan.Settings)));
+        Assert.NotEqual(Chain(widened).Pixels16, image.Pixels16);
     }
 }

@@ -13,10 +13,16 @@ namespace Mige.Tests.Develop.Post;
 /// </summary>
 internal static class PostStepCases
 {
+    /// <summary>The one case whose step has something to note: the turned frame reaches outside the image.</summary>
+    public const string FullFrameAngledCrop = "crop, full frame, angled";
+
     private static readonly Dictionary<string, Func<IPostRenderStep?>> Factories = new()
     {
         ["crop, straight"] = () => Crop(""),
         ["crop, angled"] = () => Crop("""crs:CropAngle="7.5" """),
+        [FullFrameAngledCrop] = () => CropStep.TryCreate(TestImages.Settings("""
+            crs:HasCrop="True" crs:CropAngle="7.5"
+            """), out string? _),
         ["channel curves"] = ChannelCurves,
         ["colour noise reduction"] = () => ColorNoiseStep.TryCreate(TestImages.Settings("""
             crs:ColorNoiseReduction="50"
