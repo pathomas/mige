@@ -35,6 +35,24 @@ internal static class TestImages
         return Create(w, h, (_, _) => ((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256)));
     }
 
+    /// <summary>The 16-bit image of an 8-bit one: each byte times 257, which is the same value in 0..1.</summary>
+    public static DecodedImage Widen(DecodedImage image) =>
+        new(image.Width, image.Height, [.. image.Pixels.Select(v => (ushort)(v * 257))]);
+
+    /// <summary>256x256 with every 16-bit code once in each channel, in different orders.</summary>
+    public static DecodedImage AllCodes16()
+    {
+        var pixels = new ushort[65536 * 3];
+        for (int n = 0; n < 65536; n++)
+        {
+            pixels[3 * n] = (ushort)n;
+            pixels[3 * n + 1] = (ushort)(n * 40503 + 21845);
+            pixels[3 * n + 2] = (ushort)(n * 30011 + 43690);
+        }
+
+        return new DecodedImage(256, 256, pixels);
+    }
+
     /// <summary>The settings of a one-Description packet with these <c>crs:</c> attributes.</summary>
     public static DevelopSettings Settings(string crsAttributes) => DevelopSettings.Parse(Encoding.UTF8.GetBytes($"""
         <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">

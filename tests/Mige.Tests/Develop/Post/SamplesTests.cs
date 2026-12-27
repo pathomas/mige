@@ -1,15 +1,12 @@
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
-using Mige.Codecs.Dng.Develop.Color;
 using Mige.Codecs.Dng.Develop.Detail;
-using Mige.Codecs.Dng.Develop.Effects;
-using Mige.Codecs.Dng.Develop.Local;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
 namespace Mige.Tests.Develop.Post;
 
-/// <summary>The sample types, and the helpers and steps that work on 8 or 16 bits through them.</summary>
+/// <summary>The sample types, and the helpers that work on 8 or 16 bits through them.</summary>
 public sealed class SamplesTests
 {
     [Fact]
@@ -20,6 +17,7 @@ public sealed class SamplesTests
         {
             ushort sample = Sample16.FromCode(code);
             Assert.Equal(code, sample);
+            Assert.Equal(code, Sample16.ToCode(sample));
             Assert.Equal(sample, Sample16.FromUnit(Sample16.ToUnit(sample)));
             Assert.Equal(sample, Sample16.FromUnit(Sample16.ToUnitDouble(sample)));
         }
@@ -54,6 +52,7 @@ public sealed class SamplesTests
         {
             byte sample = Sample8.FromCode(code);
             Assert.Equal(code, sample);
+            Assert.Equal(code, Sample8.ToCode(sample));
             Assert.Equal(BitConverter.SingleToInt32Bits(sample / 255f), BitConverter.SingleToInt32Bits(Sample8.ToUnit(sample)));
             Assert.Equal(BitConverter.DoubleToInt64Bits(sample / 255.0), BitConverter.DoubleToInt64Bits(Sample8.ToUnitDouble(sample)));
         }
@@ -139,7 +138,7 @@ public sealed class SamplesTests
     [Fact]
     public void Gamma_round_trip_and_zero_luma_change_are_exact_at_16_bits()
     {
-        var image = AllCodes16();
+        var image = TestImages.AllCodes16();
         ushort[] before = [.. image.Pixels16];
 
         var back = PostPixels.FromGamma(PostPixels.ToGamma(image), image.Width, image.Height, 16);
@@ -156,7 +155,7 @@ public sealed class SamplesTests
     [Fact]
     public void Luma_split_and_join_is_within_1_code_at_16_bits()
     {
-        var image = AllCodes16();
+        var image = TestImages.AllCodes16();
         var (y, cb, cr) = Luma.Split(image);
 
         // Both overloads: the arrays, and the public one that takes spans.
@@ -175,7 +174,7 @@ public sealed class SamplesTests
     [Fact]
     public void Planes_of_a_16_bit_image_hold_its_precision()
     {
-        var image = AllCodes16();
+        var image = TestImages.AllCodes16();
         ushort[] p = image.Pixels16;
         float[] rgb = PostPixels.ToGamma(image), luma = PostPixels.Luma(image), yOnly = Luma.Y(image);
         var (y, cb, cr) = Luma.Split(image);
@@ -207,91 +206,6 @@ public sealed class SamplesTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => PostPixels.FromGamma(new float[3], 1, 1, bitDepth));
         Assert.Throws<ArgumentOutOfRangeException>(() => Luma.Join(1, 1, new float[1], new float[1], new float[1], bitDepth));
-    }
-
-    // The steps that reach pixels only through PostPixels and Luma.
-    private static readonly Dictionary<string, Func<IPostRenderStep?>> HelperSteps = new()
-    {
-        ["colour noise"] = () => ColorNoiseStep.TryCreate(TestImages.Settings("""crs:ColorNoiseReduction="50" """),
-            DevelopTuning.Defaults, 6000, _ => { }),
-        ["luminance noise"] = () => LuminanceNoiseStep.TryCreate(TestImages.Settings("""crs:LuminanceSmoothing="60" """),
-            DevelopTuning.Defaults, []),
-        ["dehaze"] = () => DehazeStep.TryCreate(TestImages.Settings("""crs:Dehaze="70" """), DevelopTuning.Defaults, []),
-        ["dehaze, negative"] = () => DehazeStep.TryCreate(TestImages.Settings("""crs:Dehaze="-70" """),
-            DevelopTuning.Defaults, []),
-        ["clarity and texture"] = () => LocalContrastStep.TryCreate(TestImages.Settings("""
-            crs:Clarity2012="+80" crs:Texture="+60"
-            """), DevelopTuning.Defaults, []),
-        ["local tone"] = () => LocalToneStep.TryCreate(TestImages.Settings("""
-            crs:Shadows2012="+80" crs:Highlights2012="-60"
-            """), DevelopTuning.Defaults),
-        ["colour grading"] = () => ColorGradeStep.TryCreate(TestImages.Settings("""
-            crs:SplitToningShadowHue="240" crs:SplitToningShadowSaturation="80" crs:ColorGradeGlobalLum="+20"
-            """), DevelopTuning.Defaults, []),
-        ["grain"] = () => GrainStep.TryCreate(TestImages.Settings("""crs:GrainAmount="60" """), DevelopTuning.Defaults,
-            "a.dng", []),
-    };
-
-    public static TheoryData<string> HelperStepNames => new(HelperSteps.Keys);
-
-    [Theory]
-    [MemberData(nameof(HelperStepNames))]
-    public void Steps_on_the_helpers_keep_16_bits(string name)
-    {
-        var step = HelperSteps[name]();
-        Assert.NotNull(step);
-        // Mid tones, so that nothing clamps, and coloured, so that colour noise reduction has work to do.
-        var image8 = new DecodedImage(64, 48,
-            [.. TestImages.ColourNoise(64, 48, seed: 1).Pixels.Select(v => (byte)(100 + v / 5))]);
-        DecodedImage Shifted(int by) => new(64, 48, [.. image8.Pixels.Select(v => (ushort)(v * 257 + by))]);
-        var image = Shifted(0);
-        ushort[] before = [.. image.Pixels16];
-
-        var output = step.Apply(image, Assert.Fail);
-
-        Assert.Equal(16, output.BitDepth);
-        output.Validate();
-        Assert.True(before.AsSpan().SequenceEqual(image.Pixels16));
-
-        // The same picture as at 8 bits, but not limited to the 8-bit codes.
-        byte[] expected = step.Apply(image8, Assert.Fail).Pixels;
-        Assert.InRange(expected.Zip(output.Pixels16, (a, b) => Math.Abs(a - b / 257.0)).Max(), 0, 0.51);
-        Assert.InRange(output.Pixels16.Count(v => v % 257 == 0), 0, output.Pixels16.Length / 10);
-
-        // Both reduce to the same bytes, so a pass through 8 bits on the way in would give one output.
-        ushort[] low = step.Apply(Shifted(-50), Assert.Fail).Pixels16, high = step.Apply(Shifted(50), Assert.Fail).Pixels16;
-        Assert.InRange(low.Zip(high, (a, b) => (double)(b - a)).Average(), 50, 200);
-    }
-
-    // These read the pixels themselves. Until they work on 16 bits they must refuse, not reduce to 8.
-    [Fact]
-    public void Steps_that_read_8_bit_pixels_refuse_a_16_bit_image()
-    {
-        static CropStep? Crop(string angle) => CropStep.TryCreate(TestImages.Settings($"""
-            crs:HasCrop="True" crs:CropTop="0.1" crs:CropLeft="0.1" crs:CropBottom="0.9" crs:CropRight="0.9" {angle}
-            """), out string? _);
-        static VignetteStep? Vignette(int style) => VignetteStep.TryCreate(TestImages.Settings($"""
-            crs:PostCropVignetteAmount="-60" crs:PostCropVignetteStyle="{style}"
-            """), DevelopTuning.Defaults, []);
-
-        IPostRenderStep?[] steps =
-        [
-            Crop(""), Crop("""crs:CropAngle="7.5" """),
-            ChannelCurveStep.TryCreate(DevelopSettings.Parse("""
-                <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-                <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/">
-                <crs:ToneCurvePV2012Red><rdf:Seq><rdf:li>0, 20</rdf:li><rdf:li>255, 240</rdf:li></rdf:Seq></crs:ToneCurvePV2012Red>
-                </rdf:Description></rdf:RDF></x:xmpmeta>
-                """u8.ToArray()), _ => { }),
-            SharpenStep.TryCreate(TestImages.Settings("""crs:Sharpness="80" """), DevelopTuning.Defaults, _ => { }),
-            Vignette(1), Vignette(2), Vignette(3),
-        ];
-
-        foreach (var step in steps)
-        {
-            Assert.NotNull(step);
-            Assert.Throws<InvalidOperationException>(() => step.Apply(new DecodedImage(20, 20, new ushort[1200]), _ => { }));
-        }
     }
 
     [Fact]
@@ -368,19 +282,5 @@ public sealed class SamplesTests
             for (int i = 0; i < 3; i++) v = Math.BitDecrement(v);
             for (int i = 0; i < 7; i++, v = Math.BitIncrement(v)) yield return v;
         }
-    }
-
-    // 256x256 with every 16-bit code once in each channel, in different orders.
-    private static DecodedImage AllCodes16()
-    {
-        var pixels = new ushort[65536 * 3];
-        for (int n = 0; n < 65536; n++)
-        {
-            pixels[3 * n] = (ushort)n;
-            pixels[3 * n + 1] = (ushort)(n * 40503 + 21845);
-            pixels[3 * n + 2] = (ushort)(n * 30011 + 43690);
-        }
-
-        return new DecodedImage(256, 256, pixels);
     }
 }

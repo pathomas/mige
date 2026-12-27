@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
@@ -13,8 +14,9 @@ public sealed class VignetteStep : IPostRenderStep
     private const int HighlightPriority = 1, ColourPriority = 2, PaintOverlay = 3;
     private const string Label = "post-crop vignette";
 
-    // sRGB byte to linear.
-    private static readonly float[] LinearOfByte = [.. Enumerable.Range(0, 256).Select(v => PostPixels.Linear(v / 255f))];
+    // The linear value of each sRGB code; the 16-bit table is built by the first 16-bit image that needs it.
+    private static readonly float[] LinearOfByte = LinearTable<byte, Sample8>();
+    private static readonly Lazy<float[]> LinearOfUInt16 = new(LinearTable<ushort, Sample16>);
 
     private readonly double _amount, _roundness, _highlightContrast;
     private readonly int _style;
@@ -87,8 +89,16 @@ public sealed class VignetteStep : IPostRenderStep
     public DecodedImage Apply(DecodedImage image, Action<string> note)
     {
         image.Validate();
-        int width = image.Width, height = image.Height;
-        byte[] pixels = [.. image.Pixels];
+        // Paint overlay works on the encoded values and needs no table.
+        return image.BitDepth == 16
+            ? Shaded<ushort, Sample16>(image.Pixels16, image.Width, image.Height, _style == PaintOverlay ? [] : LinearOfUInt16.Value)
+            : Shaded<byte, Sample8>(image.Pixels, image.Width, image.Height, LinearOfByte);
+    }
+
+    private DecodedImage Shaded<T, S>(T[] source, int width, int height, float[] linearOfCode)
+        where T : unmanaged where S : struct, ISample<T>
+    {
+        T[] pixels = [.. source];
 
         // Positive roundness blends the ellipse of the frame towards a circle.
         double round = Math.Max(_roundness, 0), longEdge = Math.Max(width, height);
@@ -105,13 +115,14 @@ public sealed class VignetteStep : IPostRenderStep
             for (int x = 0, i = row * width * 3; x < width; x++, i += 3)
             {
                 double mask = SmoothStep(_start, _start + _width, Math.Pow(up[x] + vp, 1 / _power));
-                if (mask > 0) Shade(pixels.AsSpan(i, 3), mask);
+                if (mask > 0) Shade<T, S>(pixels.AsSpan(i, 3), mask, linearOfCode);
             }
         });
-        return new DecodedImage(width, height, pixels);
+        return S.Image(width, height, pixels);
     }
 
-    private void Shade(Span<byte> pixel, double mask)
+    private void Shade<T, S>(Span<T> pixel, double mask, float[] linearOfCode)
+        where T : unmanaged where S : struct, ISample<T>
     {
         if (_style == PaintOverlay)
         {
@@ -119,15 +130,15 @@ public sealed class VignetteStep : IPostRenderStep
             double opacity = Math.Abs(_amount) * mask * _paintStrength;
             for (int c = 0; c < 3; c++)
             {
-                double value = pixel[c] / 255.0;
-                pixel[c] = ToByte(value + (target - value) * opacity);
+                double value = S.ToUnitDouble(pixel[c]);
+                pixel[c] = S.FromUnit(value + (target - value) * opacity);
             }
 
             return;
         }
 
         double gain = Math.Pow(2, _stops * _amount * mask);
-        double r = LinearOfByte[pixel[0]], g = LinearOfByte[pixel[1]], b = LinearOfByte[pixel[2]];
+        double r = linearOfCode[S.ToCode(pixel[0])], g = linearOfCode[S.ToCode(pixel[1])], b = linearOfCode[S.ToCode(pixel[2])];
         if (_style == HighlightPriority)
         {
             double luminance = PostPixels.LumaRed * r + PostPixels.LumaGreen * g + PostPixels.LumaBlue * b;
@@ -144,10 +155,20 @@ public sealed class VignetteStep : IPostRenderStep
             if (max > 1) (r, g, b) = (r / max, g / max, b / max);
         }
 
-        pixel[0] = Encode(r);
-        pixel[1] = Encode(g);
-        pixel[2] = Encode(b);
+        pixel[0] = Encode<T, S>(r);
+        pixel[1] = Encode<T, S>(g);
+        pixel[2] = Encode<T, S>(b);
     }
+
+    private static float[] LinearTable<T, S>() where T : unmanaged where S : struct, ISample<T> =>
+        [.. Enumerable.Range(0, S.Max + 1).Select(v => PostPixels.Linear(S.ToUnit(S.FromCode(v))))];
+
+    // 8 bits by the threshold table, 16 by the curve itself. The JIT compiles only the branch of its T.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T Encode<T, S>(double linear) where T : unmanaged where S : struct, ISample<T> =>
+        typeof(T) == typeof(byte)
+            ? S.FromCode(Encode(linear))
+            : S.FromUnit(PostPixels.Gamma((float)Math.Clamp(linear, 0, 1)));
 
     // Linear to an sRGB byte from EncodeThresholds, which gives the bits of EncodeDirect without its powers: the
     // byte at the start of the float's bucket, then up past the thresholds (rarely more than one) before it.

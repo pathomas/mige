@@ -14,6 +14,9 @@ internal interface ISample<T> where T : unmanaged
     /// <summary>The highest code, which is white.</summary>
     static abstract int Max { get; }
 
+    /// <summary>The sample's code, 0..<see cref="Max"/>.</summary>
+    static abstract int ToCode(T sample);
+
     static abstract float ToUnit(T sample);
 
     static abstract double ToUnitDouble(T sample);
@@ -31,10 +34,15 @@ internal interface ISample<T> where T : unmanaged
     static abstract DecodedImage Image(int width, int height, T[] samples);
 }
 
-// Every 8-bit expression here is pinned by EightBitOutputTests, with its float or double type.
+// The float or double type and the rounding of each expression here are part of the 8-bit output. EightBitOutputTests
+// pins the input side (ToUnit and ToUnitDouble, by the bits of the planes), SamplesTests the output side: it compares
+// FromUnit with the old expressions next to every rounding boundary, which few pixels of a real image come near.
 internal readonly struct Sample8 : ISample<byte>
 {
     public static int Max => 255;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int ToCode(byte sample) => sample;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float ToUnit(byte sample) => sample / 255f;
@@ -65,6 +73,9 @@ internal readonly struct Sample8 : ISample<byte>
 internal readonly struct Sample16 : ISample<ushort>
 {
     public static int Max => 65535;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int ToCode(ushort sample) => sample;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float ToUnit(ushort sample) => sample / 65535f;

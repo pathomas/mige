@@ -1,4 +1,5 @@
 using System.Globalization;
+using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng.Develop;
@@ -103,21 +104,37 @@ public sealed class CropStep : IPostRenderStep
         }
 
         double theta = AngleDegrees * Math.PI / 180;
-        if (Math.Abs(theta) >= 1e-9) return Rotated(image, x0, y0, w, h, theta, note);
-        if (w == image.Width && h == image.Height) return image;
-
-        var pixels = new byte[checked(w * h * 3)];
-        for (int y = 0; y < h; y++)
+        if (Math.Abs(theta) >= 1e-9)
         {
-            Buffer.BlockCopy(image.Pixels, ((y0 + y) * image.Width + x0) * 3, pixels, y * w * 3, w * 3);
+            return image.BitDepth == 16
+                ? Rotated<ushort, Sample16>(image.Pixels16, image.Width, image.Height, x0, y0, w, h, theta, note)
+                : Rotated<byte, Sample8>(image.Pixels, image.Width, image.Height, x0, y0, w, h, theta, note);
         }
 
-        return new DecodedImage(w, h, pixels);
+        if (w == image.Width && h == image.Height) return image;
+        return image.BitDepth == 16
+            ? Straight<ushort, Sample16>(image.Pixels16, image.Width, x0, y0, w, h)
+            : Straight<byte, Sample8>(image.Pixels, image.Width, x0, y0, w, h);
+    }
+
+    // Offsets count samples, not bytes: twice the samples of a large 16-bit image would not fit an int.
+    private static DecodedImage Straight<T, S>(T[] source, int sourceWidth, int x0, int y0, int w, int h)
+        where T : unmanaged where S : struct, ISample<T>
+    {
+        var pixels = new T[checked(w * h * 3)];
+        for (int y = 0; y < h; y++)
+        {
+            source.AsSpan(((y0 + y) * sourceWidth + x0) * 3, w * 3).CopyTo(pixels.AsSpan(y * w * 3));
+        }
+
+        return S.Image(w, h, pixels);
     }
 
     // Output pixel (u, v) has the point d = (x0 + u + 0.5, y0 + v + 0.5) and samples the source at
     // c + [[cos, sin], [-sin, cos]] (d - c), bilinear on pixel centres, clamped to the edge.
-    private static DecodedImage Rotated(DecodedImage image, int x0, int y0, int w, int h, double theta, Action<string> note)
+    private static DecodedImage Rotated<T, S>(T[] source, int width, int height, int x0, int y0, int w, int h,
+        double theta, Action<string> note)
+        where T : unmanaged where S : struct, ISample<T>
     {
         double cos = Math.Cos(theta), sin = Math.Sin(theta);
         double cx = x0 + w / 2.0, cy = y0 + h / 2.0;
@@ -129,36 +146,36 @@ public sealed class CropStep : IPostRenderStep
         }
 
         // The source of the output is a rectangle too, so its corners reach furthest.
-        bool Outside((double X, double Y) s) => s.X < -1 || s.Y < -1 || s.X > image.Width + 1 || s.Y > image.Height + 1;
+        bool Outside((double X, double Y) s) => s.X < -1 || s.Y < -1 || s.X > width + 1 || s.Y > height + 1;
         if (Outside(Source(0, 0)) || Outside(Source(w - 1, 0)) || Outside(Source(0, h - 1)) || Outside(Source(w - 1, h - 1)))
         {
             note("crop extends outside the rotated image; edges repeated");
         }
 
-        byte[] source = image.Pixels;
-        var pixels = new byte[checked(w * h * 3)];
+        var pixels = new T[checked(w * h * 3)];
         Parallel.For(0, h, v =>
         {
             for (int u = 0; u < w; u++)
             {
                 var (sx, sy) = Source(u, v);
-                double fx = Math.Clamp(sx - 0.5, 0, image.Width - 1), fy = Math.Clamp(sy - 0.5, 0, image.Height - 1);
+                double fx = Math.Clamp(sx - 0.5, 0, width - 1), fy = Math.Clamp(sy - 0.5, 0, height - 1);
                 int left = (int)fx, top = (int)fy;
-                int right = Math.Min(left + 1, image.Width - 1), bottom = Math.Min(top + 1, image.Height - 1);
+                int right = Math.Min(left + 1, width - 1), bottom = Math.Min(top + 1, height - 1);
                 double tx = fx - left, ty = fy - top;
-                int i00 = (top * image.Width + left) * 3, i10 = (top * image.Width + right) * 3;
-                int i01 = (bottom * image.Width + left) * 3, i11 = (bottom * image.Width + right) * 3;
+                int i00 = (top * width + left) * 3, i10 = (top * width + right) * 3;
+                int i01 = (bottom * width + left) * 3, i11 = (bottom * width + right) * 3;
                 int o = (v * w + u) * 3;
                 for (int c = 0; c < 3; c++)
                 {
-                    double upper = source[i00 + c] + tx * (source[i10 + c] - source[i00 + c]);
-                    double lower = source[i01 + c] + tx * (source[i11 + c] - source[i01 + c]);
-                    pixels[o + c] = (byte)(upper + ty * (lower - upper) + 0.5);
+                    int s00 = S.ToCode(source[i00 + c]), s01 = S.ToCode(source[i01 + c]);
+                    double upper = s00 + tx * (S.ToCode(source[i10 + c]) - s00);
+                    double lower = s01 + tx * (S.ToCode(source[i11 + c]) - s01);
+                    pixels[o + c] = S.FromCode((int)(upper + ty * (lower - upper) + 0.5));
                 }
             }
         });
 
-        return new DecodedImage(w, h, pixels);
+        return S.Image(w, h, pixels);
     }
 
     private static int Px(double fraction, int size) =>
