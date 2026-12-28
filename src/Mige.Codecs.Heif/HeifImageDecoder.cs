@@ -102,7 +102,9 @@ public sealed class HeifImageDecoder : IImageDecoder
                     if (source is not null) CopyInput();
                     DecodeMain(heifDec, copyPath, outPath, knownSeveral: written > 0);
                 }
-                catch (Exception ex) when (written == 0 && ex is (MigeConversionException or IOException))
+                // A second run that took too long says so itself.
+                catch (Exception ex) when (written == 0 && ex is (MigeConversionException or IOException)
+                    && ex.InnerException is not TimeoutException)
                 {
                     throw Failure(run);
                 }

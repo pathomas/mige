@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using Mige.Codecs.Avif;
 using Mige.Codecs.Common;
 using Mige.Codecs.Heif;
@@ -242,6 +244,160 @@ public sealed class ExternalToolTests
         AssertDecoded("heif", new MemoryStream(File.ReadAllBytes(folder.File)), null);
 
         AssertHeifFilesDeleted(Assert.Single(tool.Runs));
+    }
+
+    private const string TimeoutVariable = "MIGE_TOOL_TIMEOUT";
+
+    // All five at once, so that the limit is waited for only once. It leaves a slow machine time to start the tool.
+    [Fact]
+    public async Task The_tool_of_every_codec_is_stopped_when_it_hangs()
+    {
+        using var limit = new ToolTimeout("3");
+        using var tool = new WorkingTool("hang");
+
+        Exception?[] errors = await Task.WhenAll(
+            new[] { "avif", "heif", "jpegli", "jxl", "libraw" }.Select(codec => Run(codec, WorkingTool.Program)));
+
+        Assert.All(errors, error => AssertTimedOut(error, 3));
+        Assert.Equal(5, tool.ProcessIds.Length);
+        Assert.All(tool.ProcessIds, id => Assert.Null(WorkingTool.Running(id)));
+        Assert.Equal(5, tool.Runs.Length);
+        Assert.All(tool.Runs, run =>
+        {
+            string[] files = [.. run.Where(a => a.StartsWith(Path.GetTempPath(), StringComparison.Ordinal))];
+            Assert.NotEmpty(files);
+            Assert.All(files, file => Assert.False(File.Exists(file), $"{file} was left behind."));
+        });
+        AssertHeifFilesDeleted(Assert.Single(tool.Runs, run => run[^1].EndsWith("out.png", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task The_children_of_a_hanging_tool_are_stopped_too()
+    {
+        using var limit = new ToolTimeout("3");
+        using var tool = new WorkingTool("hang-with-child");
+
+        AssertTimedOut(await Run("avif", WorkingTool.Program), 3);
+
+        Assert.Equal(2, tool.ProcessIds.Length);
+        Assert.All(tool.ProcessIds, id => Assert.Null(WorkingTool.Running(id)));
+    }
+
+    // The tool has ended. Only Windows still finds its child; Mige must not wait for the pipes it holds on any system.
+    [Fact]
+    public async Task A_child_that_keeps_the_pipes_open_is_not_waited_for()
+    {
+        using var limit = new ToolTimeout("3");
+        using var tool = new WorkingTool("leave-child");
+        var time = Stopwatch.StartNew();
+
+        AssertTimedOut(await Run("avif", WorkingTool.Program), 3);
+
+        Assert.InRange(time.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(12)); // the child holds them for 20
+        Assert.Equal(2, tool.ProcessIds.Length); // the tool did start its child
+        if (OperatingSystem.IsWindows())
+        {
+            using var child = WorkingTool.Running(tool.ProcessIds[1]);
+            Assert.True(child is null || child.WaitForExit(TimeSpan.FromSeconds(5)), "The child is still running.");
+        }
+    }
+
+    [Theory]
+    [InlineData("bad-output")]
+    [InlineData("bad-error")]
+    public async Task A_tool_is_stopped_when_reading_from_it_fails(string mode)
+    {
+        using var tool = new WorkingTool(mode);
+        var strict = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        var psi = new ProcessStartInfo(WorkingTool.Program, ["in", "out"])
+        {
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = strict, StandardErrorEncoding = strict,
+        };
+
+        await Assert.ThrowsAsync<DecoderFallbackException>(
+            () => Task.Run(() => ExternalTool.Run(psi, message => new IOException(message))).WaitAsync(Limit));
+
+        Assert.Null(WorkingTool.Running(Assert.Single(tool.ProcessIds)));
+    }
+
+    // The system can refuse the thread that a read needs: the first, or the second while the first is under way.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_tool_is_stopped_when_a_read_cannot_start(int refused)
+    {
+        using var tool = new WorkingTool("hang");
+        var memory = new OutOfMemoryException("no thread");
+        int reads = 0;
+        Task<string> Read(StreamReader pipe)
+        {
+            if (++reads != refused) return Task.Factory.StartNew(pipe.ReadToEnd, TaskCreationOptions.LongRunning);
+            Assert.True(SpinWait.SpinUntil(() => tool.ProcessIds.Length > 0, Limit), "The tool did not start.");
+            throw new TaskSchedulerException(memory);
+        }
+
+        Exception error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => ExternalTool.Run(
+            new(WorkingTool.Program, ["in", "out"]), message => new IOException(message), Read)).WaitAsync(Limit));
+
+        Assert.Null(WorkingTool.Running(Assert.Single(tool.ProcessIds)));
+        Assert.Same(memory, error);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("60")]
+    [InlineData("0")] // no limit
+    [InlineData("2147483")] // the longest a timer takes
+    public void A_tool_that_ends_in_time_gives_all_it_wrote(string? seconds)
+    {
+        using var limit = new ToolTimeout(seconds);
+
+        var (exitCode, output, error) = ExternalTool.Run(new(WorkingTool.Program), message => new IOException(message));
+
+        Assert.Equal(3, exitCode);
+        Assert.Equal(1024 * (1023 + Environment.NewLine.Length), output.Length);
+        Assert.EndsWith("last error line" + Environment.NewLine, error);
+    }
+
+    [Theory]
+    [InlineData("soon")]
+    [InlineData("-1")]
+    [InlineData("1.5")]
+    [InlineData("2147484")]
+    public async Task A_bad_limit_is_an_error_before_the_tool_starts(string seconds)
+    {
+        using var limit = new ToolTimeout(seconds);
+        using var tool = new WorkingTool();
+
+        Exception? error = await Run("avif", WorkingTool.Program);
+
+        Assert.IsType<MigeConversionException>(error);
+        Assert.Equal(
+            $"MIGE_TOOL_TIMEOUT is '{seconds}', but it must be a whole number of seconds from 0 (no limit) to 2147483.",
+            error.Message);
+        Assert.Empty(tool.Runs);
+    }
+
+    internal static void AssertTimedOut(Exception? error, int seconds)
+    {
+        Assert.IsType<MigeConversionException>(error);
+        Assert.Equal(
+            $"{Path.GetFileName(WorkingTool.Program)} did not finish within {seconds} s and was stopped. " +
+            "MIGE_TOOL_TIMEOUT (in seconds, 0 for no limit) changes the limit.",
+            error.Message);
+        Assert.IsType<TimeoutException>(error.InnerException);
+    }
+
+    /// <summary>Sets the tools' time limit until disposed.</summary>
+    internal sealed class ToolTimeout : IDisposable
+    {
+        private readonly string? _before = Environment.GetEnvironmentVariable(TimeoutVariable);
+
+        public ToolTimeout(string? seconds) => Environment.SetEnvironmentVariable(TimeoutVariable, seconds);
+
+        public void Dispose() => Environment.SetEnvironmentVariable(TimeoutVariable, _before);
     }
 
     // Input copy and output share a folder of their own, so whatever heif-dec writes beside its output goes with it.

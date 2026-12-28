@@ -1,30 +1,72 @@
 using System.Diagnostics;
 using System.Text;
 
-// With MIGE_TEST_TOOL_LOG, stands in for a tool that works: adds its arguments to that file, one line per run, and
-// copies the input to the output. The test gives the image to be "decoded", or gets back the one to be "encoded".
-if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } log)
+// A tool that hangs ends itself after this long, so that it never outlives its test by long.
+TimeSpan hang = TimeSpan.FromSeconds(20);
+
+// Adds a line to a file that several runs can write at once.
+static void Append(string path, string line)
 {
     while (true)
     {
         try
         {
             // Not AppendAllLines: outside Windows its lock lets two runs in at once, and one line overwrites the other.
-            using var file = new StreamWriter(new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.None));
-            file.WriteLine(string.Join('|', args));
-            break;
+            using var file = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None));
+            file.WriteLine(line);
+            return;
         }
         catch (IOException) // another run is writing its line
         {
             Thread.Sleep(5);
         }
     }
+}
+
+// The child of a hanging tool: it only keeps the pipes it was given open.
+if (args is ["hold-pipes"])
+{
+    Thread.Sleep(hang);
+    return 0;
+}
+
+// With MIGE_TEST_TOOL_LOG, stands in for a tool that works: adds its arguments to that file, one line per run, and
+// copies the input to the output. The test gives the image to be "decoded", or gets back the one to be "encoded".
+if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } log)
+{
+    Append(log, string.Join('|', args));
 
     string? mode = Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_MODE");
     if ((mode is "old" or "old-images") && args[0].StartsWith("--"))
     {
         // As heif-dec's option parser: the option's name, then the help, and success without an output file.
         Console.Error.WriteLine($"heif-dec: illegal option -- {args[0][2..]}");
+        return 0;
+    }
+
+    // The first run works as "images", a later one hangs.
+    if (mode == "hang-second") mode = File.ReadAllLines(log).Length == 1 ? "images" : "hang";
+
+    // For these modes the process ids, the tool's and then its child's, go to a file beside the log.
+    if (mode is "hang" or "hang-with-child" or "leave-child" or "bad-output" or "bad-error")
+    {
+        var ids = new List<int> { Environment.ProcessId };
+        if (mode is "hang-with-child" or "leave-child")
+        {
+            using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["hold-pipes"]) { UseShellExecute = false })!;
+            ids.Add(child.Id);
+        }
+
+        Append(log + ".ids", string.Join(Environment.NewLine, ids));
+        if (mode is "bad-output" or "bad-error")
+        {
+            // A byte that UTF-8 does not have.
+            using var pipe = mode == "bad-output" ? Console.OpenStandardOutput() : Console.OpenStandardError();
+            pipe.Write([(byte)'x', 0xFF, (byte)'x']);
+            pipe.Flush();
+        }
+
+        if (mode != "leave-child") Thread.Sleep(hang);
         return 0;
     }
 

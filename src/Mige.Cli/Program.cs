@@ -158,13 +158,26 @@ internal static class Program
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
-        // Memory that ran out inside a parallel loop, and nothing else that went wrong there.
-        catch (AggregateException ex) when (ex.Flatten().InnerExceptions is [OutOfMemoryException, ..] all
-            && all.All(inner => inner is OutOfMemoryException))
+        // Memory that ran out inside a parallel loop, maybe with other things that went wrong there.
+        catch (AggregateException ex) when (ex.Flatten().InnerExceptions.Any(inner => inner is OutOfMemoryException))
         {
-            Console.Error.WriteLine($"error: {ex.Flatten().InnerExceptions[0].Message}");
+            Console.Error.WriteLine($"error: {OutOfMemoryLine(ex)}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// One line for a failure that holds an out-of-memory error: its message, then the other failures, each once, so
+    /// that a bug is not hidden.
+    /// </summary>
+    private static string OutOfMemoryLine(AggregateException failure)
+    {
+        var all = failure.Flatten().InnerExceptions;
+        string line = all.First(inner => inner is OutOfMemoryException).Message;
+        string[] others = [.. all.Where(inner => inner is not OutOfMemoryException)
+            .Select(inner => $"{inner.GetType().Name}: {inner.Message}").Distinct()];
+        if (others.Length > 0) line += $" (also failed: {string.Join("; ", others)})";
+        return line.ReplaceLineEndings(" ");
     }
 
     private static async Task<int> RunBatchAsync(

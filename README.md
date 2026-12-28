@@ -456,6 +456,16 @@ ports and libavif itself; CMake/Ninja are resolved automatically via `vcpkg
 fetch`, so no separate CMake install is required on Windows). On
 Linux/macOS, `cmake` is required on PATH.
 
+### Time limit for external tools
+
+Each run of an external tool (`heif-dec`, `dcraw_emu`, `cjpegli`, `avifenc`,
+`cjxl`) may take 10 minutes. After that Mige stops the tool and the processes
+it started, and the conversion fails with an error that names the tool. (Of a
+tool that has itself already ended, the processes it left behind are stopped on
+Windows only; Mige does not wait for them on any system.) The
+`MIGE_TOOL_TIMEOUT` environment variable sets another limit in whole seconds
+(at most 2147483); `0` means no limit. Any other value is an error.
+
 ### `Mige.Cli`
 
 ```
