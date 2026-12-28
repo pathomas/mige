@@ -4,6 +4,7 @@ using Mige.Codecs.Jpegli;
 using Mige.Codecs.JpegXl;
 using Mige.Codecs.LibRaw;
 using Mige.Core;
+using Mige.Tests.Support;
 
 namespace Mige.Tests.Codecs;
 
@@ -68,17 +69,54 @@ public sealed class ExternalToolTests
         // heif-dec has already turned the pixels, so an orientation still in its file must not count.
         // A JPEG stands in for its PNG: Skia does not report the orientation of a PNG today.
         byte[] decoded = OrientedImages.Create("jpg", 37, 21, 6);
-        HeifDecLocator.ExplicitPath = NoisyTool;
-        try
-        {
-            DecodedImage image = new HeifImageDecoder().Decode(new MemoryStream(decoded));
+        using var tool = new WorkingTool();
 
-            Assert.Equal((37, 21), (image.Width, image.Height));
-            Assert.Equal("RG/BW", OrientedImages.Corners(image));
-        }
-        finally
+        DecodedImage image = new HeifImageDecoder().Decode(new MemoryStream(decoded));
+
+        Assert.Equal((37, 21), (image.Width, image.Height));
+        Assert.Equal("RG/BW", OrientedImages.Corners(image));
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void Avifenc_gets_a_cheap_png_with_the_same_pixels(int bitDepth)
+    {
+        const int width = 37, height = 21;
+        var random = new Random(3);
+        var bytes = new byte[width * height * 3];
+        random.NextBytes(bytes);
+        var image = bitDepth == 8
+            ? new DecodedImage(width, height, bytes)
+            : new DecodedImage(width, height, Array.ConvertAll(bytes, b => (ushort)(b << 8 | random.Next(256))));
+        using var tool = new WorkingTool();
+
+        byte[] png = new AvifImageEncoder().Encode(image, new EncodeOptions()); // the stand-in returns its input
+
+        var (samples, filters) = PngReader.ReadRgb(png, bitDepth);
+        Assert.All(filters, filter => Assert.Equal(1, filter)); // Sub
+        Assert.Equal(0, PngReader.CompressionLevel(png)); // zlib writes 0 for its levels 0 and 1
+        if (bitDepth == 8) Assert.Equal(image.Pixels, Array.ConvertAll(samples, s => (byte)s));
+        else Assert.Equal(image.Pixels16, samples);
+    }
+
+    /// <summary>Makes the stand-in work as avifenc, heif-dec and dcraw_emu, and collects how it was called.</summary>
+    private sealed class WorkingTool : IDisposable
+    {
+        private const string LogVariable = "MIGE_TEST_TOOL_LOG";
+        private readonly string _log = Path.Combine(Path.GetTempPath(), $"mige-test-tool-{Guid.NewGuid():N}.log");
+
+        public WorkingTool()
         {
-            HeifDecLocator.ExplicitPath = null;
+            Environment.SetEnvironmentVariable(LogVariable, _log);
+            AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = NoisyTool;
+        }
+
+        public void Dispose()
+        {
+            AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = null;
+            Environment.SetEnvironmentVariable(LogVariable, null);
+            File.Delete(_log);
         }
     }
 

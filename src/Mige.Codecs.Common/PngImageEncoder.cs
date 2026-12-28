@@ -18,9 +18,23 @@ public sealed class PngImageEncoder : IImageEncoder
 
     public byte[] Encode(DecodedImage image, EncodeOptions options)
     {
-        using var bmp = image.BitDepth == 16
-            ? SkiaBitmapFactory.CreateFromRgb48(image.Pixels16, image.Width, image.Height)
-            : SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
+        using var bmp = CreateBitmap(image);
         return SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Png, 100, this);
     }
+
+    /// <summary>
+    /// The same pixels in a file that is written in a fraction of the time and is somewhat larger, for a tool that
+    /// reads it once. Level 0 would be slower: its file is several times as large.
+    /// </summary>
+    internal byte[] EncodeTemporary(DecodedImage image)
+    {
+        using var bmp = CreateBitmap(image);
+        using var pixels = bmp.PeekPixels();
+        using var data = pixels.Encode(new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, zLibLevel: 1));
+        return data?.ToArray() ?? throw SkiaBitmapFactory.Refused(bmp, this);
+    }
+
+    private static SKBitmap CreateBitmap(DecodedImage image) => image.BitDepth == 16
+        ? SkiaBitmapFactory.CreateFromRgb48(image.Pixels16, image.Width, image.Height)
+        : SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
 }

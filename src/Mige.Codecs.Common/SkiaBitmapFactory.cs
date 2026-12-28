@@ -17,11 +17,12 @@ internal static class SkiaBitmapFactory
     public static byte[] Encode(SKBitmap bitmap, SKEncodedImageFormat format, int quality, IImageEncoder encoder)
     {
         using var ms = new MemoryStream();
-        return bitmap.Encode(ms, format, quality)
-            ? ms.ToArray()
-            : throw new MigeConversionException(
-                $"The {encoder.Name} encoder refused a {bitmap.Width}x{bitmap.Height} image.");
+        return bitmap.Encode(ms, format, quality) ? ms.ToArray() : throw Refused(bitmap, encoder);
     }
+
+    /// <summary>The error for an image Skia would not encode.</summary>
+    public static MigeConversionException Refused(SKBitmap bitmap, IImageEncoder encoder) =>
+        new($"The {encoder.Name} encoder refused a {bitmap.Width}x{bitmap.Height} image.");
 
     /// <summary>
     /// Creates an opaque <see cref="SKBitmap"/> from an interleaved RGB24

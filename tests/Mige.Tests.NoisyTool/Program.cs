@@ -1,9 +1,12 @@
 using System.Diagnostics;
 
-// "<in> <out>", with a real input: copies it, as heif-dec would write the decoded image. The test gives the
-// image to be "decoded" as the input.
-if (args is [var input, var output] && new FileInfo(input).Length > 1)
+// With MIGE_TEST_TOOL_LOG, stands in for a tool that works: adds its arguments to that file, one line per run, and
+// copies the input to the output. The test gives the image to be "decoded", or gets back the one to be "encoded".
+if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } log)
 {
+    File.AppendAllLines(log, [string.Join('|', args)]);
+    // "dcraw_emu -w -Z <out> <in>"; the other tools end in "<in> <out>".
+    var (input, output) = args is ["-w", "-Z", var rawOutput, var rawInput] ? (rawInput, rawOutput) : (args[^2], args[^1]);
     File.Copy(input, output);
     return 0;
 }
