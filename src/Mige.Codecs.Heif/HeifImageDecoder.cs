@@ -93,16 +93,16 @@ public sealed class HeifImageDecoder : IImageDecoder
             {
                 // heif-dec stops at the first image it cannot decode: only a good run has written them all, and one
                 // without any file can have failed at another image than the main one.
-                string images = run.ExitCode == 0 && written > 0 ? $"{written} images" : "several images";
-                note = $"the file holds {images}; converted the main one";
+                note = written == 0 ? "heif-dec could not decode the whole file; converted only its main image"
+                    : $"the file holds {(run.ExitCode == 0 ? written : "several")} images; converted the main one";
 
-                if (source is not null) CopyInput();
                 outPath = Path.Combine(folder, "main.png");
                 try
                 {
+                    if (source is not null) CopyInput();
                     DecodeMain(heifDec, copyPath, outPath, knownSeveral: written > 0);
                 }
-                catch (MigeConversionException) when (written == 0)
+                catch (Exception ex) when (written == 0 && ex is (MigeConversionException or IOException))
                 {
                     throw Failure(run);
                 }

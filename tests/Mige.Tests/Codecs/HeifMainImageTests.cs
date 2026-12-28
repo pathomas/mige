@@ -88,9 +88,10 @@ public sealed class HeifMainImageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, 2)] // heif-dec stops after the main image
-    [InlineData(2, 1)] // and here before it, with no file written
-    public void An_unreadable_other_image_does_not_matter(uint main, uint unreadable)
+    // heif-dec stops after the main image, and in the second case before it, with no file written.
+    [InlineData(1, 2, "the file holds several images; converted the main one")]
+    [InlineData(2, 1, "heif-dec could not decode the whole file; converted only its main image")]
+    public void An_unreadable_other_image_does_not_matter(uint main, uint unreadable, string note)
     {
         // heif-dec stops at the first image it cannot decode, so the number of its files says nothing.
         var items = new uint[] { 1, 2, 3 }.Select(id => new HeifItem(id, id == unreadable ? null : (byte)(id * 10)));
@@ -99,7 +100,7 @@ public sealed class HeifMainImageTests : IDisposable
 
         Assert.Equal(main * 10, Decode(path).Pixels[0]);
 
-        Assert.Equal(["Heif decoder: photo.heic: the file holds several images; converted the main one"], _notes);
+        Assert.Equal(["Heif decoder: photo.heic: " + note], _notes);
         Assert.Equal(2, tool.Runs.Length);
         ExternalToolTests.AssertHeifFilesDeleted(tool.Runs[1]);
     }
@@ -313,7 +314,7 @@ public sealed class HeifMainImageTests : IDisposable
 
         Assert.Equal(Decode(good).Pixels, Decode(bad).Pixels);
 
-        Assert.Equal("Heif decoder: bad.heic: the file holds several images; converted the main one", _notes[1]);
+        Assert.Equal("Heif decoder: bad.heic: heif-dec could not decode the whole file; converted only its main image", _notes[1]);
     }
 
     [HeifExampleFact]
