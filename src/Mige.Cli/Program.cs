@@ -686,7 +686,7 @@ internal static class Program
         Console.Error.WriteLine("                   at least 1). More is a little faster but needs the memory of");
         Console.Error.WriteLine("                   that many conversions; use 1 if large files run out of it.");
         Console.Error.WriteLine("                   Renders on the CPU (such as with --gpu off) do not wait for");
-        Console.Error.WriteLine("                   each other as on the GPU, and are expected to need more.");
+        Console.Error.WriteLine("                   each other, so the peak varies more and can be higher.");
         Console.Error.WriteLine("  --bit-depth <n>  bits per channel, 8 (default) or 16. 16 keeps the precision of");
         Console.Error.WriteLine("                   DNG renders in png, tiff and jxl, and at most 12 bits in avif;");
         Console.Error.WriteLine("                   other formats are an error (benchmark writes them at 8).");
