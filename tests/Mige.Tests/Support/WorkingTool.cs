@@ -1,10 +1,13 @@
+using System.Diagnostics;
 using Mige.Codecs.Avif;
 using Mige.Codecs.Heif;
+using Mige.Codecs.Jpegli;
+using Mige.Codecs.JpegXl;
 using Mige.Codecs.LibRaw;
 
 namespace Mige.Tests.Support;
 
-/// <summary>Makes the stand-in work as avifenc, heif-dec and dcraw_emu, and collects how it was called.</summary>
+/// <summary>Makes the stand-in work as the five tools, and collects how it was called.</summary>
 internal sealed class WorkingTool : IDisposable
 {
     private const string LogVariable = "MIGE_TEST_TOOL_LOG";
@@ -20,22 +23,58 @@ internal sealed class WorkingTool : IDisposable
     /// "old": refuse options that start with "--", as a heif-dec that does not know them. "images": write the images
     /// of a <see cref="HeifBoxes"/> file that are not hidden, as heif-dec does, up to the first it cannot decode.
     /// "old-images": both. "main-is-thumbnail": as "images", but an image alone does not count. "several": always write two images, whatever the file says. "fail": exit code 1.
+    /// "hang": do not end. "hang-with-child": the same, with a child that holds the pipes. "leave-child": end, and leave
+    /// that child. "hang-second": "images", then "hang" from the second run on. "bad-output", "bad-error": write a byte
+    /// that is not UTF-8 to that pipe, and hang.
     /// </param>
     public WorkingTool(string? mode = null)
     {
         Environment.SetEnvironmentVariable(ModeVariable, mode);
         Environment.SetEnvironmentVariable(LogVariable, _log);
-        AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = Program;
+        SetPaths(Program);
     }
 
     /// <summary>The arguments of each run so far.</summary>
-    public string[][] Runs => [.. File.ReadAllLines(_log).Select(line => line.Split('|'))];
+    public string[][] Runs => File.Exists(_log) ? [.. File.ReadAllLines(_log).Select(line => line.Split('|'))] : [];
+
+    /// <summary>The process ids of the last run of a mode that hangs: the tool's, then its child's.</summary>
+    public int[] ProcessIds => File.Exists(Ids) ? [.. File.ReadAllLines(Ids).Select(int.Parse)] : [];
+
+    private string Ids => _log + ".ids";
+
+    /// <summary>The stand-in with that id, or null when it has ended.</summary>
+    public static Process? Running(int id)
+    {
+        try
+        {
+            var process = Process.GetProcessById(id);
+            // Linux keeps only 15 characters of the name.
+            if (!process.HasExited && process.ProcessName.StartsWith("Mige.Tests.Nois", StringComparison.Ordinal)) return process;
+            process.Dispose();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+        }
+
+        return null;
+    }
 
     public void Dispose()
     {
         Environment.SetEnvironmentVariable(ModeVariable, null);
-        AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = null;
+        SetPaths(null);
         Environment.SetEnvironmentVariable(LogVariable, null);
+        foreach (int id in ProcessIds)
+        {
+            using var left = Running(id);
+            left?.Kill();
+        }
+
         File.Delete(_log);
+        File.Delete(Ids);
     }
+
+    private static void SetPaths(string? path) =>
+        AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath =
+            CjpegliLocator.ExplicitPath = CjxlLocator.ExplicitPath = path;
 }

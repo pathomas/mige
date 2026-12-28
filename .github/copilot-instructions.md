@@ -313,6 +313,11 @@ each native-backed codec project follows this exact pattern (see
    through vcpkg's port), and copies the resulting binary + dependent shared
    libraries to `tools\<codec>\<rid>\` (git-ignored — see `.gitignore`).
 
+`ExternalTool.Run` gives each run a time limit (10 minutes, or
+`MIGE_TOOL_TIMEOUT` seconds) and kills the tool at it or when reading its output
+fails; its time-out is a `MigeConversionException` with a `TimeoutException`
+inside, which a decoder must not replace with another error.
+
 Run one directly when you need a working tool for local testing:
 
 ```powershell
