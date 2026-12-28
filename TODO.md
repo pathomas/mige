@@ -148,7 +148,8 @@ items), which the 266-file reference set does not have.
   A 27 MP HEIC: 2.79 -> 1.90 s. `dcraw_emu` gets the source path too: about 18 ms of 2.85 s.
 - [x] Faster pixel copies in `SkiaBitmapFactory` and the TIFF encoder: [#18](https://github.com/pathomas/mige/issues/18).
   23 MP, 8 and 16 bits: RGB to RGBX 49 -> 16 and 65 -> 32 ms, TIFF 21 -> 8 and 36 -> 15 ms.
-- [ ] Cache look tables instead of searching the look files for every file: [#19](https://github.com/pathomas/mige/issues/19)
+- [x] Cache look tables instead of searching the look files for every file: [#19](https://github.com/pathomas/mige/issues/19).
+  1031 look files: 57 -> 0.5 ms for every photo after the first with the same look.
 - [x] **External tools could hang a conversion:** all five wrappers read the error
   text to its end before the normal output, so a tool that filled the other pipe
   blocked forever. `ExternalTool` (Mige.Core) now reads both at the same time, and

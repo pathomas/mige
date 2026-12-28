@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 
@@ -15,7 +14,7 @@ public static class LookPresetCurve
 {
     private static readonly byte[] PresetMarker = Encoding.ASCII.GetBytes("PresetType");
 
-    private static readonly ConcurrentDictionary<string, Lazy<Index>> s_indexes = new(StringComparer.Ordinal);
+    private static readonly SearchCache<Index> s_indexes = new();
 
     // Reads a preset's bytes; a test replaces it to make a scan fail in a way the scan does not expect.
     internal static Func<string, byte[]> ReadAllBytes { get; set; } = File.ReadAllBytes;
@@ -34,21 +33,7 @@ public static class LookPresetCurve
     {
         ArgumentNullException.ThrowIfNull(directories);
         string[] dirs = [.. directories];
-        string key = string.Join('\n', dirs);
-        // One scan per set, however many callers come first; they wait for it. A Lazy in this mode caches an
-        // exception, so a failed scan's entry is removed (only that one, should a later scan have replaced it).
-        var lazy = s_indexes.GetOrAdd(key, _ => new Lazy<Index>(() => Build(dirs), LazyThreadSafetyMode.ExecutionAndPublication));
-        Index index;
-        try
-        {
-            index = lazy.Value;
-        }
-        catch
-        {
-            s_indexes.TryRemove(new KeyValuePair<string, Lazy<Index>>(key, lazy));
-            throw;
-        }
-
+        var index = s_indexes.Get(string.Join('\n', dirs), () => Build(dirs));
         if (Key(uuid) is { } u && index.ByUuid.TryGetValue(u, out var byUuid)) return byUuid;
         if (Key(tableDigest) is { } t && index.ByTable.TryGetValue(t, out var byTable)) return byTable;
         return null;

@@ -240,7 +240,8 @@ floating-point files only). A look without a
 point curve in its packet (the defaults' Adobe Color, for one) takes the
 `crs:ToneCurvePV2012` of the installed look preset with its UUID (else its table
 digest) from the look directories (`LookPresetCurve`, cached per directory
-set); for the defaults' look a missing one is the note
+set). `LookReader` finds a look's table and searches those directories once per
+table digest and directory set, a miss included. For the defaults' look a missing curve is the note
 `look 'Adobe Color': tone curve not found; install Camera Raw profiles or pass --look-dir`.
 Never copy a preset's data into the repo: tests make their own. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in
