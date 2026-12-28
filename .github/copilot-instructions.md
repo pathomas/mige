@@ -164,7 +164,10 @@ It plugs into one of four places, the first three of which run on both backends:
    `PostPixels` (`Develop/Post`: float planes, Rec.709 luma, the luma change
    added to R, G and B, size scaling by `max(W,H)/6000`, slider reading with
    clamp-and-note), `GuidedFilter` (the edge-aware filter; guide and input the
-   same memory takes a faster path with the same bits) and `GaussianBlur`
+   same array takes a faster path with the same bits, its merged passes must
+   give the bits of `ReferenceGuidedFilter` in the tests, and its row kernels
+   are `AggressiveOptimization`, or a single conversion runs them unoptimised)
+   and `GaussianBlur`
    (`Develop/Detail`). `PlaneScratch` (`Develop/Post`) lends float planes within
    one render, and `DngDevelop.ApplyPostSteps` opens a per-thread scope, which
    holds at most two idle planes (`MaxIdle`, for the peak of a batch): rent

@@ -283,9 +283,9 @@ alone is 0.26 s. The changes remove about 25 to 35% of the traffic. Gain: **15 t
 0.15 s per develop file**. Identical: yes if every intermediate is still rounded to float. Risk: medium, the
 code becomes harder to follow. Test: bit comparison with the present filter for several radii and sizes.
 Measured: with C4, 34 to 40% of the filter at 24 MP and 28 to 45% at 61.6 MP, more than estimated. It needs one more
-plane: 4 B/px, 96 MB at 24 MP.
+plane: 4 B/px, 96 MB at 24 MP. **Built without that plane:** see section 5d.
 
-**C4. Wider strips in `Box`.** `Strip` is 64 columns, so each strip steps through memory by a full row. Try 128, 256 and 512.
+**C4. Wider strips in `Box`.** (Built, see section 5d.) `Strip` is 64 columns, so each strip steps through memory by a full row. Try 128, 256 and 512.
 Gain: 0 to 20% of the column pass. Identical: yes. It is a change of one constant, so test it before C3.
 Measured: **more: 40% of the column pass** at 24 MP and 34% at 61.6 MP with 512 columns.
 
@@ -508,6 +508,27 @@ The whole filter, with `C4` at 512 columns. The prototype of C3 merges the passe
 
 "Two inputs" is colour noise reduction, "own guide" local Highlights and Shadows (its radius; an epsilon of 0.01). The two C3
 variants for "own guide" also save the caller's copy of the input.
+
+**Built since (#15).** Both filters together, old and new in turn, 5 runs, median (range) in ms. Unlike above, the times
+include the copies of the inputs and fresh planes, so compare only within this table:
+
+| Size | Before | C4 | C4 + C3 |
+|---|---:|---:|---:|
+| 1500 x 1000 | 39.1 (38.0-40.2) | 38.0 (36.2-39.0) | 30.9 (28.4-31.4) |
+| 24 MP | 744 (738-771) | 671 (653-690) | 457 (444-460) |
+| 61.6 MP | 1844 (1841-1859) | 1759 (1753-1770) | 1259 (1211-1266) |
+
+- **C4:** a fixed 512 columns was best at 24 MP and above, but 10% slower at 1500 px and 20% at 750 px, where it leaves too
+  few strips for the threads. The strip is now width / threads, from 64 to 512.
+- **C3 needs no extra plane after all:** the result for each colour plane takes the place of its input, so five planes are
+  in use beside the guide and the inputs, as before, and four for "own guide".
+- The two running sums of a row pass share one `Vector128<double>`: 5% at 24 MP, more on small images.
+- **First use:** without `AggressiveOptimization` the new row kernels ran unoptimised at first, and a single conversion
+  gained nothing. With it, the first call in a process takes 476 ms instead of 787.
+- **Whole conversions**, new process each: `IMG_0908` with `--xmp-develop` to TIFF, 5 runs, 3.97 (3.58-4.19) to 3.41
+  (3.11-3.76) s, peak 2.9 GB of private bytes both; with Clarity, Texture, Dehaze and luminance noise reduction as well, 5.76
+  (5.62-5.98) to 5.17 (4.93-5.34) s, peak 5.0 and 5.3 GB. A batch of 30 files, two at once, 3 runs: 58.0 (57.5-59.0) to 53.1
+  (51.7-53.8) s, peak 13.4 (13.3-13.7) and 11.4 (10.6-12.6) GB. The outputs are equal.
 
 ### 5e. M3, M4, M5 and dngSharp's loops
 

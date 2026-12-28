@@ -98,10 +98,10 @@ public sealed class GuidedFilterBitTests
         AssertBits(expectedSelf, GuidedFilter.Apply(guide, guide, width, height, radius, epsilon), what + ", own guide");
         AssertBits(firstBefore, first, what + ": the input changed");
 
-        // Last, since the pair's inputs are its work buffers.
-        var (q1, q2) = GuidedFilter.ApplyPair(guide, first, second, width, height, radius, epsilon);
-        AssertBits(expectedFirst, q1, what + ", first of two");
-        AssertBits(expectedSecond, q2, what + ", second of two");
+        // Last, since the results replace the pair's inputs.
+        GuidedFilter.ApplyPairInPlace(guide, first, second, width, height, radius, epsilon);
+        AssertBits(expectedFirst, first, what + ", first of two");
+        AssertBits(expectedSecond, second, what + ", second of two");
         AssertBits(guideBefore, guide, what + ": the guide changed");
     }
 
