@@ -4,7 +4,7 @@ namespace Mige.Tests.Develop.Detail;
 
 public class GuidedFilterTests
 {
-    // 150 wide: the vertical pass runs in several 64-column strips, the last one partial.
+    // 150 wide: the vertical pass runs in several strips (of at least 64 columns), the last one partial.
     [Theory, InlineData(37, 23), InlineData(150, 23)]
     public void Matches_the_naive_definition(int w, int h)
     {

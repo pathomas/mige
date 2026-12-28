@@ -6,8 +6,8 @@ namespace Mige.Codecs.Dng.Develop.Detail;
 /// <summary>He et al.'s guided filter on float planes (row-major, width × height).</summary>
 public static class GuidedFilter
 {
-    // Columns handed to one worker of the vertical pass, so that it reads memory row by row.
-    private const int Strip = 64;
+    // The most and the fewest columns handed to one worker of the vertical pass: see StripWidth.
+    private const int MaxStrip = 512, MinStrip = 64;
 
     /// <summary>
     /// <paramref name="input"/> smoothed while keeping the edges of <paramref name="guide"/>. Windows are
@@ -207,9 +207,10 @@ public static class GuidedFilter
             }
         });
 
-        Parallel.For(0, (width + Strip - 1) / Strip, strip =>
+        int stripWidth = StripWidth(width);
+        Parallel.For(0, (width + stripWidth - 1) / stripWidth, strip =>
         {
-            int x0 = strip * Strip, columns = Math.Min(Strip, width - x0);
+            int x0 = strip * stripWidth, columns = Math.Min(stripWidth, width - x0);
             int floats = Vector<float>.Count, doubles = Vector<double>.Count;
             var sums = new double[columns];
             for (int y = 0; y < Math.Min(radius, height); y++)
@@ -263,4 +264,10 @@ public static class GuidedFilter
             }
         });
     }
+
+    // A worker reads its strip row by row, and memory likes long pieces of a row; but a small image must still give
+    // every thread a strip. More than 512 columns gain nothing: the sums and rows in use then outgrow the L1 cache.
+    // A multiple of 16, so that only the last strip has columns left over after the vectors.
+    private static int StripWidth(int width) =>
+        Math.Clamp(width / Environment.ProcessorCount, MinStrip, MaxStrip) & ~15;
 }
