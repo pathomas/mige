@@ -62,8 +62,10 @@ public sealed class HeifImageDecoder : IImageDecoder
         string heifDec = HeifDecLocator.Resolve();
 
         string? source = ExternalTool.SourceFile(stream, context.SourcePath);
-        string copyPath = Path.Combine(Path.GetTempPath(), $"mige-heif-{Guid.NewGuid():N}.heic");
-        string outPath = Path.Combine(Path.GetTempPath(), $"mige-heif-{Guid.NewGuid():N}.png");
+        // A folder of its own, because heif-dec can write more files than the one it is asked for.
+        string folder = Directory.CreateTempSubdirectory("mige-heif-").FullName;
+        string copyPath = Path.Combine(folder, "in.heic");
+        string outPath = Path.Combine(folder, "out.png");
         try
         {
             if (source is null)
@@ -81,8 +83,7 @@ public sealed class HeifImageDecoder : IImageDecoder
         }
         finally
         {
-            TryDelete(copyPath);
-            TryDelete(outPath);
+            TryDelete(folder);
         }
     }
 
@@ -95,6 +96,13 @@ public sealed class HeifImageDecoder : IImageDecoder
         if (!File.Exists(outPath) && stderr.Contains(CompressionOption.TrimStart('-')))
         {
             (exitCode, stdout, stderr) = Run(heifDecPath, [inPath, outPath]);
+        }
+
+        // For several images heif-dec numbers its files (out-1.png, out-2.png, ...) and writes no out.png.
+        if (File.Exists(Path.ChangeExtension(outPath, null) + "-1.png"))
+        {
+            throw new MigeConversionException(
+                "The HEIC/HEIF file holds several images; only a file with one image can be converted.");
         }
 
         if (exitCode != 0 || !File.Exists(outPath))
@@ -130,13 +138,13 @@ public sealed class HeifImageDecoder : IImageDecoder
         psi.Environment[variable] = string.IsNullOrEmpty(existing) ? dir : $"{dir}{Path.PathSeparator}{existing}";
     }
 
-    private static void TryDelete(string path)
+    private static void TryDelete(string folder)
     {
         try
         {
-            if (File.Exists(path)) File.Delete(path);
+            Directory.Delete(folder, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Best-effort temp-file cleanup.
         }

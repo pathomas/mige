@@ -216,12 +216,56 @@ public sealed class ExternalToolTests
     public void A_heif_dec_without_the_compression_option_is_run_again_without_it()
     {
         using var folder = new SourceFolder("heif", "photo.heic");
-        using var tool = new WorkingTool(old: true);
+        using var tool = new WorkingTool("old");
 
         using (var stream = File.OpenRead(folder.File)) AssertDecoded("heif", stream, folder.File);
 
         Assert.Equal(2, tool.Runs.Length);
         Assert.Equal(tool.Runs[0][2..], tool.Runs[1]);
+    }
+
+    [Fact]
+    public void A_heic_with_several_images_is_an_error_that_says_so()
+    {
+        using var folder = new SourceFolder("heif", "photo.heic");
+        using var tool = new WorkingTool("several");
+
+        var error = Assert.Throws<MigeConversionException>(() => new HeifImageDecoder().Decode(new MemoryStream(File.ReadAllBytes(folder.File))));
+
+        Assert.Equal("The HEIC/HEIF file holds several images; only a file with one image can be converted.", error.Message);
+        AssertHeifFilesDeleted(Assert.Single(tool.Runs));
+    }
+
+    [Fact]
+    public void A_heif_dec_that_fails_is_not_run_again()
+    {
+        using var folder = new SourceFolder("heif", "photo.heic");
+        using var tool = new WorkingTool("fail");
+
+        var error = Assert.Throws<MigeConversionException>(() => new HeifImageDecoder().Decode(new MemoryStream(File.ReadAllBytes(folder.File))));
+
+        Assert.Equal("heif-dec failed to decode the HEIC/HEIF file (exit code 1): Could not read the file", error.Message);
+        AssertHeifFilesDeleted(Assert.Single(tool.Runs));
+    }
+
+    [Fact]
+    public void A_decoded_heic_leaves_no_files()
+    {
+        using var folder = new SourceFolder("heif", "photo.heic");
+        using var tool = new WorkingTool();
+
+        AssertDecoded("heif", new MemoryStream(File.ReadAllBytes(folder.File)), null);
+
+        AssertHeifFilesDeleted(Assert.Single(tool.Runs));
+    }
+
+    // Input copy and output share a folder of their own, so whatever heif-dec writes beside its output goes with it.
+    private static void AssertHeifFilesDeleted(string[] arguments)
+    {
+        string folder = Path.GetDirectoryName(arguments[^1])!;
+        Assert.StartsWith("mige-heif-", Path.GetFileName(folder));
+        Assert.Equal(folder, Path.GetDirectoryName(arguments[^2]));
+        Assert.False(Directory.Exists(folder), "The temporary folder was left behind.");
     }
 
     /// <summary>Decodes the image of a <see cref="SourceFolder"/> with the codec's decoder and checks its pixels.</summary>
@@ -265,13 +309,16 @@ public sealed class ExternalToolTests
     private sealed class WorkingTool : IDisposable
     {
         private const string LogVariable = "MIGE_TEST_TOOL_LOG";
-        private const string OldVariable = "MIGE_TEST_TOOL_OLD";
+        private const string ModeVariable = "MIGE_TEST_TOOL_MODE";
         private readonly string _log = Path.Combine(Path.GetTempPath(), $"mige-test-tool-{Guid.NewGuid():N}.log");
 
-        /// <param name="old">Refuse options that start with "--", as a heif-dec that does not know them.</param>
-        public WorkingTool(bool old = false)
+        /// <param name="mode">
+        /// "old": refuse options that start with "--", as a heif-dec that does not know them. "several": write numbered
+        /// files, as heif-dec for a file with several images. "fail": exit code 1.
+        /// </param>
+        public WorkingTool(string? mode = null)
         {
-            Environment.SetEnvironmentVariable(OldVariable, old ? "1" : null);
+            Environment.SetEnvironmentVariable(ModeVariable, mode);
             Environment.SetEnvironmentVariable(LogVariable, _log);
             AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = NoisyTool;
         }
@@ -281,7 +328,7 @@ public sealed class ExternalToolTests
 
         public void Dispose()
         {
-            Environment.SetEnvironmentVariable(OldVariable, null);
+            Environment.SetEnvironmentVariable(ModeVariable, null);
             AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = null;
             Environment.SetEnvironmentVariable(LogVariable, null);
             File.Delete(_log);
