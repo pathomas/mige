@@ -92,17 +92,39 @@ public sealed class LookReaderTests : IDisposable
     }
 
     [Fact]
-    public void A_missing_table_is_searched_once_per_directory_set()
+    public void A_missing_table_is_searched_again()
     {
         var table = Table(4);
         string digest = XmpBigTable.Digest(table);
-        Assert.Equal(digest, LookReader.FromXmp(Packet(table), [_dir])!.MissingTableDigest);
+        string missing = Path.Combine(_dir, "later");
+        Assert.Equal(digest, LookReader.FromXmp(Packet(table), [missing])!.MissingTableDigest);
+        Assert.Equal(digest, LookReader.FromXmp(Packet(table), [missing])!.MissingTableDigest); // every photo gets its note
 
-        Install(table);
-        var again = LookReader.FromXmp(Packet(table), [_dir])!;
-        Assert.Null(again.Table); // not searched again
-        Assert.Equal(digest, again.MissingTableDigest); // and every photo still gets its note
-        Assert.NotNull(LookReader.FromXmp(Packet(table), [_dir, Path.Combine(_dir, "other")])!.Table);
+        Install(table, "later");
+        Assert.NotNull(AssertAsDngSharp(Packet(table), missing)!.Table);
+    }
+
+    // dngSharp passes over a locked file without a word, so the table only looks missing. The next photo must get it.
+    [Fact]
+    public void A_file_locked_during_the_first_search_is_found_by_the_second()
+    {
+        var table = Table(9);
+        string file = Install(table);
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Null(LookReader.FromXmp(Packet(table), [_dir])!.Table);
+        }
+
+        Assert.NotNull(LookReader.FromXmp(Packet(table), [_dir])!.Table);
+    }
+
+    [Fact]
+    public void Another_directory_set_is_searched_for_itself()
+    {
+        var table = Table(10);
+        Install(table, "a");
+        Assert.NotNull(LookReader.FromXmp(Packet(table), [Path.Combine(_dir, "a")])!.Table);
+        Assert.Null(LookReader.FromXmp(Packet(table), [Path.Combine(_dir, "b")])!.Table);
     }
 
     [Fact]
