@@ -9,7 +9,9 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
     {
         try
         {
-            File.AppendAllLines(log, [string.Join('|', args)]);
+            // Not AppendAllLines: outside Windows its lock lets two runs in at once, and one line overwrites the other.
+            using var file = new StreamWriter(new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.None));
+            file.WriteLine(string.Join('|', args));
             break;
         }
         catch (IOException) // another run is writing its line
