@@ -15,7 +15,7 @@ This also applies to the "N at once" runs in `develop-fit-memory-2026-12.md`: th
 
 ## Method
 
-- i7-10700F (16 threads), 48 GB RAM, RTX 3060 12 GB, Windows 11; Release builds of `88bdc30`. Desktop programs, among
+- i7-10700F (16 threads), 48 GB RAM, RTX 3060 12 GB, Windows 11; Release builds of `c4bf4c7`. Desktop programs, among
   them an idle Lightroom, stayed open.
 - 24 DNGs from the reference set: 8 Bayer raws (26 MP) and 16 linear ones (24 MP), warm file cache, to JPEG, "plain"
   and with `--xmp-develop`. All colour renders ran on the GPU.
@@ -36,7 +36,7 @@ This also applies to the "N at once" runs in `develop-fit-memory-2026-12.md`: th
 | 4 | 18.7 (18.3–19.2) | 10.1 (8.9–11.8) | 75% | 35.1 (34.7–36.7) | 15.6 (14.6–16.5) | 82% |
 | 8 | 18.7 (18.2–18.8) | 13.2 (12.4–15.1) | 69% | 33.1 (32.7–33.7) | 20.5 (16.1–20.8) | 84% |
 
-The real change (2 workers, no instrumentation) against `88bdc30`; batches 3 runs each, one 24 MP file 5 runs each:
+The real change (2 workers, no instrumentation) against `c4bf4c7`; batches 3 runs each, one 24 MP file 5 runs each:
 
 | | Before, s | After, s | Peak before, GB | Peak after, GB |
 |---|---:|---:|---:|---:|
@@ -51,13 +51,13 @@ memory of two, and eight 2.1 to 2.5 times. That matters on large files. Eight co
 
 | At once | Time, s | Peak private, GB | Lowest free memory, GB |
 |---|---:|---:|---:|
-| 1 (`88bdc30`) | 63.7 | 18.3 | 16.3 |
+| 1 (`c4bf4c7`) | 63.7 | 18.3 | 16.3 |
 | 2 (instrumented build) | 53.2 | 24.6 | 12.9 |
 | 3 (instrumented build) | 53.7 | 27.3 | 10.5 |
 | 4 (instrumented build) | stopped after 22.4 | – | 5.9 (the limit set for the test was 6) |
 
 **This panorama comparison is incomplete.** Windows stopped with bugcheck 0x0000000A on 2026-12-26 at 23:44, in
-the final series. The first run of `88bdc30` had finished; the next in the series was the real change (2 at once,
+the final series. The first run of `c4bf4c7` had finished; the next in the series was the real change (2 at once,
 committed afterwards) on these files, so the crash most likely came during or just before that run. **The shipped build has
 therefore never completed a batch of large files.** The cause of the crash is not known: this PC had five earlier
 bugchecks since 2026-12-10 and is suspected of having faulty memory. The runs were not repeated. The rows for
@@ -122,7 +122,7 @@ measured.
 ## Output
 
 Every completed run of a setting gave the same files: one SHA-256 over the 24 outputs, for serial, 2, 4 and 8 at
-once, two pipelines, bounded threads, `88bdc30` and the real change (plain `f8bb755ce98a`, develop `6021b2ee7bff`).
+once, two pipelines, bounded threads, `c4bf4c7` and the real change (plain `f8bb755ce98a`, develop `6021b2ee7bff`).
 The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the completed panorama runs' too
 (`43396b386888`).
 

@@ -425,7 +425,7 @@ multiple of 8, images of 1 pixel, and values at 0, 1, just above 1, negative and
 
 ### 5b. How it was measured
 
-- Mige at `cf92216` with dngSharp 0.2.3, Release build, i7-10700F, RTX 3060, Windows 11, .NET 10.0.16, on 2026-12-27.
+- Mige at `b629aa3` with dngSharp 0.2.3, Release build, i7-10700F, RTX 3060, Windows 11, .NET 10.0.16, on 2026-12-27.
 - A scratch program outside the repository (`<scratch>`) referenced the projects and took the assembly name `Mige.Tests`,
   so it could call internal code. For each candidate it held a copy with the change. For another round it needs: a timer around
   `DngRenderer.Prepare` with its `onStep` callback, an `IRawDecoder` that times the one it wraps, a stream that times its
@@ -589,11 +589,11 @@ Every comparison passed. Besides the image of each timed run:
 
 These are not performance items, and none was reproduced.
 
-- **A tool could hang the conversion** (confirmed and fixed in `8115408`). All five wrappers read the error text to its end before they read the normal output. A tool
+- **A tool could hang the conversion** (confirmed and fixed in `621777c`). All five wrappers read the error text to its end before they read the normal output. A tool
   that writes more than the pipe holds to its normal output would wait forever, and so would Mige. See `AvifImageEncoder.cs:77-78`,
   `HeifImageDecoder.cs:107-108`, `JpegliImageEncoder.cs:75-76`, `JpegXlImageEncoder.cs:86-87` and `LibRawImageDecoder.cs:115-116`.
   The tools write little there today, so it is a risk, not a known failure. Pipes (C7) would make it real.
-- **Photos may come out sideways** (confirmed for JPEG and WebP and fixed in `ab7a01c`). `SkiaImageReader.cs:22` uses `SKBitmap.Decode`, which as far as I know ignores the EXIF orientation,
+- **Photos may come out sideways** (confirmed for JPEG and WebP and fixed in `763caad`). `SkiaImageReader.cs:22` uses `SKBitmap.Decode`, which as far as I know ignores the EXIF orientation,
   and the encoders write no metadata. A turned phone JPEG would lose its orientation. Test with one such file.
 - **`DngDevelop.Rotate16` passes 6 bytes per pixel** to a method with `int` sizes, so it fails above about 357 MP.
 

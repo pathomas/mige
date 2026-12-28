@@ -238,7 +238,7 @@ items), which the 266-file reference set does not have.
   and AVIF at 12; 8-bit sources are converted with a note (user decisions,
   2026-12-27). Verified, steps a to f of Task 9 of
   `docs/superpowers/plans/2026-12-27-16-bit-output.md`: 8-bit TIFFs are
-  byte-identical to `39ba577` and not slower, and GPU and CPU are within 1 code
+  byte-identical to `2e2ec24` and not slower, and GPU and CPU are within 1 code
   of 65535 on the 31 golden samples. Results, with batch time and memory:
   `docs/16-bit-output-2026-12.md`. Step g is the batch item in section 3.
 - [ ] **16-bit LibRaw raws** (the cheapest next source): `dcraw_emu -6` writes
@@ -286,7 +286,7 @@ items), which the 266-file reference set does not have.
   `tests/Mige.Tests/Dng/GpuParityTests.cs`, which repeats dngSharp's
   total-exposure gate for linear negative exposure. Unchanged in 0.2.3.
 - [x] **Speed tests (M6 sharpening, M9 post steps) assert in Release only.** The
-  M9 one failed its 4 s budget in Debug (4.27 s; `39ba577` takes 3.9 to 4.0 s
+  M9 one failed its 4 s budget in Debug (4.27 s; `2e2ec24` takes 3.9 to 4.0 s
   there, and both about 2.6 s in Release). Debug runs only print the times; the
   Release command is in `.github/copilot-instructions.md`.
 - [ ] Known upstream gaps Mige inherits (track on upgrade): only Bayer CFA

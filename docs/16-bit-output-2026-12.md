@@ -7,7 +7,7 @@ code of 65535 before the post steps, and 8-bit conversions are not slower. Step 
 ## Method
 
 - i7-10700F (16 threads), 48 GB RAM, RTX 3060 12 GB, Windows 11; desktop programs stayed open. Release builds.
-- "Before" is `39ba577` with dngSharp 0.2.2. "After" is `5156c9b` with 0.2.3, whose production code is that of `59281cf`.
+- "Before" is `2e2ec24` with dngSharp 0.2.2. "After" is `ea6f2c5` with 0.2.3, whose production code is that of `970186d`.
 - One conversion process at a time. Timed runs come after an untimed one and alternate; tables give the median with the
   range in brackets. The CPU batches ran after the GPU ones, without an untimed run of their own. Wall time includes process start. Memory is the peak of the mige process, as Windows counts it.
 - "Develop options" are the `--set` list of step b in the plan: every post step but the channel curves, with a crop.
@@ -119,7 +119,7 @@ metadata).
 | AVIF | 32.9 | 12 bits, all 4 | 9.0 |
 | JPEG XL | 20.3 | 16 bits, all 4 | 8.5 |
 
-An earlier check, on `01_jxl_linear_raw_integer` (60 MP, commit `26c79a1`, Debug build): by their headers the PNG, TIFF
+An earlier check, on `01_jxl_linear_raw_integer` (60 MP, commit `61c5921`, Debug build): by their headers the PNG, TIFF
 and JPEG XL are 16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1 code of the 8-bit GPU render on the
 30 rows compared.
 

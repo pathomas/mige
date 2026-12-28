@@ -964,7 +964,7 @@ spread of the render over the reference's) and the L* shift at each decile
 
 ### Runs
 
-Both on the whole set at full size, from a frozen build of commit 7f830d2
+Both on the whole set at full size, from a frozen build of commit f5b7c87
 (`scratchpad\m11bin`; the runs' `tone.md` and `summary.md` say "Commit:
 unknown"):
 
@@ -1194,7 +1194,7 @@ above the camera white are kept and rolled off). Verdict: **`linear+recover`**.
 
 ### Runs
 
-Both on the whole set at full size, from a frozen build of commit 11c2836
+Both on the whole set at full size, from a frozen build of commit 7bc0cb2
 (`scratchpad\m11bbin`; the runs' `tone.md` and `summary.md` say "Commit:
 unknown"):
 
@@ -1203,8 +1203,8 @@ DevelopFit H:\git\dngSharp\tests\testdata --tone-report --linear-negative-exposu
 DevelopFit H:\git\dngSharp\tests\testdata --tone-report --linear-negative-exposure --recover-highlights --out <scratch>\m11b-lr
 ```
 
-`m11-d0` (Part A, commit 7f830d2) is the defaults run. The commits between
-7f830d2 and 11c2836 change only DevelopFit's flag plumbing and docs, and
+`m11-d0` (Part A, commit f5b7c87) is the defaults run. The commits between
+f5b7c87 and 7bc0cb2 change only DevelopFit's flag plumbing and docs, and
 without the flags nothing changes: on all 213 files of the set (compared or
 not) with `Exposure2012` of 0 or more, every column of `m11b-l` equals
 `m11-d0`.
@@ -1350,7 +1350,7 @@ and Part C, start from this base.
 
 ### Confirmation run
 
-The adopted build, commit fe413e4 (a frozen Release build,
+The adopted build, commit 2445993 (a frozen Release build,
 `scratchpad\m11b3bin`), ran on the whole set without the mode switches:
 
 ```
@@ -1365,13 +1365,13 @@ the other 23 rows too. "all" is 6.2662. `m11b-a0` is the new defaults run.
 
 Measured 2026-12-25, on the negative-exposure base of the section above.
 `Tone.ContrastStrength` and `Tone.WhitesStrength` have their normal range
-again (`Min` 0, commit 2479b83), and the ten `Tone.*` coefficients were
+again (`Min` 0, commit 463a912), and the ten `Tone.*` coefficients were
 refitted. Verdict: **accepted**. The gain is on the 30 `IMG_09xx-HDR` merges
 with a negative exposure; the other tone files do not gain.
 
 ### Fit
 
-From a frozen Release build of commit 2479b83 (`scratchpad\m11b4bin`):
+From a frozen Release build of commit 463a912 (`scratchpad\m11b4bin`):
 
 ```
 DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\m11b-fit3 --group-contains Contrast2012 --sdr-only --exclude-setting LensProfileEnable --limit 16 --proxy 4 --fit Tone.ContrastStrength,Tone.ContrastPivot,Tone.HighlightsStrength,Tone.HighlightsStart,Tone.ShadowsStrength,Tone.ShadowsEnd,Tone.WhitesStrength,Tone.WhitesPower,Tone.BlacksStrength,Tone.BlacksPower --iterations 3
@@ -1430,7 +1430,7 @@ column of `results.csv` but `Tuning` is equal. **Accepted.** Of the 168 tone
 files, 87 get closer and 81 further; the worst is `IMG_8965-HDR` (3.4887 ->
 5.8819).
 
-The rounded defaults were then run on the whole set from commit 4794020's
+The rounded defaults were then run on the whole set from commit fb7225d's
 frozen build, without `--tune`, into `<scratch>\m11b-a2`: all 243 files give a
 MeanDeltaE of 6.0058, against 6.0062 unrounded, and no file moves by more than
 0.0144 (`IMG_0962-HDR`). `m11b-a2` is the new defaults run.
@@ -1485,7 +1485,7 @@ tone sliders; the HDR edits with tone sliders are further on average.
 
 ### Runs
 
-All from a frozen Release build of commit 6e38dec (`scratchpad\m11c3bin`; the
+All from a frozen Release build of commit f78bc70 (`scratchpad\m11c3bin`; the
 runs' reports say "Commit: unknown").
 
 The base run, the defaults with the curve off (`Hdr.SdrStrength` 0):
@@ -1585,12 +1585,12 @@ moves by more than 0.0088 (`IMG_8284-HDR`).
 
 Measured 2026-12-25, on the HDR curve of the section above. The ten `Tone.*`
 coefficients were refitted, with `Tone.HighlightsStart` allowed up to 0.95
-(commit 6e38dec). Verdict: **accepted**. Contrast and Whites no longer fit to
+(commit f78bc70). Verdict: **accepted**. Contrast and Whites no longer fit to
 about 0.
 
 ### Fit
 
-From a frozen Release build of commit c916bd1 (`scratchpad\m11c4bin`; the runs'
+From a frozen Release build of commit a95423e (`scratchpad\m11c4bin`; the runs'
 reports say "Commit: unknown"):
 
 ```
@@ -1655,7 +1655,7 @@ The rule is the one of the section above, with the target group `tone sliders`:
 5.5379 -> 4.8948.
 
 The rounded defaults were run over the set afterwards from a frozen build of
-d64a450 (`m11c-f1`, `--compare m11c-t2`). All 243 files give 4.8951 against
+9c8069b (`m11c-f1`, `--compare m11c-t2`). All 243 files give 4.8951 against
 4.8948 unrounded, and no file moves by more than 0.0251 (`IMG_8257-HDR`; best
 -0.0229, `IMG_0932-HDR`). By group: tone sliders 5.4811, no tone sliders 3.5823
 (unchanged), HDREditMode 3.5421, no HDREditMode 6.7033. Over Part C, all files
@@ -1739,8 +1739,8 @@ on.
 ### Runs
 
 Both from Release builds of DevelopFit (the reports say "Commit: unknown"):
-`m11d-d0` from the base, commit 7872ca2, and `m11d-d1` from the change as
-committed in 0d81be9 (652e263, with the fixes 56780d4 and 0d81be9):
+`m11d-d0` from the base, commit 35848ec, and `m11d-d1` from the change as
+committed in 1ae35f3 (4cec51e, with the fixes 106ace8 and 1ae35f3):
 
 ```
 DevelopFit H:\git\dngSharp\tests\testdata --tone-report --out <scratch>\m11d-d0
@@ -1798,12 +1798,12 @@ no longer offsets the darker rest.
 Measured 2026-12-26. A develop render with a negative exposure was either all
 linear (with highlight recovery) or all native. It is now split: the share
 `Tone.NegativeExposureLinearShare` is a uniform Stage 3 gain and the rest a
-native render exposure. Verdict: **accepted**, default 0.65 (commit 5c0fa94).
+native render exposure. Verdict: **accepted**, default 0.65 (commit 8dcf70b).
 
 ### Sweep
 
 For the one parameter a sweep replaced the golden-section fit (ruling D-1).
-`m11d-sw4`, a frozen Release build of commit e05a896, `--proxy 4`, on the
+`m11d-sw4`, a frozen Release build of commit 14868e4, `--proxy 4`, on the
 `Exposure2012` group (158 files):
 
 | Share | Mean `MeanDeltaE` |
@@ -1838,11 +1838,11 @@ exposure of 0 or more changes.
 
 Measured 2026-12-26, on the split negative exposure of the section above. The
 ten `Tone.*` coefficients were refitted on the whole Contrast2012 group instead
-of Part C's `--limit 16` selection (commit ae39549). Verdict: **accepted**.
+of Part C's `--limit 16` selection (commit a72d8e6). Verdict: **accepted**.
 
 ### Fit
 
-From a frozen Release build of commit 5c0fa94 (the run's report says "Commit:
+From a frozen Release build of commit 8dcf70b (the run's report says "Commit:
 unknown"):
 
 ```
@@ -1901,7 +1901,7 @@ changes. **Accepted.** The outside condition applies to the target group only.
 All 242 files go 4.6164 -> 4.5784.
 
 The rounded defaults were run over the set afterwards from a frozen build of
-ae39549 (`m11d-f1`, no `--tune`, `--tone-report --compare <scratch>\m11d-t1`).
+a72d8e6 (`m11d-f1`, no `--tune`, `--tone-report --compare <scratch>\m11d-t1`).
 All 242 files give 4.5784, the same as unrounded, and no file moves by more
 than 0.0063 (`IMG_0950-HDR`; best -0.0045, `IMG_8959-HDR`). Over Part D, all
 files go 4.8951 (the end of Part C, 243 files) -> 4.6719 (unprocessed

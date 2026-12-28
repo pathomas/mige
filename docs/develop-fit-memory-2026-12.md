@@ -232,7 +232,7 @@ Deferred: #4 (Half Stage 3), #5 (pooled post-step scratch) and #7 (UInt16 proxy 
 ### Memory
 
 Measured with `scratchpad\m12-sample.ps1` (the `sample-fit.ps1` method: `WorkingSet64` and `PrivateMemorySize64`
-once a second) on a Release build of `dc2ad2c` (`scratchpad\m12bin`). Both runs rendered on the GPU (`--gpu` auto:
+once a second) on a Release build of `8afd97a` (`scratchpad\m12bin`). Both runs rendered on the GPU (`--gpu` auto:
 `Cuda device 'NVIDIA GeForce RTX 3060'`, backend part `GPU (Cuda: NVIDIA GeForce RTX 3060)`), and neither printed a
 GPU fallback note, so the streamed full-size cases rendered on the GPU like the held ones.
 
@@ -310,7 +310,7 @@ M13 (`docs/superpowers/plans/2026-12-26-m13-fit-memory-2.md`) did the three defe
 ### Memory
 
 Measured as in M12 (`scratchpad\m13-sample.ps1`, a copy of `m12-sample.ps1` pointed at `scratchpad\m13bin`, a
-Release build of `5ca133e`; phases split by `progress.log` with `scratchpad\m12-phases.py`), with the same two
+Release build of `5d4fb55`; phases split by `progress.log` with `scratchpad\m12-phases.py`), with the same two
 commands as "M12 result", one after the other. Both runs rendered on the GPU (`Cuda device 'NVIDIA GeForce RTX
 3060'`) with no GPU fallback note. Private bytes, peak / mean, GB.
 
@@ -355,10 +355,10 @@ wall times grow in step with N. The comparison was not repeated with conversions
 
 The question (M14): CLI batch mode was meant to run ProcessorCount/2 conversions at once. The `PlaneScratch` scope of each keeps
 every plane returned to it on the thread that opened it, for the next rent of exactly the same length, until it is
-disposed after the last post step (as of `6604db4`; it now keeps at most 2); a rent on another thread just allocates.
+disposed after the last post step (as of `bde7e8f`; it now keeps at most 2); a rent on another thread just allocates.
 Does keeping those planes raise the peak on large files, compared with allocating each one?
 
-**Method.** Two Release builds of `6604db4`: as is ("lent"), and with a `PlaneScratch` that lends nothing
+**Method.** Two Release builds of `bde7e8f`: as is ("lent"), and with a `PlaneScratch` that lends nothing
 ("allocated": `Rent` always allocates, `Return` does nothing). A single conversion gives the same JPEG with both. The
 input is `IMG_9235-HDR-Pano.dng`, the largest of the reference set (14128×4362, 61.6 MP), the same file under N names,
 so N files were meant to run N at once; the machine has 16 logical processors, so 8 was the intended maximum. Options: `--format jpg
@@ -437,7 +437,7 @@ the difference.
 seven-step chain at 1200×800 now allocates 66% of what it does unlent (54% without the cap). The same file converted
 to PNG with Clarity, Dehaze, local tone and grain is identical before and after, on the GPU and on the CPU.
 
-The remedies were small patches to `6604db4`: a scope for each step in `DngDevelop.ApplyPostSteps` (release), a
+The remedies were small patches to `bde7e8f`: a scope for each step in `DngDevelop.ApplyPostSteps` (release), a
 `Return` that drops the plane when the scope already holds 2 (cap), and dropping all but 2 held planes after each step
 (trim). The patches, the builds, the measuring script and the 0.1 s samples were deleted after the runs, so the
 figures of each run above are what is kept.
