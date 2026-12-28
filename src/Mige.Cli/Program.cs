@@ -378,13 +378,6 @@ internal static class Program
 
         bool multipleInputs = inputFiles.Count > 1;
         PrintBenchmarkTable(results, multipleInputs, includeBitDepth: bitDepth > 8);
-        // Whether there is a device is not asked: that would open it, or its driver, for this line alone.
-        bool gpuConfigured = decoders.Decoders.OfType<DngImageDecoder>().Any(d => d.RenderBackend is not null);
-        if (bitDepth > 8 && renderRows.Count > 0 && gpuConfigured) // there are rows only when an input is a DNG
-        {
-            Console.WriteLine(
-                "times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU");
-        }
 
         if (renderRows.Count > 0)
         {
@@ -692,13 +685,12 @@ internal static class Program
         Console.Error.WriteLine($"  --jobs <n>       wildcard mode only: files converted at once (default {JobsOption.Default},");
         Console.Error.WriteLine("                   at least 1). More is a little faster but needs the memory of");
         Console.Error.WriteLine("                   that many conversions; use 1 if large files run out of it.");
-        Console.Error.WriteLine("                   Renders on the CPU (--bit-depth 16, --gpu off) do not wait for");
+        Console.Error.WriteLine("                   Renders on the CPU (such as with --gpu off) do not wait for");
         Console.Error.WriteLine("                   each other as on the GPU, and are expected to need more.");
         Console.Error.WriteLine("  --bit-depth <n>  bits per channel, 8 (default) or 16. 16 keeps the precision of");
         Console.Error.WriteLine("                   DNG renders in png, tiff and jxl, and at most 12 bits in avif;");
         Console.Error.WriteLine("                   other formats are an error (benchmark writes them at 8).");
         Console.Error.WriteLine("                   Sources that decode to 8 bits give 8-bit files, with a note.");
-        Console.Error.WriteLine("                   16-bit renders run on the CPU, whatever --gpu says.");
         Console.Error.WriteLine("  --gpu <mode>     where DNG colour rendering runs: auto (default; CUDA,");
         Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
         Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");

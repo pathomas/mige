@@ -25,6 +25,7 @@ internal sealed class DeviceMemoryLimit
     /// So the pixel count alone does not order renders: a file with masks needs more than one of the same size
     /// without. The profile's tables, the tone curve and the gain map are left out: their size does not grow
     /// with the image, and they are a few MB at most.
+    /// The output depth does not matter: dngSharp quantises the downloaded floats on the CPU.
     /// </summary>
     public static long RequiredBytes(PreparedNegative n, RenderSettings s)
     {

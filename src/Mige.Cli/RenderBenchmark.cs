@@ -19,7 +19,7 @@ internal sealed record RenderTimes(TimeSpan? Cpu, TimeSpan? Gpu, string? GpuReas
 
 /// <summary>
 /// Times the DNG colour render on the CPU and on the GPU for benchmark mode, with the settings the
-/// conversion renders with. At 16 bits the GPU side is left out, since it returns 8 bits only. Only the render
+/// conversion renders with, at the depth asked for. Only the render
 /// call is timed (on the GPU with its upload and download), not <see cref="DngDevelop.Prepare(Stream)"/>,
 /// rotation, post-render steps or encoding. Each side renders untimed for <see cref="WarmUp"/>, at least once,
 /// for device start-up, kernel compilation and the JIT, then <see cref="Repeats"/> times for the median.
@@ -86,7 +86,7 @@ internal static class RenderBenchmark
     /// <summary>Times the renders of a prepared negative, which is not changed. A side that fails does not lose the other's time.</summary>
     internal static RenderTimes Measure(PreparedNegative negative, RenderSettings settings, IRenderBackend? gpu, Action<string> note, TimeSpan? warmUp = null, int bitDepth = 8)
     {
-        var (gpuTime, gpuReason) = bitDepth == 16 ? (null, "8-bit only") : MeasureGpu(negative, settings, gpu, note, warmUp ?? WarmUp);
+        var (gpuTime, gpuReason) = MeasureGpu(negative, settings, gpu, note, warmUp ?? WarmUp, bitDepth);
         Func<Array> render = bitDepth == 16 ? () => DngRenderer.RenderRgb16(negative, settings) : () => DngRenderer.RenderRgb8(negative, settings);
         try
         {
@@ -100,7 +100,7 @@ internal static class RenderBenchmark
     }
 
     // Calls the backend directly: DngDevelop would fall back to the CPU, and its time would pass for the GPU's.
-    private static (TimeSpan? Time, string? Reason) MeasureGpu(PreparedNegative negative, RenderSettings settings, IRenderBackend? gpu, Action<string> note, TimeSpan warmUp)
+    private static (TimeSpan? Time, string? Reason) MeasureGpu(PreparedNegative negative, RenderSettings settings, IRenderBackend? gpu, Action<string> note, TimeSpan warmUp, int bitDepth)
     {
         if (gpu is null) return (null, "GPU off");
         try
@@ -108,7 +108,12 @@ internal static class RenderBenchmark
             // The conversions ran first, so a file too large for the device has usually failed on it already.
             if (gpu is GpuDngRenderBackend limited && !DngRenderer.IsHdrOutput(negative, settings) && limited.IsOverMemoryLimit(negative, settings))
                 return (null, OutOfMemory);
-            if (gpu.CanRender(negative, settings)) return (MedianTime(() => gpu.RenderRgb8(negative, settings), warmUp), null);
+            if (gpu.CanRender(negative, settings))
+            {
+                Func<Array> render = bitDepth == 16 ? () => gpu.RenderRgb16(negative, settings) : () => gpu.RenderRgb8(negative, settings);
+                return (MedianTime(render, warmUp), null);
+            }
+
             if (gpu is GpuDngRenderBackend { IsAvailable: false }) return (null, "no device");
             return (null, DngRenderer.IsHdrOutput(negative, settings) ? "HDR profile" : "declined");
         }

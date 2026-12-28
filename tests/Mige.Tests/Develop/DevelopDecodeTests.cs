@@ -182,6 +182,7 @@ public sealed class DevelopDecodeTests : IDisposable
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("out of memory");
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("out of memory");
     }
 
     [GoldenFact]

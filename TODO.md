@@ -1,7 +1,7 @@
 # TODO
 
 Consolidated on 2026-12-26, after M12. Mige references `DngSharp.Dng.Sdk` and
-`DngSharp.Dng.Sdk.Gpu` 0.2.2 from nuget.org. Milestones and their plans are
+`DngSharp.Dng.Sdk.Gpu` 0.2.3 from nuget.org. Milestones and their plans are
 in `docs/superpowers/plans/2026-12-21-roadmap.md`. The distance to Camera Raw
 over the reference set (ΔE2000, mean over the compared files) is in
 `docs/develop-baseline-2026-12.md`; it was 4.5744 (243 files) after M11 Part D.
@@ -138,8 +138,8 @@ items), which the 266-file reference set does not have.
   against 64 s and 18.3 GB. `--jobs 1` converts one at a time. This is the
   optional last step (g) of Task 9 in
   `docs/superpowers/plans/2026-12-27-16-bit-output.md`; the item stays open if
-  that step is skipped. A batch rendered on the CPU is measured in its step e,
-  with 24 MP files at 16 bits.
+  that step is skipped. A batch rendered on the CPU (`--gpu off`) is measured in
+  its step e, with 24 MP files at 16 bits.
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
@@ -177,8 +177,8 @@ items), which the 266-file reference set does not have.
     has the inventory, 21 opportunities with estimated gains, and a measurement
     plan (M0 to M7). Nothing is timed yet; that waits until the PC is stable.
     Best candidates by estimate, all bit-identical if the checks hold: a
-    parallel 16-bit quantise and a threshold table for the 8-bit one (both
-    dngSharp), a barely compressed temporary PNG for AVIF, a blocked parallel
+    parallel 16-bit quantise (shipped in dngSharp 0.2.3, gain not measured) and a
+    threshold table for the 8-bit one (both dngSharp), a barely compressed temporary PNG for AVIF, a blocked parallel
     turn, and a parallel white-balance pass. After the timings, each one that
     saves enough becomes its own item.
 - [x] **External tools could hang a conversion:** all five wrappers read the error
@@ -199,7 +199,7 @@ items), which the 266-file reference set does not have.
 ## 4. Output model and CLI
 
 - [ ] **16-bit output.** Implemented: `--bit-depth 16` renders DNGs at 16 bits
-  on the CPU and writes PNG, TIFF and JPEG XL at 16 bits and AVIF at 12; 8-bit
+  (on the GPU like 8-bit since dngSharp 0.2.3) and writes PNG, TIFF and JPEG XL at 16 bits and AVIF at 12; 8-bit
   sources are converted with a note (user decisions, 2026-12-27). Open until it
   is verified (Task 9 of `docs/superpowers/plans/2026-12-27-16-bit-output.md`,
   heavy runs, when the PC is ready). Checked on one 60 MP DNG
@@ -210,11 +210,11 @@ items), which the 266-file reference set does not have.
   - 8-bit TIFFs byte-identical to `39ba577`: the 31 golden samples plain on the
     CPU, and five on the GPU with `--set` values that turn on every post step
     but the channel curves (72 conversions; the option list is in the plan);
-  - 16-bit against 8-bit on the CPU: the 31 samples plain, the same five with
-    the same settings;
+  - 16-bit against 8-bit on the CPU, and 16-bit on the GPU against the CPU: the
+    31 samples plain, the same five with the same settings;
   - 8-bit speed against `39ba577` on one 24 MP file with develop;
-  - a 16-bit batch of 8 files of 24 MP at `--jobs 1` and `2`: equal hashes, time
-    and peak memory;
+  - a 16-bit batch of 8 files of 24 MP on the GPU at `--jobs 1` and `2`, and with
+    `--gpu off` at `--jobs 2`: equal hashes on the GPU, time and peak memory;
   - small `--jobs 2` batches to AVIF and JPEG XL at 16 bits.
 - [ ] **16-bit LibRaw raws** (the cheapest next source): `dcraw_emu -6` writes
   16-bit output; `ReadPpm` would have to accept maxval 65535, big-endian.
@@ -244,14 +244,14 @@ items), which the 266-file reference set does not have.
   `lightroom-basic-sliders` item once they measure well; a public
   white-balance override in `RenderSettings` (Mige must use `ProfileEdits`
   gains, since `DngShared` has no public copy for `SetAsShotNeutral`).
-- [ ] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
+- [x] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
   backend, and a parallel `Quantize16`. Posted as
   https://github.com/pathomas/dngSharp/issues/19 (text in
-  `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`). Open until a release has
-  it; until then 16-bit output renders on the CPU.
-- [ ] **On the next package bump:** check
-  `tests/Mige.Tests/Dng/GpuParityTests.cs:48`, which repeats dngSharp's
-  total-exposure gate for linear negative exposure.
+  `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`). Released in 0.2.3, which
+  Mige uses: 16-bit output renders on the GPU like 8-bit.
+- [ ] **On every package bump:** check `Gpu_negative_exposure_matches_cpu` in
+  `tests/Mige.Tests/Dng/GpuParityTests.cs`, which repeats dngSharp's
+  total-exposure gate for linear negative exposure. Unchanged in 0.2.3.
 - [ ] The Debug speed tests (M6 sharpening, M9 post steps) have about 10%
   headroom; switch to a Release-only assert if they flake.
 - [ ] Known upstream gaps Mige inherits (track on upgrade): only Bayer CFA

@@ -25,7 +25,7 @@ How sure each statement is:
 - Test PC: i7-10700F, 8 cores and 16 threads, AVX2 and FMA, no AVX-512, 16 MB L3. `Vector<float>` holds 8 values.
 - "B/px" is bytes per pixel of the image. One float plane is 4, planar float RGB is 12, 8-bit RGB is 3, 16-bit RGB is 6.
   24 MP at 12 B/px is 288 MB.
-- dngSharp was read in its working tree, on the branch `feature/gpu-nuget-package`. Mige uses package 0.2.2. I did not
+- dngSharp was read in its working tree, on the branch `feature/gpu-nuget-package`. Mige used package 0.2.2 then. I did not
   check that the two are the same, so confirm line numbers against the tag before opening an issue.
 - `AllowUnsafeBlocks` is on only in `Mige.Codecs.Common`.
 
@@ -79,12 +79,12 @@ Column "Par." says how the loop runs: **P** in parallel, **S** on one thread. "A
 | `Stage3Renderer.cs:766-865` full render | f64 | 1 | 12 | P, 256 px tiles | no | `Func<double,double>` calls and table lookups per pixel |
 | GPU: `GpuRenderPipeline.cs` `Upload`, `Download` | f32 | 2 | 12 | device | driver copy | managed memory, 12 B/px up and 12 down |
 | `Stage3Renderer.cs:433-472` 8-bit quantise | f32, f64, u8 | 1 per plane | 3 (`DngRenderer.cs:487`) zeroed | P | no | `Math.Pow` per sample; **measured 0.19 s** |
-| `Render/Quantize16.cs:12-40` 16-bit quantise | f32, f64, u16 | 1 | 6 zeroed | **S** | no | `Math.Pow` and `OffsetBytes` per sample |
+| `Render/Quantize16.cs:12-40` 16-bit quantise | f32, f64, u16 | 1 | 6 zeroed | **S**, P since 0.2.3 | no | `Math.Pow` and `OffsetBytes` per sample (as read, before 0.2.3) |
 | `Render/MaskCompositor.cs:20-89` | u8 or u16, f64 | 1 | none | S | no | only files with a mask; the 16-bit one makes a new span per pixel (71-73) |
 | `Render/OrientedImage.cs:47-57` turn | bytes | 1 | 3 or 6 zeroed | **S** | no | `Slice().CopyTo()` per pixel, down the columns for 90 degrees |
 | Mige `DngDevelop.cs:127-131` `Rotate16` | u16 as bytes | +1 | +6 | S | `ToArray` | a second full copy after the turn |
 
-16-bit output always renders on the CPU today.
+Since dngSharp 0.2.3 (after this reading) 16-bit output renders on the GPU like 8-bit, and is quantised on the CPU in parallel.
 
 ### 1c. Look tables and tone curves
 
@@ -167,7 +167,7 @@ Change: the parallel row loop that the 8-bit version already has, and typed row 
 Why: 72 million `Math.Pow` calls run on one thread. The parallel 8-bit loop takes 0.19 s (measured). With a speed-up of
 7 to 9 on 16 threads, the serial loop should take 1.3 to 1.7 s. Gain: **about 1.1 to 1.5 s per 16-bit file**, 3 to 4 s at
 60 MP. Identical: yes, the samples are independent. Risk: low. Test: one thread against many, and a ramp. The draft
-in `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md` already asks for this.
+in `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md` already asks for this. **Done upstream in 0.2.3; the gain is not measured.**
 
 **A2. 8-bit quantise by a threshold table (upstream, `Stage3Renderer.cs:453-470`).**
 Change: find the byte from the float's upper bits plus one or two comparisons. `VignetteStep.cs:175-254` does this.
@@ -288,7 +288,8 @@ Identical for opaque images. Half-transparent images can differ by rounding, so 
 
 **C10. Upstream copies.** Crop as a view or in parallel; quantise per tile, so the 12 B/px linear image is not needed; quantise
 on the GPU and download 3 B/px instead of 12. The last is not identical to the CPU's `Math.Pow`, but the accepted
-difference between GPU and CPU is already 2 codes.
+difference between GPU and CPU is already 2 codes. Since 0.2.3 this covers 16-bit output too, which would download
+6 B/px; there the GPU and the CPU now differ by at most 1 code of 65535 on five samples, which a `pow` on the GPU may not keep.
 
 ## 3. Tempting, but not worth it
 
@@ -322,7 +323,7 @@ Gain divided by effort and risk, before any measurement.
 
 | Rank | Item | Estimated gain, 24 MP | Applies to | Identical | Effort |
 |---|---|---|---|---|---|
-| 1 | A1 parallel 16-bit quantise | 1.1-1.5 s | 16-bit output | yes | small, upstream |
+| done | A1 parallel 16-bit quantise | 1.1-1.5 s, not measured | 16-bit output | yes | in dngSharp 0.2.3 |
 | 2 | C1 cheap PNG for AVIF | 1-2 s | AVIF output | pixels yes, check the file | small |
 | 3 | A2 8-bit quantise by table | 0.10-0.15 s | every 8-bit DNG | yes, after a full check | medium, upstream |
 | 4 | B1 blocked parallel turn | 0.1-0.2 s | turned files | yes | small |
@@ -346,7 +347,7 @@ identical and it saves at least 5% of a whole conversion it applies to, or at le
 | M0 | `DOTNET_JitDisasm` for `Box`, `ToGamma` and the slope loop | 256 x 256, once | The claims on bounds checks and FMA |
 | M1 | Stopwatch around: read, decode, linearise, demosaic, crop, gains, `ScaleStage3`, render, quantise, turn, each post step, encode, tool | one 24 MP file, 1 warm-up + 5; one 60 MP file, 1 + 3 | How `Prepare` divides, and the true shares |
 | M2 | `Box` alone with 1, 4, 8 and 16 threads, `Strip` 64 and 256 | one synthetic 24 MP plane, 5 runs each | Memory limit or not; A4 or C3; C4 |
-| M3 | 8-bit quantise: power and table; 16-bit: serial and parallel | one 24 MP image, 5 runs; 60 MP, 3 runs | A1, A2 |
+| M3 | 8-bit quantise: power and table; 16-bit: one thread and all (`DngHost.MaxThreads`) | one 24 MP image, 5 runs; 60 MP, 3 runs | A2, and the gain of A1 |
 | M4 | Turn by 90 and 180 degrees, old and new, both depths | 24 MP, 5 runs; 60 MP, 3 runs | B1 |
 | M5 | White-balance gains, old and new | 24 MP, 5 runs; 60 MP, 3 runs | A3 |
 | M6 | AVIF: PNG encode time and `avifenc` time apart, at levels 6, 1 and 0; both depths | one 24 MP image, 3 runs each | C1 |
@@ -358,7 +359,7 @@ M9 steps on 24 MP and `DetailPerformanceTests` the detail steps, so M1 can reuse
 
 What would confirm or reject each idea:
 
-- **A1**: rejected if the serial loop takes under 0.3 s.
+- **A1**: shipped in dngSharp 0.2.3, so there is nothing to decide; M3 only records the gain.
 - **A2**: rejected if the table saves under 60 ms, or if one float in 0..1 gives another byte.
 - **A3, B1**: rejected if the present code takes under 60 ms.
 - **C3 rather than A4**: 8 threads less than 4.5 times as fast as 1, and 16 no better than 8, means a memory limit, so take C3.

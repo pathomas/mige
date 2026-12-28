@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.Metadata;
@@ -20,8 +19,6 @@ namespace Mige.Tests.Dng;
 /// <summary>DNG renders at 16 bits, on small synthetic negatives.</summary>
 public class SixteenBitRenderTests(ITestOutputHelper output)
 {
-    private const string CpuNote = "16-bit renders run on the CPU (noted once per run); GPU rendering is 8-bit only";
-
     private static PreparedNegative Negative(
         int width, int height, Func<int, int, int, float> value, uint orientation = 1, SimpleImage? mask = null, uint planes = 3)
     {
@@ -196,18 +193,23 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>Stands for a GPU that must not be touched: asking it anything would open the device.</summary>
-    private sealed class UntouchableBackend : IRenderBackend
+    /// <summary>A stand-in for the GPU that gives <paramref name="samples"/>, or throws where there are none.</summary>
+    private sealed class FakeBackend(bool canRender, ushort[]? samples = null, Exception? toThrow = null) : IRenderBackend
     {
-        public int Calls;
+        public readonly List<int> Depths = [];
         public string Name => "Fake";
-        public bool CanRender(PreparedNegative n, RenderSettings s) => throw Touched();
-        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw Touched();
+        public bool CanRender(PreparedNegative n, RenderSettings s) => canRender;
 
-        private InvalidOperationException Touched()
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
         {
-            Interlocked.Increment(ref Calls);
-            return new("the backend was used");
+            Depths.Add(8);
+            throw toThrow ?? new InvalidOperationException("rendered at 8 bits");
+        }
+
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s)
+        {
+            Depths.Add(16);
+            return samples ?? throw toThrow!;
         }
     }
 
@@ -215,70 +217,55 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
         decoder.Decode(new MemoryStream(File(orientation)), new DecodeContext(Path.Combine(Path.GetTempPath(), "no-such-folder", name), bitDepth));
 
     [Fact]
-    public void A_16_bit_render_never_calls_the_backend_and_notes_it_once()
+    public void A_16_bit_render_goes_to_the_backend_and_keeps_its_samples()
     {
-        var backend = new UntouchableBackend();
+        var random = new Random(5);
+        ushort[] samples = [.. Enumerable.Range(0, 48 * 32 * 3).Select(_ => (ushort)random.Next(65536))];
+        var backend = new FakeBackend(canRender: true, [.. samples]);
         var notes = new List<string>();
-        var decoder = new DngImageDecoder(backend, notes.Add);
 
-        var first = Decode(decoder, "a.dng", 16);
-        var second = Decode(decoder, "b.dng", 16);
+        var image = Decode(new DngImageDecoder(backend, notes.Add), "a.dng", 16);
 
-        Assert.Equal(0, backend.Calls);
-        Assert.Equal("Dng decoder: a.dng: " + CpuNote, Assert.Single(notes));
-        Assert.Equal((16, 16), (first.BitDepth, second.BitDepth));
-        Assert.Equal(Decode(new DngImageDecoder(), "a.dng", 16).Pixels16, first.Pixels16);
-    }
-
-    [Fact]
-    public async Task Two_workers_get_one_note()
-    {
-        var notes = new ConcurrentQueue<string>();
-        using var noting = new ManualResetEventSlim();
-        using var otherIsDone = new ManualResetEventSlim();
-        var timeout = TimeSpan.FromSeconds(30);
-        // The first note is held back while the other worker decodes.
-        var decoder = new DngImageDecoder(new UntouchableBackend(), note =>
-        {
-            notes.Enqueue(note);
-            if (noting.IsSet) return;
-            noting.Set();
-            otherIsDone.Wait(timeout);
-        });
-
-        var worker = Task.Run(() => Decode(decoder, "a.dng", 16));
-        try
-        {
-            Assert.True(noting.Wait(timeout), "no note");
-            Decode(decoder, "b.dng", 16);
-        }
-        finally
-        {
-            otherIsDone.Set();
-        }
-
-        await worker;
-        Assert.Equal("Dng decoder: a.dng: " + CpuNote, Assert.Single(notes));
-    }
-
-    [Fact]
-    public void A_16_bit_render_without_a_backend_notes_nothing()
-    {
-        var notes = new List<string>();
-        Assert.Equal(16, Decode(new DngImageDecoder(null, notes.Add), "a.dng", 16).BitDepth);
+        Assert.Equal([16], backend.Depths);
+        Assert.Equal(samples, image.Pixels16);
         Assert.Empty(notes);
     }
 
-    [Fact]
-    public void An_unreadable_file_does_not_use_up_the_note()
+    [Theory]
+    [InlineData("declined", null)]
+    [InlineData("broken", "Fake render failed, using the CPU: driver fault")]
+    [InlineData("refused", "Fake render skipped, using the CPU: too large")]
+    [InlineData("full", "Fake render failed, using the CPU: no memory")]
+    public void Without_the_backend_the_cpu_renders_with_the_same_notes_at_both_depths(string kind, string? note)
     {
-        var notes = new List<string>();
-        var decoder = new DngImageDecoder(new UntouchableBackend(), notes.Add);
-        Assert.Throws<MigeConversionException>(() => decoder.Decode(new MemoryStream([(byte)'I', (byte)'I', 42, 0]), new DecodeContext("bad.dng", 16)));
-        Assert.Empty(notes);
+        Exception? toThrow = kind switch
+        {
+            "broken" => new InvalidOperationException("driver fault"),
+            "refused" => new NotSupportedException("too large"),
+            "full" => new OutOfMemoryException("no memory"),
+            _ => null,
+        };
+        foreach (int bitDepth in new[] { 8, 16 })
+        {
+            var backend = new FakeBackend(canRender: toThrow is not null, toThrow: toThrow);
+            var notes = new List<string>();
 
-        Decode(decoder, "a.dng", 16);
-        Assert.Equal("Dng decoder: a.dng: " + CpuNote, Assert.Single(notes));
+            var image = Decode(new DngImageDecoder(backend, notes.Add), "a.dng", bitDepth);
+
+            Assert.Equal(toThrow is null ? [] : [bitDepth], backend.Depths);
+            Assert.Equal(note is null ? [] : ["Dng decoder: a.dng: " + note], notes);
+            var cpu = Decode(new DngImageDecoder(), "a.dng", bitDepth);
+            if (bitDepth == 16) Assert.Equal(cpu.Pixels16, image.Pixels16);
+            else Assert.Equal(cpu.Pixels, image.Pixels);
+        }
+    }
+
+    [Fact]
+    public void A_cancelled_backend_render_is_not_repeated_on_the_cpu()
+    {
+        var backend = new FakeBackend(canRender: true, toThrow: new OperationCanceledException());
+        Assert.Throws<OperationCanceledException>(() => Decode(new DngImageDecoder(backend), "a.dng", 16));
+        Assert.Equal([16], backend.Depths);
     }
 
     private sealed class CountingBackend : IRenderBackend
@@ -292,6 +279,8 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
             Renders++;
             return DngRenderer.RenderRgb8(n, s);
         }
+
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered at 16 bits");
     }
 
     [Fact]

@@ -62,6 +62,8 @@ public class GpuOutOfMemoryTests
             return render(n);
         }
 
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => [.. RenderRgb8(n, s).Select(v => (ushort)(v + 1000))];
+
         public GpuSession? Open()
         {
             Opened++;
@@ -70,6 +72,9 @@ public class GpuOutOfMemoryTests
     }
 
     private static FakeDevice DeviceThatFits(int width) => new(n => n.Stage3.Bounds.W <= width ? [1] : throw OutOfMemory());
+
+    private static Array Render(IRenderBackend gpu, PreparedNegative n, int bitDepth) =>
+        bitDepth == 16 ? gpu.RenderRgb16(n, Settings) : gpu.RenderRgb8(n, Settings);
 
     [Fact]
     public void Only_a_device_memory_error_counts_as_out_of_memory()
@@ -126,20 +131,22 @@ public class GpuOutOfMemoryTests
         Assert.Equal(image + mask, DeviceMemoryLimit.RequiredBytes(Masked(null), Settings with { ProfileOverride = profile }));
     }
 
-    [Fact]
-    public void After_out_of_memory_only_smaller_renders_use_the_device()
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void After_out_of_memory_only_smaller_renders_use_the_device(int bitDepth)
     {
         var device = DeviceThatFits(99);
         var notes = new List<string>();
         using var gpu = new GpuDngRenderBackend(device.Open, notes.Add);
 
         Assert.True(gpu.CanRender(Negative(100), Settings));
-        Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(100), Settings));
+        Assert.Throws<CudaException>(() => Render(gpu, Negative(100), bitDepth));
 
         Assert.False(gpu.CanRender(Negative(100), Settings));
         Assert.False(gpu.CanRender(Negative(300), Settings));
         Assert.True(gpu.CanRender(Negative(99), Settings));
-        Assert.Equal([1], gpu.RenderRgb8(Negative(99), Settings));
+        Assert.Equal<Array>(bitDepth == 16 ? new ushort[] { 1001 } : new byte[] { 1 }, Render(gpu, Negative(99), bitDepth));
         Assert.Equal([100u, 99u], device.Widths);
         Assert.Equal(1, device.Opened); // the device stays open
     }
@@ -205,16 +212,20 @@ public class GpuOutOfMemoryTests
         Assert.Single(notes);
     }
 
-    [Fact]
-    public void Render_accepted_before_the_failure_does_not_try_the_device_again()
+    [Theory] // the limit holds for both depths: the device does the same render
+    [InlineData(8, 8)]
+    [InlineData(16, 16)]
+    [InlineData(8, 16)]
+    [InlineData(16, 8)]
+    public void Render_accepted_before_the_failure_does_not_try_the_device_again(int failed, int next)
     {
         // Two workers ask CanRender before either renders.
         var device = DeviceThatFits(99);
         using var gpu = new GpuDngRenderBackend(device.Open, null);
         Assert.True(gpu.CanRender(Negative(100), Settings));
         Assert.True(gpu.CanRender(Negative(200), Settings));
-        Assert.Throws<CudaException>(() => gpu.RenderRgb8(Negative(100), Settings));
-        var ex = Assert.Throws<NotSupportedException>(() => gpu.RenderRgb8(Negative(200), Settings));
+        Assert.Throws<CudaException>(() => Render(gpu, Negative(100), failed));
+        var ex = Assert.Throws<NotSupportedException>(() => Render(gpu, Negative(200), next));
         Assert.Contains("had no room", ex.Message);
         Assert.Equal([100u], device.Widths);
     }
@@ -244,26 +255,37 @@ public class GpuOutOfMemoryTests
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new NotSupportedException("too large");
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new NotSupportedException("too large");
     }
 
-    [Fact]
-    public void Render_that_was_not_tried_is_noted_as_skipped()
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void Render_that_was_not_tried_is_noted_as_skipped(int bitDepth)
     {
         var notes = new List<string>();
-        DngDevelop.Render(Negative(10), DevelopSettings.Empty, DngDecodeOptions.Default, new Refusing(), notes.Add);
+        DngDevelop.Render(Negative(10), DevelopSettings.Empty, DngDecodeOptions.Default, new Refusing(), notes.Add, bitDepth);
         Assert.Equal("Fake render skipped, using the CPU: too large", Assert.Single(notes));
         Assert.Contains(DngDevelop.GpuFallbackMarker, notes[0]);
     }
 
-    [GoldenFact]
-    public void Files_convert_on_the_cpu_after_out_of_memory()
+    [GoldenTheory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void Files_convert_on_the_cpu_after_out_of_memory(int bitDepth)
     {
         var device = new FakeDevice(_ => throw OutOfMemory());
         var notes = new List<string>();
         using var gpu = new GpuDngRenderBackend(device.Open, notes.Add);
         var decoder = new DngImageDecoder(gpu, notes.Add);
-        var cpu = SampleDecoder.Decode(new DngImageDecoder(), Sample);
-        for (int i = 0; i < 3; i++) Assert.Equal(cpu.Pixels, SampleDecoder.Decode(decoder, Sample).Pixels);
+        var cpu = SampleDecoder.Decode(new DngImageDecoder(), Sample, bitDepth);
+        for (int i = 0; i < 3; i++)
+        {
+            var image = SampleDecoder.Decode(decoder, Sample, bitDepth);
+            if (bitDepth == 16) Assert.Equal(cpu.Pixels16, image.Pixels16);
+            else Assert.Equal(cpu.Pixels, image.Pixels);
+        }
+
         Assert.Single(device.Widths);
         Assert.Single(notes, n => n.Contains(DngDevelop.GpuFallbackMarker) && n.Contains("GPU (Fake: device)"));
         Assert.Single(notes, n => n.StartsWith("GPU: ") && n.Contains("had no room"));
@@ -284,6 +306,8 @@ public class GpuOutOfMemoryTests
             Left = new WeakReference(((IArrayView)buffer).Buffer, trackResurrection: true);
             throw OutOfMemory();
         }
+
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => real.RenderRgb16(n, s);
     }
 
     [GpuFact]

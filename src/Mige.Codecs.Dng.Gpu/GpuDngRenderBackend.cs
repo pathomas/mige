@@ -100,7 +100,14 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
         }
     }
 
-    public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
+    public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) =>
+        Render(n, s, static (backend, n, s) => backend.RenderRgb8(n, s));
+
+    public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) =>
+        Render(n, s, static (backend, n, s) => backend.RenderRgb16(n, s));
+
+    // The device does the same float render at either depth (dngSharp quantises it on the CPU), so both share one memory limit.
+    private T[] Render<T>(PreparedNegative n, RenderSettings s, Func<IRenderBackend, PreparedNegative, RenderSettings, T[]> render)
     {
         lock (_gate)
         {
@@ -114,7 +121,7 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
             if (_session is null) throw new NotSupportedException("No GPU device is available.");
             try
             {
-                return _session.Backend.RenderRgb8(n, s);
+                return render(_session.Backend, n, s);
             }
             catch (Exception ex) when (DeviceMemoryLimit.IsOutOfDeviceMemory(ex))
             {

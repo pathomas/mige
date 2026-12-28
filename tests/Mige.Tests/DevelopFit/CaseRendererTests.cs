@@ -30,6 +30,9 @@ public sealed class CaseRendererTests
             return n.Stage3.Bounds.W <= fits ? new byte[n.Stage3.Bounds.W * n.Stage3.Bounds.H * 3] : throw failure();
         }
 
+        // DevelopFit renders at 8 bits.
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered at 16 bits");
+
         public GpuDngRenderBackend Backend() => new(() => new GpuSession(this, "Fake: device", "Fake device", () => { }), null);
     }
 

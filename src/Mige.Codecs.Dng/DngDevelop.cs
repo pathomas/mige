@@ -56,8 +56,7 @@ public static class DngDevelop
     /// <summary>
     /// Plans and renders <paramref name="negative"/> with <paramref name="settings"/>: the colour render
     /// on <paramref name="backend"/> when it accepts the plan (falling back to the CPU, with a note, when
-    /// it fails), otherwise on the CPU; then orientation, then the plan's post-render steps. A 16-bit
-    /// render always runs on the CPU.
+    /// it fails), otherwise on the CPU; then orientation, then the plan's post-render steps.
     /// <paramref name="negative"/> is not changed, so it can be rendered again.
     /// </summary>
     /// <param name="negative">From <see cref="Prepare"/>.</param>
@@ -67,10 +66,7 @@ public static class DngDevelop
     /// <see cref="DevelopSettings.Empty"/> renders with the overrides alone.
     /// </param>
     /// <param name="options">Render and develop options.</param>
-    /// <param name="backend">
-    /// Optional accelerated backend tried before the CPU. Not used at 16 bits, which it cannot return; the
-    /// caller says so if that matters (<see cref="DngImageDecoder"/> does).
-    /// </param>
+    /// <param name="backend">Optional accelerated backend tried before the CPU, at either depth.</param>
     /// <param name="note">
     /// Receives non-fatal notes (mask warnings, the plan's notes, unapplied and unrecognised settings,
     /// GPU fallback, post-step notes), unprefixed and possibly repeated.
@@ -105,13 +101,15 @@ public static class DngDevelop
         DecodedImage image;
         if (bitDepth == 16)
         {
-            ushort[] rgb = RenderOnCpu(() => DngRenderer.RenderRgb16(plan.Negative, plan.Settings));
+            ushort[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
+                static (b, n, s) => b.RenderRgb16(n, s), static (n, s) => DngRenderer.RenderRgb16(n, s));
             if (turn) (rgb, width, height) = Rotate16(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
         else
         {
-            byte[] rgb = RenderRgb8(plan.Negative, plan.Settings, backend, note);
+            byte[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
+                static (b, n, s) => b.RenderRgb8(n, s), static (n, s) => DngRenderer.RenderRgb8(n, s));
             if (turn) (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
             image = new DecodedImage(width, height, rgb);
         }
@@ -152,13 +150,16 @@ public static class DngDevelop
         return image;
     }
 
-    private static byte[] RenderRgb8(PreparedNegative prepared, RenderSettings settings, IRenderBackend? backend, Action<string> note)
+    // The colour render at one bit depth: T is byte or ushort, and both functions render at that depth.
+    private static T[] RenderColours<T>(
+        PreparedNegative prepared, RenderSettings settings, IRenderBackend? backend, Action<string> note,
+        Func<IRenderBackend, PreparedNegative, RenderSettings, T[]> onBackend, Func<PreparedNegative, RenderSettings, T[]> onCpu)
     {
         if (backend is not null && backend.CanRender(prepared, settings))
         {
             try
             {
-                return backend.RenderRgb8(prepared, settings);
+                return onBackend(backend, prepared, settings);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -170,14 +171,9 @@ public static class DngDevelop
             }
         }
 
-        return RenderOnCpu(() => DngRenderer.RenderRgb8(prepared, settings));
-    }
-
-    private static T[] RenderOnCpu<T>(Func<T[]> render)
-    {
         try
         {
-            return render();
+            return onCpu(prepared, settings);
         }
         catch (Exception ex) when (DngImageDecoder.IsUnreadableFile(ex))
         {

@@ -80,11 +80,11 @@ available) → `DngRenderer.Prepare` (Stage 1, OpcodeList 1–3, linearize,
 demosaic, crop, transparency and semantic masks; CPU) →
 `IRenderBackend.RenderRgb8` (camera profile, exposure ramp, tone curve, look
 tables, gain map, RGB tables; GPU when available, else
-`DngRenderer.RenderRgb8` on the CPU) → `OrientedImage.Rotate` (upright for
+`DngRenderer.RenderRgb8` on the CPU; `RenderRgb16` on either when 16 bits are
+asked for) → `OrientedImage.Rotate` (upright for
 the Orientation tag or its XMP fallback).
 
-When 16 bits are asked for, the colour render is `DngRenderer.RenderRgb16`,
-always on the CPU, and the post-render steps work on 16-bit samples.
+When 16 bits are asked for, the post-render steps work on 16-bit samples too.
 
 Output matches native `dng_validate` within 1 code (8-bit) on all 14 DNG SDK
 sample files, on both CPU and GPU. As in native, a file with an HDR profile
@@ -470,10 +470,10 @@ When `<input>` contains `*` or `?`, every matching file is converted
 (wildcard mode), two at once by default. `--jobs <n>` sets how many (at least
 1). In the measured batches four at once took 10 to 12% less time than two, but
 1.6 to 1.9 times the memory; use `--jobs 1` if large files run out of memory.
-Those batches rendered on the GPU, which takes one file at a time. Renders on
-the CPU (`--bit-depth 16`, `--gpu off`, or no device) do not wait for each
-other, so two run at once and are expected to need more memory (not measured);
-`--jobs 1` lowers it. See
+Those batches rendered on the GPU, which takes one file at a time, at 8 bits.
+Renders on the CPU (`--gpu off`, no device, or files that fall back) do not
+wait for each other, so two can run at once and are expected to need more memory
+(not measured), most of all at `--bit-depth 16`; `--jobs 1` lowers it. See
 `docs/batch-performance-2026-12.md`. `--jobs` with a single file or with
 `benchmark` is an error, since both convert one at a time.
 
@@ -492,11 +492,9 @@ JIT), so a DNG costs one more `Prepare` and, on each side (CPU and GPU), about
 that needed no more device memory ran out of it), `declined` (another profile
 the GPU backend does not take), `failed`, `unreadable`, or `not a DNG`. A GPU
 render that fell back to the CPU is never shown as a GPU time. The table is
-left out when no input is a DNG. With `--bit-depth 16` the CPU time is that of
-the 16-bit render and the GPU cell is `- (8-bit only)`; the first table then
-has a `Bits` column with the depth of each file written (8 for an 8-bit source).
-Its times do not compare across bit depths: an 8-bit row of a DNG may render on
-the GPU, a deeper one always renders on the CPU.
+left out when no input is a DNG. With `--bit-depth 16` both times are those of
+the 16-bit render, and the first table has a `Bits` column with the depth of
+each file written (8 for an 8-bit source).
 
 #### Bit depth
 
@@ -512,9 +510,9 @@ as many as the format holds, up to 16:
 - **Only DNGs render at 16 bits.** Every other source (JPEG, PNG, WebP, HEIC,
   non-DNG raws) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
   converted, to an 8-bit file, with a note that names it.
-- **16-bit renders run on the CPU**, whatever `--gpu` says, because dngSharp's
-  GPU backend returns 8 bits only. Unless `--gpu` is `off`, the first DNG
-  rendered at 16 bits in a run gives a note that says so.
+- **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
+  the file, else on the CPU. On the five samples of the parity tests the two
+  differ by at most 1 code of 65535.
 - **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
   with one note that lists them, and the others as in the table.
 - The colours are the same sRGB as at 8 bits; there is no wide gamut or HDR.
@@ -842,8 +840,7 @@ detail modifier and parametric split names, `ConvertToGrayscale`, the B&W mix
 and the M9 modifiers (`CameraRawSet`).
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
-(`--gpu auto`) and falls back to the CPU per file (16-bit renders always run on
-the CPU, see **Bit depth**). Exposure, the tone sliders,
+(`--gpu auto`) and falls back to the CPU per file, at 8 and at 16 bits. Exposure, the tone sliders,
 the parametric and master point curves, Vibrance, Saturation, HSL, white
 balance and the look are part of the colour render and work on both;
 grayscale and the B&W mix are a look-table edit and work on both too;

@@ -22,18 +22,14 @@ namespace Mige.Codecs.Dng;
 /// <para>The colour render runs on the GPU when a GPU backend is passed in and
 /// it accepts the file (<see cref="IRenderBackend.CanRender"/>); otherwise, or
 /// when the GPU render fails, it runs on the CPU. Output is the same within a
-/// couple of 8-bit codes either way.</para>
-///
-/// <para>When <see cref="DecodeContext.BitDepth"/> asks for 16 bits, the colour render always
-/// runs on the CPU, since a GPU backend returns 8 bits only; the backend is not
-/// called, so it opens no device, and one note per decoder says so.</para>
+/// couple of 8-bit codes either way. This holds for both values of
+/// <see cref="DecodeContext.BitDepth"/>.</para>
 /// </summary>
 public sealed class DngImageDecoder : IImageDecoder
 {
     private readonly IRenderBackend? _accelerated;
     private readonly Action<string>? _diagnostics;
     private readonly DngDecodeOptions _options;
-    private int _cpuFor16BitsNoted; // 1 once noted; workers share the decoder
 
     /// <summary>CPU-only decoder.</summary>
     public DngImageDecoder()
@@ -48,9 +44,8 @@ public sealed class DngImageDecoder : IImageDecoder
     /// </param>
     /// <param name="diagnostics">
     /// Optional sink for non-fatal notes: parts of the file dngSharp skipped,
-    /// accelerated renders that failed and fell back to the CPU, 16-bit renders
-    /// that leave the accelerated backend out, and Camera Raw settings that could
-    /// not be read or applied.
+    /// accelerated renders that failed and fell back to the CPU, and Camera
+    /// Raw settings that could not be read or applied.
     /// </param>
     /// <param name="options">
     /// Render and develop options; null for <see cref="DngDecodeOptions.Default"/>,
@@ -109,11 +104,6 @@ public sealed class DngImageDecoder : IImageDecoder
         }
 
         var (prepared, settings, options) = Load(stream, context, Note);
-        if (context.BitDepth == 16 && _accelerated is not null && Interlocked.Exchange(ref _cpuFor16BitsNoted, 1) == 0)
-        {
-            Note("16-bit renders run on the CPU (noted once per run); GPU rendering is 8-bit only");
-        }
-
         return DngDevelop.Render(prepared, settings, options, _accelerated, Note, context.BitDepth);
     }
 

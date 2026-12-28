@@ -2,6 +2,9 @@
 
 Draft issue for dngSharp. Found by reading the source; the change below has not been built or measured.
 
+**Status:** released in dngSharp 0.2.3: `IRenderBackend.RenderRgb16` (a required member), its GPU backend, and a parallel
+`Quantize16`.
+
 **Version:** DngSharp.Dng.Sdk and DngSharp.Dng.Sdk.Gpu 0.2.2
 
 ## Problem

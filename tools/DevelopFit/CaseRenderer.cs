@@ -65,11 +65,16 @@ internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
             return false;
         }
 
-        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => Watch(() => gpu.RenderRgb8(n, s));
+
+        // Cases render at 8 bits; the interface asks for this one.
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => Watch(() => gpu.RenderRgb16(n, s));
+
+        private T[] Watch<T>(Func<T[]> render)
         {
             try
             {
-                return gpu.RenderRgb8(n, s);
+                return render();
             }
             catch (Exception ex)
             {

@@ -58,7 +58,7 @@ in it (read other versions with `git show <tag>:<path>`).
 
 `DngImageDecoder` must render through dngSharp's public `DngRenderer`
 (`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8`, or
-`DngRenderer.RenderRgb16` for 16-bit output → `OrientedImage.Rotate`), not by
+`RenderRgb16` of either for 16-bit output → `OrientedImage.Rotate`), not by
 re-wiring dngSharp's pipeline stages itself:
 `DngRenderer` is what dngSharp validates against native `dng_validate`. To
 check a change, run `dotnet test Mige.slnx` with the dngSharp checkout
@@ -66,9 +66,10 @@ present: it renders the 31 golden samples (14 DNG SDK + 17 synthetic) on the CPU
 and (with a device) the GPU and diffs both against dngSharp's native renders
 (`tests\golden\<sample>\rendered.tif`): within 1 code on all except
 `24_synthetic_triple_illuminant` (within 4); GPU-vs-CPU parity is also
-checked on 5 samples within 2 codes. With no `--gpu` option Mige renders on the GPU when one is available
+checked on 5 samples within 2 codes, and at 16 bits within 514 (2 codes of 8
+bits). With no `--gpu` option Mige renders on the GPU when one is available
 (default `auto`), falling back to the CPU. 16-bit renders (`--bit-depth 16`)
-always run on the CPU and never call the backend, which returns 8 bits only.
+do the same through `RenderRgb16`, never through 8 bits.
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
 conversion fail: no device, a declined file (`CanRender` false) or a GPU

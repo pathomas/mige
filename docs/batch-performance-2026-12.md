@@ -67,10 +67,10 @@ outside the lock (24 MP files) was also stopped at 5.9 GB free.
 `--jobs <n>` changes the number for one run: `--jobs 1` is the choice when large files run out of memory. Mige neither
 looks at the free memory nor retries a failed file.
 
-These numbers are for 8-bit renders on the GPU, which its lock lets through one at a time. Renders on the CPU have no
-such lock: all 16-bit renders, and 8-bit ones with `--gpu off`, without a device, or of files the GPU declines. Two of
-them run at the same time, so such a batch is expected to need more memory. That is not measured; `--jobs 1` is the way
-to lower it.
+These numbers are for 8-bit renders on the GPU, which its lock lets through one at a time. Since dngSharp 0.2.3 16-bit
+renders use the GPU, and this lock, too. Renders on the CPU have no such lock: those with `--gpu off`, without a device,
+or of files the GPU declines or fails on. Two of them can run at the same time, so such a batch is expected to need more
+memory, most of all at 16 bits. That is not measured; `--jobs 1` is the way to lower it.
 
 ## The GPU: no pool of pipelines
 
@@ -126,8 +126,8 @@ The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the co
 
 ## Not measured
 
-- 16-bit batches (`--bit-depth 16`): every render is on the CPU, two at the same time, and the images are twice the
-  size.
+- 16-bit batches (`--bit-depth 16`): the images are twice the size. With `--gpu off` two renders also run at the same
+  time, the case expected to need the most memory.
 - The real change on the panoramas (see above), and machines with less memory: a batch of large files now peaks
   higher than before (`--jobs 1` converts one at a time again).
 - Batches rendered on the CPU: `--gpu off`, no device, or files the GPU declines, such as those with an HDR profile.

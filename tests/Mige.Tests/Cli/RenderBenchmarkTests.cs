@@ -35,15 +35,24 @@ public class RenderBenchmarkTests
     {
         public readonly List<RenderSettings> Seen = [];
         public readonly List<PreparedNegative> Negatives = [];
+        public int Renders16;
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => canRender;
 
-        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => Render<byte>(n, s);
+
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s)
+        {
+            Renders16++;
+            return Render<ushort>(n, s);
+        }
+
+        private T[] Render<T>(PreparedNegative n, RenderSettings s)
         {
             Seen.Add(s);
             Negatives.Add(n);
             onRender?.Invoke(Seen.Count);
-            return new byte[n.Stage3.Bounds.W * n.Stage3.Bounds.H * 3];
+            return new T[n.Stage3.Bounds.W * n.Stage3.Bounds.H * 3];
         }
 
         public GpuDngRenderBackend Backend() => new(() => new GpuSession(this, "Fake: device", "Fake device", () => { }), null);
@@ -147,19 +156,21 @@ public class RenderBenchmarkTests
         Assert.Equal((null, "GPU off"), (times.Gpu, times.GpuReason));
     }
 
-    [Fact]
-    public void Sixteen_bit_benchmark_times_the_16_bit_render_and_skips_the_GPU()
+    [Theory]
+    [InlineData(8, 0)]
+    [InlineData(16, Renders)]
+    public void Gpu_column_times_the_render_of_the_depth(int bitDepth, int renders16)
     {
         var device = new FakeDevice();
         using var gpu = device.Backend();
 
-        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero, bitDepth: 16);
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero, bitDepth);
 
         Assert.NotNull(times.Cpu);
-        Assert.Equal((null, "8-bit only"), (times.Gpu, times.GpuReason));
-        Assert.Equal("- (8-bit only)", RenderBenchmark.Row("a.dng", times)[2]);
-        Assert.Empty(device.Seen);
-        Assert.Equal("8-bit only", RenderBenchmark.Measure(Negative(), Settings, null, Assert.Fail, TimeSpan.Zero, 16).GpuReason);
+        Assert.NotNull(times.Gpu);
+        Assert.Null(times.GpuReason);
+        Assert.Equal((Renders, renders16), (device.Seen.Count, device.Renders16));
+        Assert.Equal("GPU off", RenderBenchmark.Measure(Negative(), Settings, null, Assert.Fail, TimeSpan.Zero, bitDepth).GpuReason);
     }
 
     [Theory]

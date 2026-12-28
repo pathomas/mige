@@ -71,6 +71,8 @@ public sealed class DngDevelopTests
         public bool CanRender(PreparedNegative prepared, RenderSettings settings) => true;
 
         public byte[] RenderRgb8(PreparedNegative prepared, RenderSettings settings) => throw new InvalidOperationException("no memory");
+
+        public ushort[] RenderRgb16(PreparedNegative prepared, RenderSettings settings) => throw new InvalidOperationException("no memory");
     }
 
     [GoldenFact]

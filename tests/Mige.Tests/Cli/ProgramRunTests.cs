@@ -3,6 +3,7 @@ using DngSharp.Dng.Sdk.Render;
 using Mige.Cli;
 using Mige.Codecs.Avif;
 using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Heif;
 using Mige.Codecs.Jpegli;
 using Mige.Codecs.JpegXl;
@@ -95,6 +96,7 @@ public sealed class ProgramRunTests : IDisposable
     private sealed class Device : IRenderBackend
     {
         public int Renders;
+        public int Renders16;
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
 
@@ -102,6 +104,12 @@ public sealed class ProgramRunTests : IDisposable
         {
             Renders++;
             return DngRenderer.RenderRgb8(n, s);
+        }
+
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s)
+        {
+            Renders16++;
+            return DngRenderer.RenderRgb16(n, s);
         }
     }
 
@@ -376,20 +384,34 @@ public sealed class ProgramRunTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, "--bit-depth", "16")]
-    [InlineData(false, "--bit-depth", "16")] // --gpu off
+    [InlineData(false)]
     [InlineData(true)]
-    public async Task A_16_bit_benchmark_warns_about_times_only_when_a_dng_may_use_the_gpu(bool gpu, params string[] option)
+    public async Task A_dng_renders_on_the_device_at_the_depth_asked_for(bool sixteen)
     {
-        Use();
-        Inputs(1);
-        _decoders.Register(new DngImageDecoder(gpu ? new Device() : null));
+        var device = new Device();
+        _decoders.Register(new DngImageDecoder(device));
         File.WriteAllBytes(At("a.dng"), SmallDng());
 
-        Assert.Equal(0, await Run(["benchmark", At("0.src"), At("a.dng"), "--output-dir", At("bench"), .. option]));
+        string[] option = sixteen ? ["--bit-depth", "16"] : [];
+        Assert.Equal(0, await Run([At("a.dng"), At("a.png"), .. option]));
 
-        Assert.Equal(gpu && option.Length > 0, _stdout.ToString().Contains(
-            "times do not compare across bit depths: an 8-bit DNG row may render on the GPU, a deeper one renders on the CPU"));
+        Assert.Equal([sixteen ? (byte)16 : (byte)8], File.ReadAllBytes(At("a.png")));
+        Assert.Equal(sixteen ? (0, 1) : (1, 0), (device.Renders, device.Renders16));
+    }
+
+    [Fact]
+    public void Gpu_off_leaves_16_bit_renders_to_the_cpu()
+    {
+        string[] args = ["--gpu", "off", "a.dng", "a.png", "--bit-depth", "16"];
+        Assert.True(GpuOption.TryExtract(ref args, out var backend, out _));
+        Assert.Null(backend); // so Main makes no GPU backend
+        Program.RegisterBuiltIns(_decoders, new EncoderRegistry(), null, DngDecodeOptions.Default);
+
+        var decoder = Assert.Single(_decoders.Decoders.OfType<DngImageDecoder>());
+
+        Assert.Null(decoder.RenderBackend);
+        Assert.Equal(16, decoder.Decode(new MemoryStream(SmallDng()), new DecodeContext("a.dng", 16)).BitDepth);
+        Assert.Empty(_stderr.ToString());
     }
 
     [Theory]
@@ -405,10 +427,12 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Equal(0, await Run(["benchmark", At("a.dng"), "--output-dir", At("bench"), .. option]));
 
         string text = _stdout.ToString();
-        Assert.Equal(sixteen, text.Contains("- (8-bit only)"));
+        Assert.DoesNotContain("8-bit only", text);
+        Assert.DoesNotContain("bit depths", text);
         Assert.Equal(sixteen, text.Contains("DNG colour render only at 16 bits (no decode"));
         Assert.Equal(!sixteen, text.Contains("DNG colour render only (no decode"));
-        // Conversions to the 8-bit formats use the device at either depth.
-        Assert.Equal(sixteen ? 2 : 4 + 1 + RenderBenchmark.Repeats, device.Renders);
+        // Two of the four formats hold more than 8 bits; the timed renders are all at the depth asked for.
+        const int timed = 1 + RenderBenchmark.Repeats;
+        Assert.Equal(sixteen ? (2, 2 + timed) : (4 + timed, 0), (device.Renders, device.Renders16));
     }
 }
