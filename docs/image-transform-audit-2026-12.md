@@ -1,24 +1,29 @@
 # Audit of the image transformations: SIMD, unsafe code, shared memory (December 2026)
 
-This is the reading half of the audit in `TODO.md` section 3. It lists every place that touches pixels, proposes
-changes, and says how to measure them. **Nothing was built, run or timed for it.**
+The audit asked for in `TODO.md` section 3, in two halves. The reading half (sections 1 to 3 and 6) lists every place that
+touches pixels and proposes changes. The measuring half (sections 4, 5 and 7) timed them on 2026-12-27. Prototypes were
+built outside the repository only; **no production code was changed.** Where a measurement disagrees with an estimate in
+section 2, a line there starting with "Measured:" says so.
 
 How sure each statement is:
 
-- **Measured**: taken from `docs/batch-performance-2026-12.md` or `docs/develop-fit-memory-2026-12.md`.
+- **Measured**: in section 5, or taken from `docs/batch-performance-2026-12.md` or `docs/develop-fit-memory-2026-12.md`.
 - **Read**: seen in the source, with a file and line.
 - **Estimate**: my calculation, with its reasoning. It can be wrong by a factor of two or more.
 - **From knowledge**: general .NET or CPU behaviour that was not checked here, for example by disassembly.
 
 ## Summary
 
-1. The largest gains are not in SIMD. They are in single-threaded loops, `Math.Pow` per sample, and work done only to
-   feed an external tool.
-2. The guided-filter steps are probably limited by memory traffic, not arithmetic. Fewer passes should help more than
-   wider vectors. This is the main point to test.
-3. Bounds checks are not worth removing on their own. No loop was found where they look like the main cost.
-4. Pooling more buffers saves memory, not time. That was already measured.
-5. Several of the best items are in dngSharp, so they are upstream offers.
+1. **Seven changes in Mige are worth building** (section 4). The largest: a cheap temporary PNG saves 1.6 s of a 24 MP
+   AVIF conversion, reading a JPEG straight into RGBA 0.18 s, a blocked turn 0.18 s, white-balance gains in parallel
+   0.18 s, and fewer passes in the guided filter 0.24 s.
+2. **Three are offers to dngSharp:** the 8-bit quantise by a table (0.09 s of every 8-bit DNG), linearise and demosaic
+   (0.17 s for a Bayer file), and no copy when the crop is the whole image (0.05 s).
+3. Every prototype gives the same bytes as the present code in the checks of section 5.
+4. The guided filter is limited by memory in its column pass only; its row pass is limited by the CPU. Fewer passes and
+   wider strips still beat four rows at a time.
+5. Decoding the JPEG XL or lossless JPEG tiles is about half of `Prepare` for the two merged photos, but only 25% and 11%
+   for the two Bayer files. Most of the rest is copies and loops in dngSharp that could be faster.
 
 ## Scope and units
 
@@ -158,7 +163,8 @@ a moment, which it does not do for a file.
 
 ## 2. Opportunities
 
-"Identical" means that every output byte stays the same. All gains are estimates for 24 MP unless marked as measured.
+"Identical" means that every output byte stays the same. All gains are estimates for 24 MP, made before
+the measurements, unless marked as measured.
 
 ### 2a. Intrinsics, SIMD and cheaper arithmetic
 
@@ -171,6 +177,7 @@ in `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md` already asks for this. **Don
 gain itself is not measured, because 0.2.2 was not timed at 16 bits. With 0.2.3 a whole 16-bit colour render of a 24 MP file,
 quantise included, takes 0.48 s on the GPU and 1.40 s on the CPU (`docs/16-bit-output-2026-12.md`), so the parallel loop
 takes less than 0.48 s where the serial one was estimated at 1.3 to 1.7 s.
+Measured: 1.35 s on one thread, 0.11 s in parallel.
 
 **A2. 8-bit quantise by a threshold table (upstream, `Stage3Renderer.cs:453-470`).**
 Change: find the byte from the float's upper bits plus one or two comparisons. `VignetteStep.cs:175-254` does this.
@@ -178,6 +185,7 @@ Why: it replaces a power of perhaps 20 ns by a few ns. Gain: **0.10 to 0.15 s of
 conversion. It also shortens the time spent under the GPU lock in a batch. Identical: yes, if a test compares all
 floats in 0..1, about one billion values. Run that test once on demand; the check at start-up covers only the values near the boundaries.
 NaN needs care, because `(byte)NaN` is what the present code returns. Risk: low to medium.
+Measured: 110 to 20 ms at 24 MP, and all 2^32 float values give the same byte.
 
 A 16-bit table would need 65535 thresholds and may leave the L1 cache. Try A1 first.
 
@@ -187,12 +195,15 @@ Change: Mige multiplies the red and blue planes itself, or dngSharp's `ApplyGain
 Why: today there is a serial copy of 288 MB and a serial loop with an offset calculation per sample.
 Gain: **0.15 to 0.3 s**, only for files whose white balance is applied. Identical: yes, one float multiply per sample.
 Risk: low; the needed dngSharp members are public. Test: compare Stage 3 bytes with the old method.
+Measured: 227 to 44 ms, as estimated.
 
 **A4. Row pass of `Box`, four rows at a time (`GuidedFilter.cs:182-208`).**
 Why: each value waits for an add and a subtract of the value before it, about 8 cycles, so the CPU mostly waits. Four
 rows are four independent chains that fit one `Vector256<double>`. Gain: 2 to 3 times on this pass **if it is not limited
 by memory**, which I doubt with 16 threads. Identical: yes, with the same order per row. Not identical:
 `sum + (a - b)`, or a multiply by `1 / whole`. Risk: medium, more code for the borders. Decide after M2 below.
+Measured: **the doubt was wrong.** The row pass runs 7.7 times as fast on 8 threads as on one, so the CPU is its limit.
+Alone, four rows at a time gain nothing clear in the whole filter; on top of C3 and C4 they add 27 ms.
 
 **A5. Vectorise the simple loops.**
 Candidates: `ToGamma`, `FromGamma`, `Luma`, `WithLuma`, `Split`, `Join`, the slope loops of the guided filter, the last loop
@@ -222,8 +233,11 @@ A vector `Log` or `Cos` would not be identical.
 - `PredictorDecoder` and `UncompressedDecoder`: fixed-size byte shuffles, and `BinaryPrimitives.ReverseEndianness` on spans.
 - `HueSatMapRenderTask`: replace the delegates by generic structs. This helps CPU renders only.
 
+Measured: demosaic is 3.9 and 4.9 times faster, below the 5 to 10 guessed. Linearise is 2.5 to 3.8 times faster for 16-bit
+samples, through a table of all 65536 values, and 1.7 to 1.8 times for float samples.
+
 `Prepare` is the largest CPU phase, but I cannot say how it divides. JPEG XL decoding may take most of it, and then these
-changes give little. Measure first (M1).
+changes give little. Measure first (M1). Measured: decoding takes 11 to 53% (section 5), so they do matter.
 
 ### 2b. Unsafe code and bounds checks
 
@@ -233,10 +247,12 @@ Change: a Mige or upstream method for `(byte, byte, byte)` and `(ushort, ushort,
 90 degree turn reads one pixel per source row, which misses the cache. `Rotate16` also copies the result once more.
 Gain: **0.1 to 0.2 s at 24 MP and 0.3 to 0.6 s at 60 MP**, for turned files only. Identical: yes, it only moves data. Risk: low.
 Test: all eight orientations, odd sizes, one-pixel sizes. Safe spans with `MemoryMarshal.Cast` should be enough.
+Measured: 193 to 14 ms at 24 MP (90 degrees, 8 bits), with safe spans. In whole conversions the present turn took 250 to
+309 ms, more than estimated.
 
 **B2. RGB to RGBX by byte shuffle (`SkiaBitmapFactory.cs:30-80`, `SkiaImageReader.cs:43-50`).**
 Change: `Vector128.Shuffle` over 12 to 16 bytes, or 4-byte reads and writes, in parallel by rows. Gain: **20 to 30 ms** per
-encode, about 2%. Identical: yes. Risk: low; the last pixels must not read past the source.
+encode, about 2%. Identical: yes. Risk: low; the last pixels must not read past the source. Measured: 23 ms.
 
 **B3. Bounds checks elsewhere.** Not proposed. See section 3.
 
@@ -248,9 +264,11 @@ the file is read once and deleted, yet Skia compresses 96 MB on one thread. Gain
 speed of zlib at its default level (30 to 80 MB/s). The share of the whole conversion is unknown, because `avifenc` itself
 may take much longer. Identical: the pixels are, so the AVIF should be; compare the files. Risk: low. The temporary
 file grows, to about 72 MB at 24 MP and 144 MB at 16 bits. This needs no pipe.
+Measured: 1.6 s at 8 bits and 2.6 s at 16. **Level 1 with one filter beats level 0**, and its file grows by a fifth only.
 
 **C2. The same for HEIC input.** `heif-dec` has `--png-compression-level` (`heif_dec.cc:136`). Level 0 or 1 saves perhaps
 0.5 to 1.5 s at 24 MP. Identical: yes. One argument. Check first that the installed `heif-dec` accepts it.
+Measured: it does. See section 5; only a small example file was at hand.
 
 **C3. Less traffic in the guided filter (`GuidedFilter.cs`).**
 Changes, each of which can be taken alone:
@@ -264,18 +282,22 @@ moves about 28 B/px, so colour noise reduction with its ten boxes moves about 9 
 alone is 0.26 s. The changes remove about 25 to 35% of the traffic. Gain: **15 to 30% of the guided-filter steps, 0.05 to
 0.15 s per develop file**. Identical: yes if every intermediate is still rounded to float. Risk: medium, the
 code becomes harder to follow. Test: bit comparison with the present filter for several radii and sizes.
+Measured: with C4, 34 to 40% of the filter at 24 MP and 28 to 45% at 61.6 MP, more than estimated. It needs one more
+plane: 4 B/px, 96 MB at 24 MP.
 
 **C4. Wider strips in `Box`.** `Strip` is 64 columns, so each strip steps through memory by a full row. Try 128, 256 and 512.
 Gain: 0 to 20% of the column pass. Identical: yes. It is a change of one constant, so test it before C3.
+Measured: **more: 40% of the column pass** at 24 MP and 34% at 61.6 MP with 512 columns.
 
 **C5. Uninitialised arrays.** `GC.AllocateUninitializedArray` at `Luma.cs:22-24, 51, 89`, `SharpenStep.cs:70`,
 `ChannelCurveStep.cs:65`, `CropStep.cs:124, 155`, `DehazeStep.cs:85`, `SkiaImageReader.cs:39` and `LibRawImageDecoder.cs:154`.
 Not at `GaussianBlur.cs:63`, which adds to its result. Gain: 5 to 30 ms per file, since the clearing runs on one thread.
 Part of it is page faults, which stay. Identical: yes, if every element really is written; check the rotated crop. Risk: low.
+Measured: 11 ms for three float planes and an RGB image of 24 MP.
 
 **C6. No copy of the input file for `dcraw_emu` and `heif-dec`.** Both decoders ignore `DecodeContext.SourcePath`. When it is
 set, pass that path. Gain: one file copy, 20 to 100 MB, 20 to 200 ms depending on the disk and the virus scanner. Identical:
-yes. Risk: low. Keep the copy for streams, and check paths with unusual characters.
+yes. Risk: low. Keep the copy for streams, and check paths with unusual characters. Measured: 20 ms for 41 MB.
 
 **C7. Pipes instead of temporary files.** Possible for `cjpegli` and `cjxl` both ways, for `avifenc` input and `dcraw_emu` output.
 Gain: unclear. Windows keeps small temporary files in its cache, so the time saved may be only the virus scan, 10 to
@@ -285,11 +307,15 @@ shared-memory section is not possible: none of the tools accepts one. Identical:
 
 **C8. Fewer output copies.** Let the TIFF encoder write into one array of the exact size (saves 3 or 6 B/px), and let encoders write to a
 stream. Gain: about 10 to 40 ms, and a lower peak. Identical: yes. A stream overload changes a public interface.
+Measured, one array only: 9 ms at 8 bits, 32 ms at 16.
 
 **C9. `SkiaImageReader` straight to RGBA.** Decode into the RGBA bitmap and skip the canvas pass: 4 B/px and one pass less.
 Identical for opaque images. Half-transparent images can differ by rounding, so keep the present path for them.
+Measured: **far more than the small gain expected:** 315 to 131 ms with the shuffle of B2, because the present
+canvas pass and pixel loop take longer than the JPEG decoder itself (120 ms).
 
-**C10. Upstream copies.** Crop as a view or in parallel; quantise per tile, so the 12 B/px linear image is not needed; quantise
+**C10. Upstream copies.** Crop as a view or in parallel (measured: parallel gains only 8 ms; skipping a crop to the whole image
+saves all 45); quantise per tile, so the 12 B/px linear image is not needed; quantise
 on the GPU and download 3 B/px instead of 12. The last is not identical to the CPU's `Math.Pow`, but the accepted
 difference between GPU and CPU is already 2 codes. Since 0.2.3 this covers 16-bit output too, which would download
 6 B/px; there the GPU and the CPU now differ by at most 1 code of 65535 on five samples, which a `pow` on the GPU may not keep.
@@ -308,7 +334,8 @@ difference between GPU and CPU is already 2 codes. Since 0.2.3 this covers 16-bi
   results do not depend on it.
 - **Waiting for the JIT to vectorise.** It does not vectorise ordinary loops (from knowledge). What is already fast: `CopyTo`,
   `Array.Copy`, `Fill`, `Clear` and `ReverseEndianness` on spans.
-- **Look tables and tone curves.** Too small to matter for one image.
+- **Look tables and tone curves.** Too small to matter for one image. (Measured: true of the tables, but not of finding them. With
+  1031 installed look files, `CreativeLook.FromXmp` takes about 50 ms for every file; see section 4.)
 - **Vector approximations of `Math.Pow`, `Log` or `Cos` in the post steps.** Not identical. Tables with checked thresholds give the gain
   without that, for 8-bit output.
 - **`Math.Sqrt` for `Math.Pow(x, 0.5)`.** Not shown to be identical, and rare.
@@ -320,26 +347,45 @@ difference between GPU and CPU is already 2 codes. Since 0.2.3 this covers 16-bi
 - **Non-temporal stores in `Box`.** They could save about 8 of 28 B/px, but need `unsafe`, alignment and fences, and are slower when the
   data is still wanted in the cache. Consider them only if M2 shows a clear memory limit and C3 is done.
 
-## 4. Provisional ranking
+## 4. Final ranking
 
-Gain divided by effort and risk, before any measurement.
+This replaces the provisional ranking. The rule is that of section 5: identical output, and at least 5% of a whole conversion
+it applies to, or at least 20 ms with very little code. Times are medians at 24 MP and 8 bits unless stated. "Share" is the
+saving divided by the measured time of a whole conversion in one warm process, or by a sum of measured parts where marked *.
 
-| Rank | Item | Estimated gain, 24 MP | Applies to | Identical | Effort |
-|---|---|---|---|---|---|
-| done | A1 parallel 16-bit quantise | 1.1-1.5 s; before and after not compared | 16-bit output | yes | in dngSharp 0.2.3 |
-| 2 | C1 cheap PNG for AVIF | 1-2 s | AVIF output | pixels yes, check the file | small |
-| 3 | A2 8-bit quantise by table | 0.10-0.15 s | every 8-bit DNG | yes, after a full check | medium, upstream |
-| 4 | B1 blocked parallel turn | 0.1-0.2 s | turned files | yes | small |
-| 5 | A3 white-balance gains | 0.15-0.3 s | files with changed white balance | yes | small |
-| 6 | C3 + C4 guided filter traffic | 0.05-0.15 s | develop | yes | medium |
-| 7 | C2, C6 tool arguments | 0.5-1.5 s; 0.02-0.2 s | HEIC; HEIC and raw | yes | very small |
-| 8 | C5 uninitialised arrays | 5-30 ms | develop | yes | very small |
-| 9 | A8 decode and demosaic | unknown | mosaic and three-plane files | yes, with care | medium, upstream |
-| 10 | B2, C8, C9 Skia and TIFF copies | 10-40 ms each | output | yes, C9 opaque only | small |
-| 11 | A4, A5, A6, A7 | a few ms to 30 ms each | develop | yes | medium |
-| 12 | C7 pipes | unclear | external tools | yes | medium |
+| Rank | Item | Now, ms | Prototype, ms | Saving | Share | Verdict |
+|---|---|---:|---:|---:|---|---|
+| 1 | C1 temporary PNG for AVIF: level 1, `Sub` filter | 4583 | 3001 | 1.58 s | 30% of an AVIF conversion* | **build** |
+| 2 | C9 + B2 read JPEG and others into RGBA | 315 | 131 | 185 ms | 31% of JPEG to JPEG* | **build** (opaque images) |
+| 3 | B1 blocked parallel turn, 90 degrees | 193 | 14 | 180 ms | 15% plain, 11% develop, turned files | **build** |
+| 4 | C4 + C3 guided filter, both filters below | 664 | 426 | 237 ms | 12% develop* | **build**, C4 first |
+| 5 | A3 white-balance gains | 227 | 44 | 182 ms | 8%* of a develop conversion with a changed white balance | **build** |
+| 6 | C2 (and C6) arguments for `heif-dec` | about 615 | about 315 | 0.3 s on the example | not known | **build** |
+| 7 | B2, C8 small copies in the encoders | 41; 44 (TIFF, 16 bits) | 17; 12 | 23 ms; 32 ms | 2.3% to JPEG; 3.3% to 16-bit TIFF | **build**, little code |
+| U1 | A2 8-bit quantise by table | 110 | 20 | 90 ms | 10% plain, 4% develop | **offer upstream** |
+| U2 | A8 linearise and demosaic, Bayer | 224 | 58 | 167 ms | 14% plain | **offer upstream** |
+| U3 | C10 no copy for a crop to the whole image | 45 | not built | 45 ms | 5% plain | **offer upstream** |
+| - | A1 parallel 16-bit quantise | 1354 | 112 | 1.24 s | - | done in dngSharp 0.2.3 |
+| - | A4 four rows at a time | 426 | 400 | 27 ms on top of C3 + C4 | 1.3%* | drop: too much code for it |
+| - | C5 uninitialised arrays | 41 | 30 | 11 ms | about 1% | drop |
+| - | C8 at 8 bits | 16 | 7 | 9 ms | 1% | drop alone; comes with 16 bits |
+| - | C10 crop in parallel | 45 | 38 | 8 ms | 1% | drop |
+| - | C7 pipes | - | - | a tool starts in 19 ms | - | drop: under the 50 ms of section 5 |
 
-## 5. Measurement plan
+- **C1:** 16 bits: 7.65 to 5.03 s. The share adds 0.77 s for the rest of a plain conversion.
+- **C3 + C4:** the sum of the filter for colour noise (453 to 299 ms) and the one for local Highlights and Shadows (210 to
+  127), timed apart from the steps. C4 alone saves 82 ms by changing one constant from 64 to 512.
+- **C6:** the copy of a 41 MB input takes 20 ms, just at the limit. Do it with C2 or not at all.
+- **C7:** decided on a stand-in: the time to start `avifenc --version`, not the gap between a written file and a working tool.
+- **U3:** not a prototype: the saving is the whole time of the present copy, which would not be made.
+- **Found on the way, no prototype:** `CreativeLook.FromXmp` searches the installed look files again for every file: about
+  50 ms, 2.5% of a develop conversion. Keeping the table found would save it for all but the first file of a batch.
+- **No verdict, not measured:** A5 (apart from the loops inside C3), A6, A7, and the 8-bit quantise on the GPU (C10), which A2
+  makes less useful.
+
+## 5. Measurements
+
+### 5a. The plan
 
 The PC has crashed under load, so run one thing at a time, stop at the first sign of trouble, and never start a batch.
 Use a Release build and one worker (`--jobs 1`), with nothing else running. **Accept a change if its output is
@@ -377,6 +423,168 @@ To check that output is identical, compare SHA-256 of the pixels at both depths.
 `SixteenBitRenderTests`, `PlaneScratchTests`, and the golden and GPU parity tests. New SIMD code also needs widths that are not a
 multiple of 8, images of 1 pixel, and values at 0, 1, just above 1, negative and NaN.
 
+### 5b. How it was measured
+
+- Mige at `cf92216` with dngSharp 0.2.3, Release build, i7-10700F, RTX 3060, Windows 11, .NET 10.0.16, on 2026-12-27.
+- A scratch program outside the repository (`<scratch>`) referenced the projects and took the assembly name `Mige.Tests`,
+  so it could call internal code. For each candidate it held a copy with the change. For another round it needs: a timer around
+  `DngRenderer.Prepare` with its `onStep` callback, an `IRawDecoder` that times the one it wraps, a stream that times its
+  reads, and a comparison that runs old and new in turn.
+- One process at a time. One or two untimed rounds, then old and new in turn. Tables give the median and the range in
+  brackets, in ms. 3 runs for long series and large files, 5 or 7 for the others.
+- Some series first ran while another program was busy. They were run again on a quiet PC, and only those results are used.
+  From then on a round was to be repeated if other programs used more than two cores; the M6 series had no such check.
+- Files: `IMG_0908-HDR` (24 MP, float, three planes, JPEG XL), `IMG_9235-HDR-Pano` (61.6 MP, the same kind),
+  `IMG_0767-Enhanced-NR` (24 MP, Bayer, lossless JPEG, turned by 90 degrees) and the DNG SDK sample
+  `03_jxl_bayer_raw_integer` (60 MP, Bayer, JPEG XL).
+- **Not run:** M0. It was to settle the claims on bounds checks and FMA, and neither is proposed. C5 got a small run of its own
+  instead of a comparison in M1. `ScaleStage3` was not timed apart from the plan.
+
+### 5c. M1: how `Prepare` divides
+
+| Part, ms | `IMG_0908`, 24 MP | `IMG_9235`, 61.6 MP | `IMG_0767`, 24 MP Bayer | sample 03, 60 MP Bayer |
+|---|---:|---:|---:|---:|
+| Before the first tile (reading the file is about a third to a half) | 22 | 45 | 14 | 14 |
+| First to last tile, decoded in parallel | 266 | 470 | 150 (105-255) | 383 |
+| After the last tile | 1 | 1 | 1 | 386 |
+| Transparency mask | 42 | 94 | 0 | 0 |
+| Linearise | 102 | 268 | 51 | 123 |
+| Demosaic | 0 | 0 | 264 | 700 |
+| Opcode list 3, with the crop to the active area | 0 | 0 | 60 | 1748 |
+| Crop to the default area | 59 | 185 | 70 | 167 |
+| **Total** | **504 (475-539)** | **1050 (1005-1079)** | **600 (534-766)** | **3483 (3431-3521)** |
+| Linearise and demosaic, share | 20% | 25% | 52% | 24% |
+
+- While tiles are decoded, the codec is busy for 66 to 89% of the thread time. The rest is the predictor, the change from
+  interleaved to planar, clearing, and threads that wait. How it divides is not known.
+- **For the two merged photos the default crop is the whole image, so its copy is wasted.**
+- `IMG_0767` has no opcodes; its 60 ms are the crop to the active area, a second copy of the image.
+- Sample 03 spends half its time on one opcode, and 386 ms after the last tile, where dngSharp undoes row and column
+  interleaving on one thread. Section 1 lists the second but missed the opcodes. They were not looked into: no real photo of
+  the four has any.
+
+Phases of a conversion to TIFF, rendered on the GPU, in one warm process:
+
+| Phase, ms | `IMG_0908` plain | `IMG_0908` develop | `IMG_9235` plain | `IMG_9235` develop | `IMG_0767` plain | `IMG_0767` develop |
+|---|---:|---:|---:|---:|---:|---:|
+| Prepare, read settings | 506 | 477 | 1022 | 977 | 524 | 500 |
+| Plan, with Stage 3 edits | 0 | 189 | 0 | 76 | 0 | 88 |
+| Render and quantise | 269 | 445 | 917 | 1014 | 296 | 306 |
+| Turn | - | - | - | - | 300 | 250 |
+| Crop | - | 13 | - | 29 | - | - |
+| Colour noise reduction | - | 569 | - | 1296 | - | - |
+| Local Highlights and Shadows | - | 288 | - | - | - | 287 |
+| Sharpening | - | 93 | - | 280 | - | 109 |
+| Encode and write | 90 | 94 | 234 | 222 | 85 | 86 |
+| **Sum** | **867** | **2215** | **2153** | **3934** | **1235** | **1621** |
+
+Whole conversions of `IMG_0908` through `ImageConverter`, 5 runs: plain to TIFF 915 (836-968), to JPEG 1022 (955-1119), to 16-bit
+TIFF 975 (872-1140); develop to TIFF 2037 (1980-2229), to JPEG 2532 (2326-2690); with every slider of
+`docs/16-bit-output-2026-12.md` 2942 (2695-3026). A single conversion in a new process takes longer: it also starts the GPU and
+compiles the code. No file of the four has a changed white balance.
+
+### 5d. M2: `Box`, one plane, radius 30
+
+| Threads | Rows, 24 MP | Columns, strip 64 | Columns, strip 256 | Rows, 61.6 MP | Columns, strip 64 | Columns, strip 256 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 166.0 | 51.5 | 34.5 | 428.3 | 133.2 | 88.7 |
+| 4 | 42.0 | 28.1 | 20.0 | 107.7 | 69.0 | 50.3 |
+| 8 | 21.5 | 22.3 | 17.0 | 54.5 | 55.4 | 43.7 |
+| 16 | 13.3 | 22.6 | 15.1 | 34.3 | 58.1 | 46.5 |
+
+With 16 threads and strips of 128, 512 and 1024 the columns take 19.0, 13.5 and 12.8 ms at 24 MP, and 55.9, 38.5 and 38.6 ms
+at 61.6 MP. Eight threads are 7.7 times as fast as one on the rows and 2.3 times on the columns. So the plan's choice, C3 or
+A4, has no single answer: rows are limited by the CPU, columns by memory. Both were built.
+
+The whole filter, with `C4` at 512 columns. The prototype of C3 merges the passes and uses vectors for its loops:
+
+| Variant | Two inputs, 24 MP | Own guide, 24 MP | Two inputs, 61.6 MP | Own guide, 61.6 MP |
+|---|---:|---:|---:|---:|
+| Present | 453 (445-467) | 210 (196-235) | 1171 (1160-1180) | 581 (554-585) |
+| A4 alone | 444 (441-470) | - | 1184 (1145-1188) | - |
+| C4 | 390 (385-417) | 192 (182-206) | 1064 (1038-1184) | 503 (493-514) |
+| C4 + C3 | 299 (293-317) | 127 (118-140) | 848 (841-856) | 321 (319-328) |
+| C4 + C3 + A4 | 279 (273-285) | 121 (109-137) | 789 (777-854) | 300 (293-304) |
+
+"Two inputs" is colour noise reduction, "own guide" local Highlights and Shadows (its radius; an epsilon of 0.01). The two C3
+variants for "own guide" also save the caller's copy of the input.
+
+### 5e. M3, M4, M5 and dngSharp's loops
+
+| Loop | Size | Present | Prototype |
+|---|---|---:|---:|
+| 8-bit quantise: power, table | 24 MP | 110 (110-122) | 20 (20-22) |
+| | 61.6 MP | 452 (450-464) | 56 (56-58) |
+| 16-bit quantise: one thread, 0.2.3 | 24 MP | 1354 (1352-1362) | 112 (112-120) |
+| | 61.6 MP | 6137 (6119-6171) | 455 (448-462) |
+| Turn by 90 degrees, 8 bits | 24 MP | 193 (189-201) | 14 (13-15) |
+| | 60 MP | 503 (503-516) | 30 (30-33) |
+| Turn by 90 degrees, 16 bits | 24 MP | 248 (233-260) | 22 (22-23) |
+| | 60 MP | 637 (613-637) | 52 (51-52) |
+| Turn by 180 degrees, 8 bits | 24 MP | 110 (104-111) | 12 (10-12) |
+| | 60 MP | 264 (262-269) | 25 (25-25) |
+| Turn by 180 degrees, 16 bits | 24 MP | 146 (132-153) | 19 (19-21) |
+| | 60 MP | 367 (341-368) | 48 (47-49) |
+| White-balance gains | 24 MP | 227 (223-270) | 44 (44-46) |
+| | 61.6 MP | 576 (574-589) | 115 (114-119) |
+| Linearise, three float planes | 24 MP | 81 (81-139) | 45 (44-46) |
+| | 61.6 MP | 201 (199-203) | 116 (114-116) |
+| Linearise, Bayer, 16 bits | 24 MP | 55 (54-61) | 15 (14-53) |
+| | 60 MP | 100 (95-104) | 41 (40-43) |
+| Demosaic | 24 MP | 169 (167-182) | 43 (42-44) |
+| | 60 MP | 625 (621-638) | 127 (124-129) |
+| Crop, the prototype in parallel | 24 MP | 45 (45-46) | 38 (38-39) |
+| | 61.6 MP | 115 (114-116) | 97 (95-97) |
+
+The time of the power depends on the image: dark samples take the straight part of the sRGB curve and need none.
+
+### 5f. M6: AVIF, `IMG_0908`, 3 runs, quality 90
+
+| Temporary PNG | Depth | Encode the PNG | `avifenc` | Together | PNG |
+|---|---|---:|---:|---:|---:|
+| Present: level 6, all filters | 8 | 2096 (2094-2157) | 2480 (2260-2485) | 4583 (4426-4591) | 11.7 MB |
+| Level 1, all filters | 8 | 798 (798-831) | 2607 (2596-2627) | 3437 (3398-3443) | 13.9 MB |
+| **Level 1, `Sub` only** | 8 | 383 (381-398) | 2615 (2595-2635) | **3001 (2998-3023)** | 14.0 MB |
+| Level 0, no filter | 8 | 582 (578-588) | 2579 (2569-2582) | 3225 (3218-3238) | 72.1 MB |
+| Present | 16 | 3851 (3845-3873) | 3748 (3732-3760) | 7649 (7614-7659) | 41.8 MB |
+| Level 1, all filters | 16 | 1906 (1895-1940) | 3906 (3899-3929) | 5844 (5826-5900) | 44.1 MB |
+| **Level 1, `Sub` only** | 16 | 1035 (1020-1148) | 3965 (3960-3968) | **5034 (5017-5139)** | 44.1 MB |
+| Level 0, no filter | 16 | 1185 (1183-1186) | 3778 (3764-3790) | 5080 (5061-5090) | 144.2 MB |
+
+"Together" includes writing the PNG. The best filter was found on one image only. All 12 AVIF files of each depth are equal.
+
+**C2.** `heif-dec` accepts `--png-compression-level`. On libheif's example file (two images of 1280 x 854), 4 runs of the whole
+tool took 561 to 656 ms by default, 307 to 407 at level 1 and 208 to 328 at level 0; the pixels are equal. No photo from a
+phone was at hand, so the gain at 12 or 24 MP is not known.
+
+### 5g. M7: Skia, TIFF and files, 24 MP
+
+| | Present | Prototype |
+|---|---:|---:|
+| RGB to RGBX, 8 bits | 41 (41-46) | 17 (17-20) |
+| RGB to RGBX, 16 bits | 60 (59-61) | 35 (34-37) |
+| TIFF, 8 bits, one array | 16 (16-16) | 7 (7-7) |
+| TIFF, 16 bits, one array | 44 (43-50) | 12 (12-12) |
+| `SkiaImageReader` on a JPEG | 315 (311-317) | 131 (129-131) |
+| Three float planes and an RGB image, cleared or not | 41 (40-42) | 30 (29-36) |
+
+Skia's JPEG decoder alone takes 120 ms, the JPEG encoder with its conversion 273. Copying a 41 MB input takes 20 (20-23) ms,
+`avifenc --version` 19 (17-19). The plan of a develop render takes 57 ms for `IMG_0767` and 53 for `IMG_9235`, of which
+`CreativeLook.FromXmp` 51 and 54; without look directories it takes under 1 ms.
+
+### 5h. Is the output the same?
+
+Every comparison passed. Besides the image of each timed run:
+
+- **8-bit quantise:** all 2^32 float values, against dngSharp's own method: the 1,065,353,217 in 0..1, and everything above,
+  negative, infinite and NaN. Only for the sRGB output, not the linear one of HDR profiles.
+- **Turn:** all eight orientations, eight sizes from 1 x 1 to 200 x 33, both depths.
+- **Guided filter:** 11 sizes from 1 x 1, six radii from 1 to 600, two epsilons, with values negative, above 1, denormal and
+  NaN. A NaN had to be a NaN, not the same one.
+- **Gains:** three and four planes, sizes from 1 x 1, with NaN and infinity. **Demosaic:** four patterns, sizes from 2 x 2, four
+  origins. **Linearise:** the four files only; no linearisation table or per-row deltas.
+- **RGBX, TIFF:** small sizes and the whole image. **JPEG reader:** one opaque JPEG with no orientation.
+
 ## 6. Problems seen while reading
 
 These are not performance items, and none was reproduced.
@@ -389,10 +597,12 @@ These are not performance items, and none was reproduced.
   and the encoders write no metadata. A turned phone JPEG would lose its orientation. Test with one such file.
 - **`DngDevelop.Rotate16` passes 6 bytes per pixel** to a method with `int` sizes, so it fails above about 357 MP.
 
-## 7. What only a measurement can tell
+## 7. What is still not known
 
-- How `Prepare` divides between reading, JPEG XL, linearising, demosaicing and copies.
-- Whether the guided filter is limited by memory, and at how many threads.
-- The share of the temporary PNG in an AVIF conversion.
-- Whether temporary files cost anything noticeable on this PC, with its virus scanner.
-- Whether the JIT removes any bounds checks in these loops, and whether that matters.
+- How the time inside `ReadStage1` divides between the codec's neighbours: predictor, planar copy, clearing and waiting.
+- Which opcode takes 1.7 s in sample 03, and whether real photos have such lists.
+- The gain of C2 on a phone photo, and of C9 on WebP, PNG and images with an orientation or transparency.
+- The gains inside a batch: with two files at once the threads and the memory are shared, so they may be smaller.
+- Whole conversions with the changes built in. The shares in section 4 are computed from parts.
+- What A5, A6 and A7 would gain.
+- Whether the JIT removes any bounds checks in these loops (M0). It decides nothing now.

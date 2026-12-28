@@ -152,7 +152,7 @@ items), which the 266-file reference set does not have.
   the user, 2026-12-27), and `benchmark` measures whole conversions.
 - [ ] HDR profiles always render on the CPU (`CanRender` declines them);
   upstream item if HDR files become common.
-- [ ] **Audit every image transformation for unsafe code, shared memory and
+- [x] **Audit every image transformation for unsafe code, shared memory and
   intrinsics** (requested by the user, 2026-12-26). An analysis first: list
   each transformation, measure it, and rank the opportunities; each change
   worth making becomes its own item.
@@ -174,14 +174,48 @@ items), which the 266-file reference set does not have.
     `avifenc`, `cjxl`, `heif-dec`, `dcraw_emu`), where the tool accepts it.
   - For each: time and allocations at 24 and 60 MP in a Release build, share
     of a whole conversion, expected gain, risk, and how to test it.
-  - **Reading half done (2026-12-27):** `docs/image-transform-audit-2026-12.md`
-    has the inventory, 21 opportunities with estimated gains, and a measurement
-    plan (M0 to M7). Nothing is timed yet; that waits until the PC is stable.
-    Best candidates by estimate, all bit-identical if the checks hold: a
-    parallel 16-bit quantise (shipped in dngSharp 0.2.3; before and after not compared) and a
-    threshold table for the 8-bit one (both dngSharp), a barely compressed temporary PNG for AVIF, a blocked parallel
-    turn, and a parallel white-balance pass. After the timings, each one that
-    saves enough becomes its own item.
+  - **Done (2026-12-27):** `docs/image-transform-audit-2026-12.md` has the
+    inventory, the timings (section 5) and the final ranking (section 4). The
+    changes worth building in Mige are the next seven items, best first; three
+    more are upstream offers (section 5 below). Times are for 24 MP and 8 bits,
+    and every prototype gave the same bytes as the present code.
+- [ ] **Cheap temporary PNG for AVIF:** level 1 with the `Sub` filter only,
+  through `SKPngEncoderOptions`. PNG and `avifenc` together 4.58 -> 3.00 s, at
+  16 bits 7.65 -> 5.03 s; level 0 is slower. Effort: small; the `.png` output
+  must keep its own settings. Test: the PNG decodes to the same pixels at both
+  depths, and the AVIF files are equal to today's.
+- [ ] **Read JPEG, PNG and WebP straight into RGBA** (`SkiaImageReader`), with a
+  byte shuffle to RGB: 315 -> 131 ms for a JPEG. Opaque images only; images with
+  transparency keep the present path, because rounding can differ. Effort:
+  small to medium. Test: same pixels for JPEG, PNG and WebP, all eight
+  orientations, transparent images and small sizes. Only a JPEG was timed.
+- [ ] **Turn the image in parallel blocks** instead of `OrientedImage.Rotate`
+  and `Rotate16`: 193 -> 14 ms by 90 degrees, 248 -> 22 ms at 16 bits; turned
+  files only. The project rule names `OrientedImage.Rotate`, so change that rule
+  with it, or offer it to dngSharp instead. Effort: small. Test: eight
+  orientations, both depths, sizes from 1 x 1, against dngSharp's method.
+- [ ] **Less memory traffic in the guided filter:** first `Strip` 64 -> 512 (one
+  constant, saves 82 ms over the filters of colour noise reduction and local
+  Highlights/Shadows), then fewer passes over the planes: 664 -> 426 ms
+  together, about 12% of a develop conversion. The second needs one more plane
+  (4 B/px), so measure the peak of a batch again. Effort: small, then medium.
+  Test: bit comparison with the present filter for radii 1 to 600 and sizes from
+  1 x 1, and `EightBitOutputTests`.
+- [ ] **White-balance gains in one parallel vector pass:** 227 -> 44 ms, only for
+  files whose white balance is changed. Effort: small. Test: Stage 3 bytes equal
+  to `ProfileEdits.ApplyGains`, with three and four planes and NaN.
+- [ ] **`heif-dec --png-compression-level` 0 or 1,** and give it the source path
+  instead of a copy (20 ms for 41 MB; the same for `dcraw_emu`). The tool took
+  about half the time on a small example. Effort: small. Test: same pixels, a
+  path with unusual characters, a stream without a path; time a phone photo.
+- [ ] **Small copies in the encoders:** RGB to RGBX by a byte shuffle in
+  `SkiaBitmapFactory` (41 -> 17 ms) and one array of the final size in the TIFF
+  encoder (44 -> 12 ms at 16 bits). Effort: small. Test: same bytes, at both
+  depths, sizes from 1 x 1.
+- [ ] **Look files are searched again for every file:** `CreativeLook.FromXmp`
+  takes about 50 ms with 1031 installed look files. Keep the table found, per
+  digest and directory set, as `LookPresetCurve` does. No prototype yet, so
+  measure it. Effort: small.
 - [x] **External tools could hang a conversion:** all five wrappers read the error
   text to its end before the normal output, so a tool that filled the other pipe
   blocked forever. `ExternalTool` (Mige.Core) now reads both at the same time, and
@@ -235,6 +269,14 @@ items), which the 266-file reference set does not have.
   `lightroom-basic-sliders` item once they measure well; a public
   white-balance override in `RenderSettings` (Mige must use `ProfileEdits`
   gains, since `DngShared` has no public copy for `SetAsShotNeutral`).
+- [ ] **Upstream offers from the audit** (`docs/image-transform-audit-2026-12.md`;
+  24 MP, same bytes as now):
+  - the 8-bit quantise by a table of thresholds: 110 -> 20 ms, about 10% of a
+    plain conversion. All 2^32 float values give the same byte.
+  - linearise by a table and demosaic with vectors for Bayer files: 224 -> 58 ms
+    (demosaic 169 -> 43). Linearise for three float planes: 81 -> 45 ms.
+  - no copy when the default crop is the whole image, as in both merged photos
+    measured: up to 45 ms. Not built as a prototype.
 - [x] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
   backend, and a parallel `Quantize16`. Posted as
   https://github.com/pathomas/dngSharp/issues/19 (text in
