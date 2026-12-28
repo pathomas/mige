@@ -56,6 +56,6 @@ public sealed class ColorNoiseStep : IPostRenderStep
         var (y, cb, cr) = Luma.Split(image);
         int width = image.Width, height = image.Height;
         (cb, cr) = GuidedFilter.ApplyPair(y, cb, cr, width, height, Radius, Epsilon);
-        return Luma.Join(width, height, y, cb, cr);
+        return Luma.Join(width, height, y, cb, cr, image.BitDepth);
     }
 }

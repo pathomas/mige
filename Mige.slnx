@@ -15,6 +15,7 @@
     <Project Path="tools/DevelopFit/DevelopFit.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Mige.Tests.NoisyTool/Mige.Tests.NoisyTool.csproj" />
     <Project Path="tests/Mige.Tests/Mige.Tests.csproj" />
   </Folder>
 </Solution>

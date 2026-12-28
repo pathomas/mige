@@ -166,7 +166,7 @@ public sealed class ColorGradeStep : IPostRenderStep
                 rgb[i + 2] += ws * _shadow.B + wm * _midtone.B + wh * _highlight.B + _global.B;
             }
         });
-        return PostPixels.FromGamma(rgb, width, height);
+        return PostPixels.FromGamma(rgb, width, height, image.BitDepth);
     }
 
     private static (float, float, float) Offset(Zone zone, double tintStrength, double lumStrength)

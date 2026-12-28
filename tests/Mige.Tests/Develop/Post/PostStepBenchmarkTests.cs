@@ -45,9 +45,10 @@ public sealed class PostStepBenchmarkTests(ITestOutputHelper output)
         return steps!;
     }
 
-    [ReferenceSetFact, Trait("Category", "Slow")]
+    [ReferenceSetFact(canBeRequired: true), Trait("Category", "Slow")]
     public void All_M9_steps_on_24MP_under_4_s()
     {
+        ReferenceSet.RequireRoot(); // a gate that asks for this test must not pass without running it
         IPostRenderStep[] steps = Steps();
         DecodedImage Run(DecodedImage image, double[]? times)
         {
@@ -82,6 +83,6 @@ public sealed class PostStepBenchmarkTests(ITestOutputHelper output)
 
         string all = string.Join(", ", totals.Select(t => t.ToString("0.000")));
         output.WriteLine($"all M9 steps on 24 MP: {all} s, median {median:0.000} s");
-        Assert.True(median < 4, $"{all} s");
+        TimingCollection.AssertBudget(median < 4, $"{all} s");
     }
 }

@@ -15,8 +15,6 @@ public sealed class JpegImageEncoder : IImageEncoder
     public byte[] Encode(DecodedImage image, EncodeOptions options)
     {
         using var bmp = SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
-        using var ms = new MemoryStream();
-        bmp.Encode(ms, SKEncodedImageFormat.Jpeg, Math.Clamp(options.Quality, 1, 100));
-        return ms.ToArray();
+        return SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Jpeg, Math.Clamp(options.Quality, 1, 100), this);
     }
 }

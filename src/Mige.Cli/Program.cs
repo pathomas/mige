@@ -15,8 +15,8 @@ namespace Mige.Cli;
 
 /// <summary>
 /// mige — Multi-Image Converter. Usage:
-/// <c>mige &lt;input&gt; &lt;output&gt; [--format &lt;fmt&gt;]</c> for a single file, or
-/// <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt;</c> to batch-convert
+/// <c>mige &lt;input&gt; &lt;output&gt; [--format &lt;fmt&gt;] [--bit-depth 8|16]</c> for a single file, or
+/// <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt; [--jobs &lt;n&gt;] [--bit-depth 8|16]</c> to batch-convert
 /// every file matching a wildcard.
 /// </summary>
 internal static class Program
@@ -28,22 +28,14 @@ internal static class Program
     private static bool _progressLineActive;
 
     /// <summary>
-    /// Format tokens exercised by <c>benchmark</c> mode — the fixed set this
-    /// CLI's <see cref="RegisterBuiltIns"/> actually wires up. Resolved
+    /// Format tokens exercised by <c>benchmark</c> mode and named in the
+    /// <c>--bit-depth</c> error — the fixed set this CLI's
+    /// <see cref="RegisterBuiltIns"/> actually wires up. Resolved
     /// through the registry rather than assumed present, so an unregistered
     /// format just disappears from the results instead of crashing.
     /// </summary>
-    private static readonly string[] BenchmarkFormatCandidates =
+    internal static readonly string[] BuiltInFormats =
         ["jpg", "png", "webp", "tiff", "jpegli", "avif", "jxl"];
-
-    /// <summary>
-    /// Default worker count for wildcard batch mode: half the machine's
-    /// logical processor count (rounded down), floored at 1 — leaves
-    /// headroom for other work on the machine instead of saturating every
-    /// core. <see cref="BatchConverter.ConvertBatchAsync"/> further clamps
-    /// this down to the number of items being converted.
-    /// </summary>
-    private static int DefaultMaxParallelism => Math.Max(1, Environment.ProcessorCount / 2);
 
     private static async Task<int> Main(string[] args)
     {
@@ -63,11 +55,41 @@ internal static class Program
 
         // Disposed on exit; opens the device lazily, on the first DNG rendered.
         using GpuDngRenderBackend? gpu = gpuBackend is { } b ? new GpuDngRenderBackend(b, WriteNote) : null;
-        RegisterBuiltIns(gpu, decodeOptions);
+        RegisterBuiltIns(DecoderRegistry.Default, EncoderRegistry.Default, gpu, decodeOptions);
+        return await RunAsync(args, DecoderRegistry.Default, EncoderRegistry.Default);
+    }
+
+    /// <summary>
+    /// Runs the command line without the options that set up the decoders, with the codecs in
+    /// <paramref name="decoders"/> and <paramref name="encoders"/>. Returns the exit code.
+    /// </summary>
+    /// <param name="renderWarmUp">For <see cref="RenderBenchmark"/>; null for its own.</param>
+    internal static async Task<int> RunAsync(
+        string[] args, DecoderRegistry decoders, EncoderRegistry encoders, TimeSpan? renderWarmUp = null)
+    {
+        if (!JobsOption.TryExtract(ref args, out int? jobs, out string? jobsError))
+        {
+            Console.Error.WriteLine($"error: {jobsError}");
+            PrintUsage();
+            return 2;
+        }
+
+        if (!BitDepthOption.TryExtract(ref args, out int bitDepth, out string? bitDepthError))
+        {
+            Console.Error.WriteLine($"error: {bitDepthError}");
+            PrintUsage();
+            return 2;
+        }
 
         if (args.Length > 0 && string.Equals(args[0], "benchmark", StringComparison.OrdinalIgnoreCase))
         {
-            return await RunBenchmarkAsync(args[1..]);
+            if (JobsOption.ModeError(jobs, args[0]) is { } benchmarkError)
+            {
+                Console.Error.WriteLine($"error: {benchmarkError}");
+                PrintUsage();
+                return 2;
+            }
+            return RunBenchmark(args[1..], bitDepth, decoders, encoders, renderWarmUp);
         }
 
         if (!TryParseArgs(args, out string input, out string? output, out string? format, out string? error))
@@ -77,13 +99,32 @@ internal static class Program
             return 2;
         }
 
-        bool isWildcard = input.Contains('*') || input.Contains('?');
-        return isWildcard
-            ? await RunBatchAsync(input, output, format)
-            : RunSingle(input, output, format);
+        if (JobsOption.ModeError(jobs, input) is { } modeError)
+        {
+            Console.Error.WriteLine($"error: {modeError}");
+            PrintUsage();
+            return 2;
+        }
+
+        // As the converter picks it. Without a format or an output, the modes below report that.
+        string targetFormat = format ?? (IsWildcard(input) ? null : Path.GetExtension(output)?.TrimStart('.')) ?? string.Empty;
+        if (!BitDepthOption.Check(bitDepth, targetFormat, encoders, out string? depthError, out string? depthNote))
+        {
+            Console.Error.WriteLine($"error: {depthError}");
+            PrintUsage();
+            return 2;
+        }
+        if (depthNote is not null) WriteNote(depthNote);
+
+        var options = new EncodeOptions(BitDepth: bitDepth);
+        return IsWildcard(input)
+            ? await RunBatchAsync(input, output, format, options, jobs ?? JobsOption.Default, new BatchConverter(decoders, encoders))
+            : RunSingle(input, output, format, options, new ImageConverter(decoders, encoders));
     }
 
-    private static int RunSingle(string input, string? output, string? format)
+    internal static bool IsWildcard(string input) => input.Contains('*') || input.Contains('?');
+
+    private static int RunSingle(string input, string? output, string? format, EncodeOptions options, ImageConverter converter)
     {
         if (output is null)
         {
@@ -100,8 +141,7 @@ internal static class Program
 
         try
         {
-            var converter = new ImageConverter();
-            converter.Convert(input, output, format);
+            converter.Convert(input, output, format, options, WriteNote);
             Console.WriteLine($"wrote {output}");
             return 0;
         }
@@ -110,14 +150,25 @@ internal static class Program
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        // What the user or the machine can cause. Anything else is a bug, and keeps its stack trace.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException
+            or AvifNotAvailableException or HeifNotAvailableException or JpegliNotAvailableException
+            or JpegXlNotAvailableException or LibRawNotAvailableException)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
+        // Memory that ran out inside a parallel loop, and nothing else that went wrong there.
+        catch (AggregateException ex) when (ex.Flatten().InnerExceptions is [OutOfMemoryException, ..] all
+            && all.All(inner => inner is OutOfMemoryException))
+        {
+            Console.Error.WriteLine($"error: {ex.Flatten().InnerExceptions[0].Message}");
+            return 1;
+        }
     }
 
-    private static async Task<int> RunBatchAsync(string inputGlob, string? outputDirectory, string? format)
+    private static async Task<int> RunBatchAsync(
+        string inputGlob, string? outputDirectory, string? format, EncodeOptions options, int jobs, BatchConverter batchConverter)
     {
         if (string.IsNullOrEmpty(format))
         {
@@ -159,9 +210,8 @@ internal static class Program
         // thread pool, letting them run out of order and after the summary.
         int highestCompleted = 0;
         var progress = new SynchronousProgress<BatchProgressEvent>(e => ReportProgress(e, stopwatch, ref highestCompleted));
-        var batchConverter = new BatchConverter();
         BatchResult result = await batchConverter.ConvertBatchAsync(
-            items, format, options: null, maxDegreeOfParallelism: DefaultMaxParallelism, progress);
+            items, format, options, maxDegreeOfParallelism: jobs, progress, diagnostics: WriteNote);
 
         stopwatch.Stop();
         lock (ConsoleLock)
@@ -190,7 +240,8 @@ internal static class Program
         return matches;
     }
 
-    private static async Task<int> RunBenchmarkAsync(string[] args)
+    private static int RunBenchmark(
+        string[] args, int bitDepth, DecoderRegistry decoders, EncoderRegistry encoders, TimeSpan? renderWarmUp)
     {
         if (!TryParseBenchmarkArgs(args, out List<string> patterns, out string? outputDirectory, out string? error))
         {
@@ -204,7 +255,7 @@ internal static class Program
         {
             try
             {
-                if (pattern.Contains('*') || pattern.Contains('?'))
+                if (IsWildcard(pattern))
                 {
                     string[] matches = ExpandGlob(pattern);
                     if (matches.Length == 0)
@@ -238,11 +289,7 @@ internal static class Program
             return 2;
         }
 
-        var formats = BenchmarkFormatCandidates
-            .Select(token => (Token: token, Encoder: EncoderRegistry.Default.Resolve(token)))
-            .Where(f => f.Encoder is not null)
-            .Select(f => (f.Token, EncoderName: f.Encoder!.Name))
-            .ToList();
+        var formats = BuiltInFormats.Where(token => encoders.Resolve(token) is not null).ToList();
 
         if (formats.Count == 0)
         {
@@ -253,6 +300,20 @@ internal static class Program
         string resolvedOutputDirectory = outputDirectory ?? Path.Combine(
             Directory.GetCurrentDirectory(), $"mige-benchmark-{DateTime.Now:yyyyMMdd-HHmmss}");
         Directory.CreateDirectory(resolvedOutputDirectory);
+
+        // Each format is written as deep as it goes, up to the depth asked for.
+        var formatOptions = new Dictionary<string, EncodeOptions>();
+        var shallow = new List<string>();
+        var depthNotes = new List<string>();
+        foreach (string token in formats)
+        {
+            bool holdsMore = BitDepthOption.Check(bitDepth, token, encoders, out _, out string? depthNote);
+            formatOptions[token] = new EncodeOptions(BitDepth: holdsMore ? bitDepth : 8);
+            if (!holdsMore) shallow.Add(token);
+            if (depthNote is not null) depthNotes.Add(depthNote);
+        }
+        if (shallow.Count > 0) WriteNote($"benchmarked at 8 bits, the most they hold: {string.Join(", ", shallow)}");
+        depthNotes.ForEach(WriteNote);
 
         var items = new List<BenchmarkWorkItem>();
         var usedSubfolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -269,7 +330,7 @@ internal static class Program
             string inputOutputDir = Path.Combine(resolvedOutputDirectory, candidate);
             Directory.CreateDirectory(inputOutputDir);
 
-            foreach (var (token, _) in formats)
+            foreach (string token in formats)
             {
                 // Name files with a real extension (jpegli -> .jpg). When the
                 // extension differs from the token, tag the name with the
@@ -280,7 +341,7 @@ internal static class Program
                     ? $"{baseName}.{extension}"
                     : $"{baseName}-{token}.{extension}";
                 string outputPath = Path.Combine(inputOutputDir, fileName);
-                items.Add(new BenchmarkWorkItem(inputFile, token, outputPath));
+                items.Add(new BenchmarkWorkItem(inputFile, token, outputPath, formatOptions[token]));
             }
         }
 
@@ -303,18 +364,29 @@ internal static class Program
             }
         });
 
-        var runner = new BenchmarkRunner();
+        // Every format decodes the file again, and would repeat its notes. A note holds only the file name, which
+        // inputs in different folders can share, so they are told apart by the item under way: the runner converts
+        // one at a time, on this thread.
+        var noted = new HashSet<(string Input, string Message)>();
+        var runner = new BenchmarkRunner(decoders, encoders);
         IReadOnlyList<BenchmarkResultEntry> results = runner.Run(
-            items, options: null, progress, cancellationToken: default);
+            items, options: null, progress, cancellationToken: default,
+            diagnostics: message => { if (noted.Add((items[completed].InputPath, message))) WriteNote(message); });
 
         stopwatch.Stop();
-        lock (ConsoleLock)
-        {
-            ClearProgressLine();
-        }
+        List<string[]> renderRows = RenderBenchmark.Rows(TimeRenders(inputFiles, bitDepth, decoders, renderWarmUp));
 
         bool multipleInputs = inputFiles.Count > 1;
-        PrintBenchmarkTable(results, multipleInputs);
+        PrintBenchmarkTable(results, multipleInputs, includeBitDepth: bitDepth > 8);
+
+        if (renderRows.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine(
+                $"DNG colour render only{(bitDepth > 8 ? $" at {bitDepth} bits" : string.Empty)} (no decode, post steps or encoding): median of {RenderBenchmark.Repeats} " +
+                $"after {RenderBenchmark.WarmUp.TotalSeconds:0.#} s of warm-up");
+            WriteTable(RenderBenchmark.Headers, renderRows);
+        }
 
         int failedCount = results.Count(r => !r.Success);
         Console.WriteLine();
@@ -326,25 +398,53 @@ internal static class Program
         return failedCount > 0 ? 1 : 0;
     }
 
-    private static void PrintBenchmarkTable(IReadOnlyList<BenchmarkResultEntry> results, bool includeInputColumn)
+    /// <summary>The CPU and GPU colour-render times of each input, measured under a status line.</summary>
+    private static List<(string Input, RenderTimes Times)> TimeRenders(
+        List<string> inputFiles, int bitDepth, DecoderRegistry decoders, TimeSpan? warmUp)
     {
-        string[] headers = includeInputColumn
-            ? ["Input", "File Type", "File Size", "Processing Time"]
-            : ["File Type", "File Size", "Processing Time"];
-
-        var rows = results.Select(r =>
+        var results = new List<(string, RenderTimes)>(inputFiles.Count);
+        foreach (string inputFile in inputFiles)
         {
-            string sizeCell = r.Success ? FormatSize(r.OutputSizeBytes!.Value) : "ERROR";
-            string timeCell = FormatDuration(r.Elapsed);
-            return includeInputColumn
-                ? new[] { Path.GetFileName(r.Item.InputPath), r.EncoderName, sizeCell, timeCell }
-                : new[] { r.EncoderName, sizeCell, timeCell };
-        }).ToList();
+            lock (ConsoleLock)
+            {
+                ClearProgressLine();
+                Console.Write($"timing the colour render {results.Count + 1}/{inputFiles.Count}");
+                _progressLineActive = true;
+            }
 
+            results.Add((Path.GetFileName(inputFile), RenderBenchmark.Measure(inputFile, decoders, WriteNote, warmUp, bitDepth)));
+        }
+
+        lock (ConsoleLock)
+        {
+            ClearProgressLine();
+        }
+
+        return results;
+    }
+
+    private static void PrintBenchmarkTable(
+        IReadOnlyList<BenchmarkResultEntry> results, bool includeInputColumn, bool includeBitDepth)
+    {
+        var rows = results.Select(r => Row(
+            Path.GetFileName(r.Item.InputPath),
+            r.EncoderName,
+            r.OutputBitDepth?.ToString() ?? "-",
+            r.Success ? FormatSize(r.OutputSizeBytes!.Value) : "ERROR",
+            FormatDuration(r.Elapsed))).ToList();
+
+        Console.WriteLine();
+        WriteTable(Row("Input", "File Type", "Bits", "File Size", "Processing Time"), rows);
+
+        string[] Row(string input, string type, string bits, string size, string time) =>
+            [.. includeInputColumn ? [input] : Array.Empty<string>(), type, .. includeBitDepth ? [bits] : Array.Empty<string>(), size, time];
+    }
+
+    private static void WriteTable(string[] headers, List<string[]> rows)
+    {
         var widths = headers.Select((h, i) => Math.Max(h.Length, rows.Count == 0 ? 0 : rows.Max(r => r[i].Length)))
             .ToArray();
 
-        Console.WriteLine();
         WriteTableRow(headers, widths);
         Console.WriteLine(string.Join("-+-", widths.Select(w => new string('-', w))));
         foreach (var row in rows)
@@ -370,7 +470,7 @@ internal static class Program
         };
     }
 
-    private static string FormatDuration(TimeSpan elapsed) =>
+    internal static string FormatDuration(TimeSpan elapsed) =>
         elapsed.TotalMilliseconds < 1000 ? $"{elapsed.TotalMilliseconds:0} ms" : $"{elapsed.TotalSeconds:0.00} s";
 
     private static bool TryParseBenchmarkArgs(
@@ -502,20 +602,21 @@ internal static class Program
     private static string FormatElapsed(TimeSpan elapsed) =>
         $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
 
-    private static void RegisterBuiltIns(GpuDngRenderBackend? gpu, DngDecodeOptions decodeOptions)
+    internal static void RegisterBuiltIns(
+        DecoderRegistry decoders, EncoderRegistry encoders, GpuDngRenderBackend? gpu, DngDecodeOptions decodeOptions)
     {
-        DecoderRegistry.Default.Register(new DngImageDecoder(gpu, WriteNote, decodeOptions));
-        DecoderRegistry.Default.Register(new LibRawImageDecoder());
-        DecoderRegistry.Default.Register(new HeifImageDecoder());
-        DecoderRegistry.Default.Register(new CommonImageDecoder());
+        decoders.Register(new DngImageDecoder(gpu, WriteNote, decodeOptions));
+        decoders.Register(new LibRawImageDecoder());
+        decoders.Register(new HeifImageDecoder());
+        decoders.Register(new CommonImageDecoder());
 
-        EncoderRegistry.Default.Register(new JpegImageEncoder());
-        EncoderRegistry.Default.Register(new PngImageEncoder());
-        EncoderRegistry.Default.Register(new WebPImageEncoder());
-        EncoderRegistry.Default.Register(new TiffImageEncoder());
-        EncoderRegistry.Default.Register(new JpegliImageEncoder());
-        EncoderRegistry.Default.Register(new AvifImageEncoder());
-        EncoderRegistry.Default.Register(new JpegXlImageEncoder());
+        encoders.Register(new JpegImageEncoder());
+        encoders.Register(new PngImageEncoder());
+        encoders.Register(new WebPImageEncoder());
+        encoders.Register(new TiffImageEncoder());
+        encoders.Register(new JpegliImageEncoder());
+        encoders.Register(new AvifImageEncoder());
+        encoders.Register(new JpegXlImageEncoder());
     }
 
     /// <summary>Writes a non-fatal note to stderr without garbling the progress bar.</summary>
@@ -568,9 +669,12 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine();
-        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--gpu <mode>] [render options]");
-        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--gpu <mode>] [render options]");
-        Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--gpu <mode>]");
+        Console.Error.WriteLine("            [render options]");
+        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]");
+        Console.Error.WriteLine("            [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]");
+        Console.Error.WriteLine("            [--gpu <mode>] [render options]");
         Console.Error.WriteLine("render options: [--xmp-develop] [--exposure <n>] [--recover-highlights]");
         Console.Error.WriteLine("       [--linear-negative-exposure] [--set <Name>=<value>]... [--look-dir <dir>]...");
         Console.Error.WriteLine();
@@ -578,6 +682,15 @@ internal static class Program
         Console.Error.WriteLine("  <output>         path to write the converted image to (e.g. out.jpg)");
         Console.Error.WriteLine("  --format <fmt>   override the output format instead of inferring");
         Console.Error.WriteLine("                   it from <output>'s extension (e.g. --format webp)");
+        Console.Error.WriteLine($"  --jobs <n>       wildcard mode only: files converted at once (default {JobsOption.Default},");
+        Console.Error.WriteLine("                   at least 1). More is a little faster but needs the memory of");
+        Console.Error.WriteLine("                   that many conversions; use 1 if large files run out of it.");
+        Console.Error.WriteLine("                   Renders on the CPU (such as with --gpu off) do not wait for");
+        Console.Error.WriteLine("                   each other, so the peak varies more and can be higher.");
+        Console.Error.WriteLine("  --bit-depth <n>  bits per channel, 8 (default) or 16. 16 keeps the precision of");
+        Console.Error.WriteLine("                   DNG renders in png, tiff and jxl, and at most 12 bits in avif;");
+        Console.Error.WriteLine("                   other formats are an error (benchmark writes them at 8).");
+        Console.Error.WriteLine("                   Sources that decode to 8 bits give 8-bit files, with a note.");
         Console.Error.WriteLine("  --gpu <mode>     where DNG colour rendering runs: auto (default; CUDA,");
         Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
         Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");
@@ -603,7 +716,7 @@ internal static class Program
         Console.Error.WriteLine("  The render options apply to every mode, including wildcard and benchmark.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("wildcard mode: when <input> contains * or ? (e.g. photos\\*.dng), every");
-        Console.Error.WriteLine("matching file is converted concurrently through an internal queue, with");
+        Console.Error.WriteLine($"matching file is converted, {JobsOption.Default} at once unless --jobs says otherwise, with");
         Console.Error.WriteLine("progress shown as a live progress bar. --format is required in this mode.");
         Console.Error.WriteLine("[output-dir], if given, must be an existing directory; each converted file");
         Console.Error.WriteLine("keeps its source base name there. If omitted, files are written next to");
@@ -614,7 +727,9 @@ internal static class Program
         Console.Error.WriteLine("benchmark mode: converts each <input> (literal file or wildcard, one or");
         Console.Error.WriteLine("more) to every built-in output format, one conversion at a time (no");
         Console.Error.WriteLine("concurrency, so timings are comparable), then prints a results table of");
-        Console.Error.WriteLine("File Type, File Size, and Processing Time. [--output-dir <dir>], if given,");
+        Console.Error.WriteLine("File Type, File Size, and Processing Time, and a second table with each");
+        Console.Error.WriteLine("DNG's colour-render time on the CPU and on the GPU and the speed-up");
+        Console.Error.WriteLine($"(median of {RenderBenchmark.Repeats} renders after a warm-up). [--output-dir <dir>], if given,");
         Console.Error.WriteLine("is created if missing; otherwise a fresh .\\mige-benchmark-<timestamp>\\");
         Console.Error.WriteLine("directory is created under the current directory. Each input file gets its");
         Console.Error.WriteLine("own subfolder holding one output file per format.");

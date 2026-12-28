@@ -349,7 +349,11 @@ commands) and `scratchpad\m13heldprobe`.
 
 ## Batch-mode peak with PlaneScratch
 
-The question (M14): CLI batch mode runs ProcessorCount/2 conversions at once. The `PlaneScratch` scope of each keeps
+**Correction (2026-12-27):** batch mode then converted one file at a time, whatever the worker count (see
+`batch-performance-2026-12.md`). "N at once" below means N files one after another in one process, which is why the
+wall times grow in step with N. The comparison was not repeated with conversions that overlap.
+
+The question (M14): CLI batch mode was meant to run ProcessorCount/2 conversions at once. The `PlaneScratch` scope of each keeps
 every plane returned to it on the thread that opened it, for the next rent of exactly the same length, until it is
 disposed after the last post step (as of `6604db4`; it now keeps at most 2); a rent on another thread just allocates.
 Does keeping those planes raise the peak on large files, compared with allocating each one?
@@ -357,7 +361,7 @@ Does keeping those planes raise the peak on large files, compared with allocatin
 **Method.** Two Release builds of `6604db4`: as is ("lent"), and with a `PlaneScratch` that lends nothing
 ("allocated": `Rent` always allocates, `Return` does nothing). A single conversion gives the same JPEG with both. The
 input is `IMG_9235-HDR-Pano.dng`, the largest of the reference set (14128×4362, 61.6 MP), the same file under N names,
-so N files run N at once; the machine has 16 logical processors, so 8 is the full parallelism. Options: `--format jpg
+so N files were meant to run N at once; the machine has 16 logical processors, so 8 was the intended maximum. Options: `--format jpg
 --set Clarity2012=50 --set Dehaze=30 --set Highlights2012=-50 --set Shadows2012=50 --set HasCrop=False`, on top of the
 file's own XMP; the control sets the first four to 0, but still has the Sharpness 40 and ColorNoiseReduction 25 of
 that XMP, so its steps can rent planes too. Rendered on the GPU (`--gpu` auto, RTX 3060). Peaks are the system's own

@@ -1,3 +1,4 @@
+using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
 namespace Mige.Codecs.Dng.Develop.Detail;
@@ -48,7 +49,11 @@ public sealed class SharpenStep : IPostRenderStep
             radius * tuning["Detail.RadiusScale"], detail / 100, masking / 100, tuning);
     }
 
-    public DecodedImage Apply(DecodedImage image, Action<string> note)
+    public DecodedImage Apply(DecodedImage image, Action<string> note) => image.BitDepth == 16
+        ? Sharpen<ushort, Sample16>(image, image.Pixels16)
+        : Sharpen<byte, Sample8>(image, image.Pixels);
+
+    private DecodedImage Sharpen<T, S>(DecodedImage image, T[] source) where T : unmanaged where S : struct, ISample<T>
     {
         float[] y = Luma.Y(image);
         int width = image.Width, height = image.Height;
@@ -60,10 +65,9 @@ public sealed class SharpenStep : IPostRenderStep
             : Sigma == MaskSigma ? blurred
             : GaussianBlur.Apply(y, width, height, MaskSigma);
 
-        float gain = (float)(255 * Amount), detail = (float)_detail, inverseKnee = (float)(1 / _haloKnee);
+        float gain = (float)(S.Max * Amount), detail = (float)_detail, inverseKnee = (float)(1 / _haloKnee);
 
-        byte[] source = image.Pixels;
-        var pixels = new byte[source.Length];
+        var pixels = new T[source.Length];
         Parallel.For(0, height, row =>
         {
             for (int x = 0, n = row * width; x < width; x++, n++)
@@ -75,11 +79,12 @@ public sealed class SharpenStep : IPostRenderStep
 
                 for (int c = 3 * n, end = c + 3; c < end; c++)
                 {
-                    pixels[c] = (byte)Math.Clamp(MathF.Round(source[c] + change, MidpointRounding.AwayFromZero), 0, 255);
+                    float value = MathF.Round(S.ToCode(source[c]) + change, MidpointRounding.AwayFromZero);
+                    pixels[c] = S.FromCode((int)Math.Clamp(value, 0, S.Max));
                 }
             }
         });
-        return new DecodedImage(width, height, pixels);
+        return S.Image(width, height, pixels);
     }
 
     // The gradient's length: central differences, one-sided at the borders, 0 across a single row or column.

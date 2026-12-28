@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using DngSharp.Dng.Sdk.Container;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Primitives;
@@ -17,8 +18,11 @@ namespace Mige.Codecs.Dng;
 /// </summary>
 public static class DngDevelop
 {
-    /// <summary>The text in the note <see cref="Render"/> gives when the backend failed and the CPU rendered.</summary>
-    public const string GpuFallbackMarker = "render failed, using the CPU";
+    /// <summary>
+    /// The text in the note <see cref="Render"/> gives when the backend accepted a render but failed or
+    /// skipped it, and the CPU rendered.
+    /// </summary>
+    public const string GpuFallbackMarker = "using the CPU";
 
     /// <summary>
     /// Parses the DNG container in <paramref name="dng"/> and runs <see cref="DngRenderer.Prepare"/>
@@ -62,30 +66,30 @@ public static class DngDevelop
     /// <see cref="DevelopSettings.Empty"/> renders with the overrides alone.
     /// </param>
     /// <param name="options">Render and develop options.</param>
-    /// <param name="backend">Optional accelerated backend tried before the CPU.</param>
+    /// <param name="backend">Optional accelerated backend tried before the CPU, at either depth.</param>
     /// <param name="note">
     /// Receives non-fatal notes (mask warnings, the plan's notes, unapplied and unrecognised settings,
     /// GPU fallback, post-step notes), unprefixed and possibly repeated.
     /// </param>
+    /// <param name="bitDepth">The bits per sample of the returned image, 8 or 16.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bitDepth"/> is neither 8 nor 16.</exception>
     /// <exception cref="MigeConversionException">The file cannot be rendered.</exception>
-    public static DecodedImage Render(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options, IRenderBackend? backend, Action<string> note)
+    public static DecodedImage Render(
+        PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options, IRenderBackend? backend, Action<string> note, int bitDepth = 8)
     {
         ArgumentNullException.ThrowIfNull(negative);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(note);
-
-        if (options.Overrides is { } overrides) settings = settings.With(overrides);
+        if (bitDepth is not (8 or 16)) throw new ArgumentOutOfRangeException(nameof(bitDepth), bitDepth, "The bit depth must be 8 or 16.");
 
         if (negative.MaskWarning is { } maskWarning) note(maskWarning);
         if (negative.SemanticMaskWarning is { } semanticWarning) note(semanticWarning);
 
-        var plan = DevelopRenderer.Plan(negative, settings, options);
+        var plan = Plan(negative, settings, options);
         foreach (string planNote in plan.Notes) note(planNote);
         if (plan.Unapplied.Count > 0) note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
         if (plan.Unrecognised.Count > 0) note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
-
-        byte[] rgb = RenderRgb8(plan.Negative, plan.Settings, backend, note);
 
         int width = (int)plan.Negative.Stage3.Bounds.W;
         int height = (int)plan.Negative.Stage3.Bounds.H;
@@ -93,42 +97,83 @@ public static class DngDevelop
         // tag (or the XMP tiff:Orientation fallback); do the same, since the
         // encoders write no orientation metadata.
         var orientation = DngOrientation.FromTiff(plan.Negative.Orientation);
-        if (orientation.IsValid && plan.Negative.Orientation != 1)
+        bool turn = orientation.IsValid && plan.Negative.Orientation != 1;
+        DecodedImage image;
+        if (bitDepth == 16)
         {
-            (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
+            ushort[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
+                static (b, n, s) => b.RenderRgb16(n, s), static (n, s) => DngRenderer.RenderRgb16(n, s));
+            if (turn) (rgb, width, height) = Rotate16(rgb, width, height, orientation);
+            image = new DecodedImage(width, height, rgb);
+        }
+        else
+        {
+            byte[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
+                static (b, n, s) => b.RenderRgb8(n, s), static (n, s) => DngRenderer.RenderRgb8(n, s));
+            if (turn) (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
+            image = new DecodedImage(width, height, rgb);
         }
 
         // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
-        return ApplyPostSteps(new DecodedImage(width, height, rgb), plan.PostSteps, note);
+        return ApplyPostSteps(image, plan.PostSteps, note);
     }
 
-    // The steps in order, lending their scratch planes to one another (PlaneScratch).
+    /// <summary>
+    /// <see cref="OrientedImage.Rotate"/> for interleaved 16-bit RGB. That method moves whole pixels of any number
+    /// of one-byte planes, so each pixel goes through it as 6 planes, with its bytes left in memory order.
+    /// </summary>
+    internal static (ushort[] Pixels, int Width, int Height) Rotate16(ReadOnlySpan<ushort> pixels, int width, int height, DngOrientation orientation)
+    {
+        var (bytes, turnedWidth, turnedHeight) = OrientedImage.Rotate(MemoryMarshal.AsBytes(pixels), width, height, 6, orientation);
+        return (MemoryMarshal.Cast<byte, ushort>(bytes).ToArray(), turnedWidth, turnedHeight);
+    }
+
+    /// <summary>The plan <see cref="Render"/> executes: <paramref name="settings"/> with the overrides on top.</summary>
+    internal static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options) =>
+        DevelopRenderer.Plan(negative, options.Overrides is { } overrides ? settings.With(overrides) : settings, options);
+
+    // The steps in order, lending their scratch planes to one another (PlaneScratch). A step must keep the bit depth.
     internal static DecodedImage ApplyPostSteps(DecodedImage image, IReadOnlyList<IPostRenderStep> steps, Action<string> note)
     {
         using var scratch = PlaneScratch.Enter();
-        foreach (var step in steps) image = step.Apply(image, note);
+        foreach (var step in steps)
+        {
+            int bitDepth = image.BitDepth;
+            image = step.Apply(image, note);
+            if (image.BitDepth != bitDepth)
+            {
+                throw new InvalidOperationException(
+                    $"The post-render step '{step.Name}' changed the image from {bitDepth} to {image.BitDepth} bits per sample.");
+            }
+        }
+
         return image;
     }
 
-    private static byte[] RenderRgb8(PreparedNegative prepared, RenderSettings settings, IRenderBackend? backend, Action<string> note)
+    // The colour render at one bit depth: T is byte or ushort, and both functions render at that depth.
+    private static T[] RenderColours<T>(
+        PreparedNegative prepared, RenderSettings settings, IRenderBackend? backend, Action<string> note,
+        Func<IRenderBackend, PreparedNegative, RenderSettings, T[]> onBackend, Func<PreparedNegative, RenderSettings, T[]> onCpu)
     {
         if (backend is not null && backend.CanRender(prepared, settings))
         {
             try
             {
-                return backend.RenderRgb8(prepared, settings);
+                return onBackend(backend, prepared, settings);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Typically out of device memory on a very large file. The CPU
                 // path has no such limit, so the conversion still succeeds.
-                note($"{backend.Name} {GpuFallbackMarker}: {ex.Message}");
+                // NotSupportedException is how a backend refuses a render without trying it.
+                string outcome = ex is NotSupportedException ? "skipped" : "failed";
+                note($"{backend.Name} render {outcome}, {GpuFallbackMarker}: {ex.Message}");
             }
         }
 
         try
         {
-            return DngRenderer.RenderRgb8(prepared, settings);
+            return onCpu(prepared, settings);
         }
         catch (Exception ex) when (DngImageDecoder.IsUnreadableFile(ex))
         {

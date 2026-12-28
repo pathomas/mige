@@ -13,7 +13,7 @@ public class LumaTests
         var image = new DecodedImage(64, 48, (byte[])pixels.Clone());
 
         var (y, cb, cr) = Luma.Split(image);
-        DecodedImage joined = Luma.Join(64, 48, y, cb, cr);
+        DecodedImage joined = Luma.Join(64, 48, y, cb, cr, 8);
 
         Assert.Equal((64, 48), (joined.Width, joined.Height));
         Assert.Equal(pixels, joined.Pixels);
@@ -47,7 +47,7 @@ public class LumaTests
     [Fact]
     public void Join_clamps_out_of_range_values()
     {
-        DecodedImage joined = Luma.Join(2, 1, [1.5f, -0.5f], [0f, 0f], [0f, 0f]);
+        DecodedImage joined = Luma.Join(2, 1, [1.5f, -0.5f], [0f, 0f], [0f, 0f], 8);
 
         Assert.Equal([255, 255, 255, 0, 0, 0], joined.Pixels);
     }
@@ -55,6 +55,6 @@ public class LumaTests
     [Fact]
     public void Join_rejects_planes_of_the_wrong_size()
     {
-        Assert.Throws<ArgumentException>(() => Luma.Join(2, 1, new float[2], new float[1], new float[2]));
+        Assert.Throws<ArgumentException>(() => Luma.Join(2, 1, new float[2], new float[1], new float[2], 8));
     }
 }

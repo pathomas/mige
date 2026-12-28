@@ -12,10 +12,16 @@ public readonly record struct BatchWorkItem(string InputPath, string OutputPath)
 /// <summary>
 /// Reported after each work item finishes (successfully or not), so a host
 /// (CLI, GUI, ...) can render progress however it likes without
-/// <see cref="BatchConverter"/> knowing anything about UI.
+/// <see cref="BatchConverter"/> knowing anything about UI. With more than one
+/// worker, events arrive in no guaranteed order: neither that of the items nor
+/// that of <paramref name="Completed"/>.
 /// </summary>
 /// <param name="Item">The work item that just finished.</param>
-/// <param name="Completed">Number of work items finished so far (including this one).</param>
+/// <param name="Completed">
+/// Number of work items finished so far (including this one). In a batch
+/// that runs to the end, each value from 1 to <paramref name="Total"/> is
+/// reported once, but a higher one can arrive first.
+/// </param>
 /// <param name="Total">Total number of work items in the batch.</param>
 /// <param name="Error">Null on success, otherwise the exception that caused the item to fail.</param>
 public sealed record BatchProgressEvent(BatchWorkItem Item, int Completed, int Total, Exception? Error)
@@ -31,7 +37,10 @@ public sealed record BatchProgressEvent(BatchWorkItem Item, int Completed, int T
 /// <see cref="BatchProgressEvent"/> stream instead.
 /// </summary>
 /// <param name="Total">Total number of work items processed.</param>
-/// <param name="Failures">Work items that failed, paired with the exception that caused the failure.</param>
+/// <param name="Failures">
+/// Work items that failed, paired with the exception that caused the failure, in
+/// no guaranteed order.
+/// </param>
 public sealed record BatchResult(int Total, IReadOnlyList<(BatchWorkItem Item, Exception Error)> Failures)
 {
     /// <summary>Number of work items that converted successfully.</summary>
@@ -59,7 +68,11 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// recorded rather than propagated, so the rest of the batch keeps
     /// running.
     /// </summary>
-    /// <param name="items">The input/output pairs to convert.</param>
+    /// <param name="items">
+    /// The input/output pairs to convert. The output paths must be distinct, and
+    /// none may be the input of another item: items run at the same time and in no
+    /// guaranteed order, and this is not checked.
+    /// </param>
     /// <param name="format">
     /// The output format to encode every item as (e.g. "jpg"). All items in a
     /// batch share the same target format.
@@ -74,14 +87,29 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// failure) from whichever worker finished it — implementations must be
     /// safe to call concurrently from multiple threads.
     /// </param>
-    /// <param name="cancellationToken">Cancels remaining, not-yet-started items.</param>
+    /// <param name="cancellationToken">
+    /// Cancels remaining, not-yet-started items. Items under way are finished
+    /// first; then the call throws and returns no result.
+    /// </param>
+    /// <param name="diagnostics">
+    /// Optional sink for non-fatal notes about single items (see
+    /// <see cref="ImageConverter.Convert"/>); each note names its file. Called
+    /// from the workers, so it must be safe to call concurrently from multiple
+    /// threads; notes of different items arrive in no guaranteed order, but
+    /// before the progress event of their own item. It must not throw: that
+    /// would record a finished item as failed.
+    /// </param>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was cancelled.
+    /// </exception>
     public async Task<BatchResult> ConvertBatchAsync(
         IReadOnlyList<BatchWorkItem> items,
         string format,
         EncodeOptions? options = null,
         int maxDegreeOfParallelism = 1,
         IProgress<BatchProgressEvent>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? diagnostics = null)
     {
         if (items.Count == 0)
         {
@@ -101,7 +129,14 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
         var failures = new List<(BatchWorkItem, Exception)>();
         var failuresLock = new object();
 
-        var workers = Enumerable.Range(0, workerCount).Select(async _ =>
+        // Task.Run, not a bare async call: the queue is already full, so reading it never suspends, and a worker
+        // started on this thread would convert every item before the next worker was even created.
+        var workers = Enumerable.Range(0, workerCount).Select(_ => Task.Run(WorkAsync));
+        await Task.WhenAll(workers);
+
+        return new BatchResult(items.Count, failures);
+
+        async Task WorkAsync()
         {
             await foreach (var item in channel.Reader.ReadAllAsync(cancellationToken))
             {
@@ -109,7 +144,7 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    converter.Convert(item.InputPath, item.OutputPath, format, options);
+                    converter.Convert(item.InputPath, item.OutputPath, format, options, diagnostics);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
@@ -130,10 +165,6 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
                 int nowCompleted = Interlocked.Increment(ref completed);
                 progress?.Report(new BatchProgressEvent(item, nowCompleted, items.Count, error));
             }
-        });
-
-        await Task.WhenAll(workers);
-
-        return new BatchResult(items.Count, failures);
+        }
     }
 }

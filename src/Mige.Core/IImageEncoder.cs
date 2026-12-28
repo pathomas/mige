@@ -21,6 +21,14 @@ public interface IImageEncoder
     bool CanEncode(string format);
 
     /// <summary>
+    /// The most bits per sample this encoder can write. With more than 8 it
+    /// must accept 16-bit images, reducing them itself if its limit is lower
+    /// than 16. With 8, the default, it is never given one by
+    /// <see cref="ImageConverter"/>.
+    /// </summary>
+    int MaxBitDepth => 8;
+
+    /// <summary>
     /// Encodes <paramref name="image"/> to bytes in the format this encoder
     /// handles, honoring <paramref name="options"/> where applicable.
     /// </summary>

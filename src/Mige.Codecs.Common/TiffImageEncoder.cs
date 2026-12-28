@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Mige.Core;
 
 namespace Mige.Codecs.Common;
@@ -11,12 +12,13 @@ namespace Mige.Codecs.Common;
 /// Written by hand rather than via SkiaSharp: SkiaSharp has no TIFF encoder
 /// (<see cref="SkiaSharp.SKEncodedImageFormat"/> has no Tiff member, only
 /// decode support goes through libtiff internally). No native dependency is
-/// needed either, because <see cref="DecodedImage"/>'s RGB24 interleaved
-/// buffer already matches TIFF's baseline chunky-RGB layout byte-for-byte
-/// (PhotometricInterpretation=RGB, SamplesPerPixel=3, BitsPerSample=8/8/8,
-/// PlanarConfiguration=1/chunky) — encoding is just wrapping the existing
-/// pixel buffer in a TIFF header + single strip + IFD, with zero pixel
-/// conversion. Always lossless (uncompressed) — <see cref="EncodeOptions.Quality"/>
+/// needed either, because <see cref="DecodedImage"/>'s interleaved RGB
+/// samples already match TIFF's baseline chunky-RGB layout
+/// (PhotometricInterpretation=RGB, SamplesPerPixel=3, BitsPerSample=8/8/8 or
+/// 16/16/16, PlanarConfiguration=1/chunky) — encoding is just wrapping the
+/// existing samples in a TIFF header + single strip + IFD, with zero pixel
+/// conversion (16-bit samples are written little-endian, like the rest of the
+/// file). Always lossless (uncompressed) — <see cref="EncodeOptions.Quality"/>
 /// is ignored, mirroring <see cref="PngImageEncoder"/>.
 /// </remarks>
 public sealed class TiffImageEncoder : IImageEncoder
@@ -27,16 +29,17 @@ public sealed class TiffImageEncoder : IImageEncoder
         format.Equals("tif", StringComparison.OrdinalIgnoreCase)
         || format.Equals("tiff", StringComparison.OrdinalIgnoreCase);
 
+    public int MaxBitDepth => 16;
+
     public byte[] Encode(DecodedImage image, EncodeOptions options)
     {
         image.Validate();
 
         int width = image.Width;
         int height = image.Height;
-        byte[] pixels = image.Pixels;
-        int stripByteCount = pixels.Length;
+        int stripByteCount = StripByteCount(width, height, image.BitDepth);
 
-        using var ms = new MemoryStream(stripByteCount + 256);
+        using var ms = new MemoryStream(stripByteCount + NonPixelBytes);
         using var w = new BinaryWriter(ms);
 
         // --- Header (8 bytes): "II" (little-endian), TIFF magic 42, and a
@@ -50,15 +53,24 @@ public sealed class TiffImageEncoder : IImageEncoder
         // --- Pixel data: a single strip holding the whole image, written
         // immediately after the header. ---
         long stripOffset = ms.Position;
-        w.Write(pixels);
+        if (image.BitDepth == 8)
+        {
+            w.Write(image.Pixels);
+        }
+        else if (BitConverter.IsLittleEndian)
+        {
+            w.Write(MemoryMarshal.AsBytes(image.Pixels16.AsSpan()));
+        }
+        else
+        {
+            foreach (ushort sample in image.Pixels16) w.Write(sample); // BinaryWriter is always little-endian
+        }
         if ((ms.Position & 1) != 0) w.Write((byte)0); // IFD/value offsets must be even
 
         // --- Out-of-line values: anything wider than the IFD entry's 4-byte
         // inline value/offset slot has to live here, before the IFD itself. ---
         long bitsPerSampleOffset = ms.Position;
-        w.Write((ushort)8);
-        w.Write((ushort)8);
-        w.Write((ushort)8);
+        for (int c = 0; c < 3; c++) w.Write((ushort)image.BitDepth);
 
         long xResolutionOffset = ms.Position;
         w.Write((uint)72);
@@ -74,7 +86,7 @@ public sealed class TiffImageEncoder : IImageEncoder
         {
             (256, TypeLong, 1, (uint)width),                // ImageWidth
             (257, TypeLong, 1, (uint)height),               // ImageLength
-            (258, TypeShort, 3, (uint)bitsPerSampleOffset),  // BitsPerSample (8,8,8; out-of-line)
+            (258, TypeShort, 3, (uint)bitsPerSampleOffset),  // BitsPerSample (8,8,8 or 16,16,16; out-of-line)
             (259, TypeShort, 1, 1),                          // Compression = none
             (262, TypeShort, 1, 2),                          // PhotometricInterpretation = RGB
             (273, TypeLong, 1, (uint)stripOffset),          // StripOffsets
@@ -107,6 +119,20 @@ public sealed class TiffImageEncoder : IImageEncoder
 
         return ms.ToArray();
     }
+
+    /// <summary>The size of the image's single strip.</summary>
+    /// <exception cref="MigeConversionException">The file would not fit in one array.</exception>
+    internal static int StripByteCount(int width, int height, int bitDepth)
+    {
+        long bytes = (long)width * height * 3 * (bitDepth / 8);
+        return bytes <= Array.MaxLength - NonPixelBytes
+            ? (int)bytes
+            : throw new MigeConversionException(
+                $"A {width}x{height} image with {bitDepth} bits per sample is too large for the TIFF writer.");
+    }
+
+    // More than the header, the out-of-line values and the IFD take together.
+    private const int NonPixelBytes = 256;
 
     private const ushort TypeShort = 3;
     private const ushort TypeLong = 4;

@@ -58,28 +58,17 @@ public sealed class JpegliImageEncoder : IImageEncoder
 
     private static void RunCjpegli(string cjpegliPath, string ppmPath, string jpgPath, EncodeOptions options)
     {
-        var psi = new ProcessStartInfo(cjpegliPath)
-        {
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-        };
+        var psi = new ProcessStartInfo(cjpegliPath);
         psi.ArgumentList.Add(ppmPath);
         psi.ArgumentList.Add(jpgPath);
         psi.ArgumentList.Add($"--quality={Math.Clamp(options.Quality, 1, 100)}");
 
-        using var process = Process.Start(psi)
-            ?? throw new JpegliNotAvailableException($"Failed to start '{cjpegliPath}'.");
+        var (exitCode, _, stderr) = ExternalTool.Run(psi, message => new JpegliNotAvailableException(message));
 
-        string stderr = process.StandardError.ReadToEnd();
-        process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-
-        if (process.ExitCode != 0)
+        if (exitCode != 0)
         {
             throw new JpegliNotAvailableException(
-                $"cjpegli exited with code {process.ExitCode}: {stderr.Trim()}");
+                $"cjpegli exited with code {exitCode}: {stderr.Trim()}");
         }
     }
 

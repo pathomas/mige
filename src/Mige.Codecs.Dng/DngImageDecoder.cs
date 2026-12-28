@@ -22,7 +22,8 @@ namespace Mige.Codecs.Dng;
 /// <para>The colour render runs on the GPU when a GPU backend is passed in and
 /// it accepts the file (<see cref="IRenderBackend.CanRender"/>); otherwise, or
 /// when the GPU render fails, it runs on the CPU. Output is the same within a
-/// couple of 8-bit codes either way.</para>
+/// couple of 8-bit codes either way. This holds for both values of
+/// <see cref="DecodeContext.BitDepth"/>.</para>
 /// </summary>
 public sealed class DngImageDecoder : IImageDecoder
 {
@@ -43,8 +44,8 @@ public sealed class DngImageDecoder : IImageDecoder
     /// </param>
     /// <param name="diagnostics">
     /// Optional sink for non-fatal notes: parts of the file dngSharp skipped,
-    /// accelerated renders that failed and fell back to the CPU, and Camera Raw
-    /// settings that could not be read or applied.
+    /// accelerated renders that failed and fell back to the CPU, and Camera
+    /// Raw settings that could not be read or applied.
     /// </param>
     /// <param name="options">
     /// Render and develop options; null for <see cref="DngDecodeOptions.Default"/>,
@@ -87,12 +88,11 @@ public sealed class DngImageDecoder : IImageDecoder
     /// (<see cref="DngDecodeOptions.DevelopEnabled"/>) the Camera Raw settings come from the
     /// <c>&lt;name&gt;.xmp</c> sidecar next to <see cref="DecodeContext.SourcePath"/> when there is one,
     /// otherwise from the XMP embedded in the file, with <see cref="DngDecodeOptions.Overrides"/> on top.
+    /// The image has <see cref="DecodeContext.BitDepth"/> bits per sample.
     /// </summary>
     public DecodedImage Decode(Stream stream, DecodeContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-
-        var prepared = DngDevelop.Prepare(stream, out bool floatingPoint);
 
         // Each note at most once per file: a step or the plan may report the same problem twice.
         // With a source path every note names the file, since batch mode interleaves files.
@@ -103,12 +103,20 @@ public sealed class DngImageDecoder : IImageDecoder
             if (_diagnostics is { } sink && noted.Add(message)) sink(prefix + message);
         }
 
-        var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, floatingPoint, Note) : DevelopSettings.Empty;
+        var (prepared, settings, options) = Load(stream, context, Note);
+        return DngDevelop.Render(prepared, settings, options, _accelerated, Note, context.BitDepth);
+    }
+
+    /// <summary>What <see cref="Decode(Stream, DecodeContext)"/> renders: the prepared file, its settings and the options.</summary>
+    internal (PreparedNegative Negative, DevelopSettings Settings, DngDecodeOptions Options) Load(Stream stream, DecodeContext context, Action<string> note)
+    {
+        var prepared = DngDevelop.Prepare(stream, out bool floatingPoint);
+        var settings = _options.DevelopEnabled ? XmpSidecar.ReadSettings(context.SourcePath, prepared.Xmp, floatingPoint, note) : DevelopSettings.Empty;
 
         // The file name seeds the grain; a stream with no path keeps the caller's SourceName.
         var options = string.IsNullOrEmpty(context.SourcePath) ? _options
             : _options with { SourceName = Path.GetFileName(context.SourcePath) };
-        return DngDevelop.Render(prepared, settings, options, _accelerated, Note);
+        return (prepared, settings, options);
     }
 
     // dngSharp reports most damage as DngException, but truncated or corrupt data also

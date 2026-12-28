@@ -197,7 +197,7 @@ public class ColorNoiseStepTests
         float[] y = Enumerable.Repeat(0.5f, w * h).ToArray();
         float[] cb = Enumerable.Range(0, w * h).Select(_ => 0.1f * random.NextSingle() - 0.05f).ToArray();
         float[] cr = Enumerable.Range(0, w * h).Select(_ => 0.1f * random.NextSingle() - 0.05f).ToArray();
-        return Luma.Join(w, h, y, cb, cr);
+        return Luma.Join(w, h, y, cb, cr, 8);
     }
 
     private static double Std(float[] values)

@@ -17,10 +17,8 @@ public sealed class WebPImageEncoder : IImageEncoder
     public byte[] Encode(DecodedImage image, EncodeOptions options)
     {
         using var bmp = SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
-        using var ms = new MemoryStream();
         // Skia's WebP encoder treats quality=100 as a request for lossless encoding.
         int quality = options.Lossless ? 100 : Math.Clamp(options.Quality, 0, 100);
-        bmp.Encode(ms, SKEncodedImageFormat.Webp, quality);
-        return ms.ToArray();
+        return SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Webp, quality, this);
     }
 }

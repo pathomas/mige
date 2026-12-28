@@ -34,26 +34,39 @@ Mige.Codecs.Common     — IImageDecoder for jpg/png/webp/bmp/gif + IImageEncode
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
-Mige.Cli               — `mige <input> <output> [--format <fmt>] [--gpu <mode>]`
+Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--gpu <mode>]`
 ```
 
 ### `Mige.Core`
 
 - **`DecodedImage`** — the common currency between every decoder and
-  encoder: `Width`, `Height`, and an RGB24 (`byte[]`, interleaved R/G/B,
-  row-major) pixel buffer.
+  encoder: `Width`, `Height`, and an interleaved R/G/B, row-major pixel buffer
+  at one of two depths. `BitDepth` says which: 8 (`Pixels`, a `byte[]`) or 16
+  (`Pixels16`, a `ushort[]`). Reading the buffer of the other depth throws, so
+  no code narrows an image unnoticed.
 - **`IImageDecoder`** — `CanDecode(string path)` / `CanDecode(ReadOnlySpan<byte> header)`
   for extension + magic-byte matching, and `Decode(Stream) → DecodedImage`.
+  `Decode(Stream, DecodeContext)` also gets the source path and the bit depth
+  asked for; a decoder that cannot give 16 bits returns an 8-bit image.
 - **`IImageEncoder`** — `CanEncode(string format)` and
-  `Encode(DecodedImage, EncodeOptions) → byte[]`.
+  `Encode(DecodedImage, EncodeOptions) → byte[]`, plus `MaxBitDepth`, the most
+  bits per channel it can write (8 unless it says otherwise). An encoder with
+  more than 8 must accept 16-bit images; it writes the depth of the image it is
+  given, up to its limit.
 - **`DecoderRegistry`** / **`EncoderRegistry`** — mutable registries
   (`Register(...)`) that hosts populate at startup; `Resolve(...)` picks a
   decoder by extension (falling back to TIFF/DNG magic-byte sniffing for
   ambiguous/extension-less files) or an encoder by format string.
 - **`ImageConverter`** — the single orchestration entry point: resolves a
   decoder and encoder from the registries, decodes, encodes, writes the file.
+  `EncodeOptions.BitDepth` (8 by default, or 16) is passed to the decoder.
   Throws `MigeConversionException` with a clear message when no decoder/
-  encoder is registered for a given input/output.
+  encoder is registered for a given input/output. `Convert` returns the bits
+  per channel written.
+- **Diagnostics:** `ImageConverter`, `BatchConverter` and `BenchmarkRunner`
+  take an optional callback for non-fatal notes, such as a source that decodes
+  to fewer bits than asked for. It must not throw, and must be thread-safe:
+  `BatchConverter` calls it from several threads at once.
 
 ### `Mige.Codecs.Dng`
 
@@ -67,8 +80,11 @@ available) → `DngRenderer.Prepare` (Stage 1, OpcodeList 1–3, linearize,
 demosaic, crop, transparency and semantic masks; CPU) →
 `IRenderBackend.RenderRgb8` (camera profile, exposure ramp, tone curve, look
 tables, gain map, RGB tables; GPU when available, else
-`DngRenderer.RenderRgb8` on the CPU) → `OrientedImage.Rotate` (upright for
+`DngRenderer.RenderRgb8` on the CPU; `RenderRgb16` on either when 16 bits are
+asked for) → `OrientedImage.Rotate` (upright for
 the Orientation tag or its XMP fallback).
+
+When 16 bits are asked for, the post-render steps work on 16-bit samples too.
 
 Output matches native `dng_validate` within 1 code (8-bit) on all 14 DNG SDK
 sample files, on both CPU and GPU. As in native, a file with an HDR profile
@@ -90,9 +106,13 @@ renders (batch workers keep decoding and encoding on the CPU meanwhile). It
 uses hardware devices only (CUDA, then OpenCL). The decoder renders on the
 CPU when there is no device, when dngSharp's GPU backend declines the file
 (HDR profiles, sRGB-encoded HueSatMaps or look tables), or when a GPU render
-fails (e.g. out of device memory). On an RTX 3060 the colour render of a
-60 MP DNG takes about 0.8 s on the GPU against 1.7 s on the CPU; decode
-(`Prepare`) and encoding stay on the CPU. ILGPU is not NativeAOT- or
+fails (e.g. out of device memory). After an out-of-memory failure, files whose
+render needs at least as much device memory go straight to the CPU for the
+rest of the run and smaller ones still use the GPU. A note says so at the first
+file skipped, and again only if a smaller render also fails and lowers the
+limit. On an RTX 3060 the colour render of a 60 MP DNG takes
+about 0.8 s on the GPU against 1.7 s on the CPU; decode (`Prepare`) and
+encoding stay on the CPU. ILGPU is not NativeAOT- or
 trim-compatible, so the project is kept separate from `Mige.Codecs.Dng`.
 
 This project references `Dng.Sdk` and `Dng.Sdk.Jxl` via a single
@@ -170,7 +190,8 @@ and decodes via [libheif](https://github.com/strukturag/libheif)'s `heif-dec`
 sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
 → temp file → `heif-dec <in> <out.png>` → PNG bytes →
 `Mige.Codecs.Common.SkiaImageReader.DecodeToRgb24` (a small shared SkiaSharp
-helper) → RGB24 `DecodedImage`.
+helper) → RGB24 `DecodedImage`. `heif-dec` turns the image as the file says, so
+an EXIF orientation is not applied a second time.
 
 **This codec is decode-only, on purpose.** HEIC *encoding* needs the x265
 HEVC encoder (GPL-2.0-or-later); to keep mige's dependency licensing
@@ -235,8 +256,9 @@ Linux/macOS, `cmake` is required on PATH.
 
 ### `Mige.Codecs.Common`
 
-SkiaSharp-based `IImageEncoder`s for JPEG, PNG, and WebP (SDR, 8-bit). Pinned
-to the same SkiaSharp version (`4.148.0`) as `Dng.Sdk.Preview` so both
+SkiaSharp-based `IImageEncoder`s for JPEG, PNG, and WebP. All are SDR; PNG
+keeps a 16-bit image at 16 bits, JPEG and WebP hold 8. Pinned to the
+same SkiaSharp version (`4.148.0`) as `Dng.Sdk.Preview` so both
 solutions can be loaded/built side by side without version conflicts — but
 this project does **not** depend on `Dng.Sdk.Preview` itself, keeping output
 encoding fully decoupled from any one decoder library.
@@ -250,15 +272,21 @@ Deliberately does **not** claim `.tif`/`.tiff` — those stay with
 decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's
 `SKBitmap.Decode` behavior); no animated-GIF support.
 
+A JPEG or WebP with an EXIF orientation (a photo taken with the phone turned) is
+turned or mirrored upright, so the output's width and height can be swapped
+against the stored ones. The output carries no EXIF data. An orientation in a
+PNG (rare) is not applied, because SkiaSharp does not report it.
+
 Also includes `TiffImageEncoder`, a hand-written baseline/uncompressed TIFF
 6.0 writer for the `"tif"`/`"tiff"` output formats — **not** SkiaSharp-based,
 since SkiaSharp has no TIFF encoder (`SKEncodedImageFormat` has no `Tiff`
-member). No native dependency was needed either: `DecodedImage`'s RGB24
-interleaved buffer already matches TIFF's baseline chunky-RGB layout
-byte-for-byte (`PhotometricInterpretation=RGB`, `SamplesPerPixel=3`,
-`BitsPerSample=8/8/8`, `PlanarConfiguration=1`), so encoding is just a TIFF
-header + single strip + IFD wrapped around the existing pixel buffer, with
-zero pixel conversion. Always lossless — `EncodeOptions.Quality` is ignored,
+member). No native dependency was needed either: `DecodedImage`'s interleaved
+buffer already matches TIFF's baseline chunky-RGB layout
+(`PhotometricInterpretation=RGB`, `SamplesPerPixel=3`, `BitsPerSample=8/8/8` or
+`16/16/16`, `PlanarConfiguration=1`), so encoding is just a TIFF header +
+single strip + IFD wrapped around the existing samples (little-endian at
+16 bits). An image whose samples take about 2 GB or more (357.9 MP at 16 bits)
+is refused with an error. Always lossless — `EncodeOptions.Quality` is ignored,
 same as PNG.
 
 ### `Mige.Codecs.Jpegli`
@@ -320,8 +348,9 @@ Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
 `JpegXlImageEncoder` claims the `"jxl"` output format (opt-in via
 `--format jxl`) and produces JPEG XL bytes using
 [libjxl](https://github.com/libjxl/libjxl)'s `cjxl` command-line encoder.
-`DecodedImage`'s RGB24 buffer is written to a temporary binary PPM (P6),
-which `cjxl` accepts, then `cjxl -q <N> <in>.ppm <out>.jxl` is run. The
+`DecodedImage`'s buffer is written to a temporary binary PPM (P6; a 16-bit
+image with maxval 65535), which `cjxl` accepts, then
+`cjxl -q <N> <in>.ppm <out>.jxl` is run. The
 resulting JXL bytes are read back and the temp files cleaned up;
 `EncodeOptions.Quality` maps to cjxl's 1–100 quality scale, where 100 is
 lossless.
@@ -349,8 +378,10 @@ backed by `aom` as the AV1 codec. `avifenc` doesn't accept raw PPM input, so
 `Mige.Codecs.Common.PngImageEncoder` (one of avifenc's supported input
 formats), then `avifenc --qcolor <N> --qalpha <N> <in>.png <out>.avif` is
 run on it (`EncodeOptions.Quality`, 0–100, maps directly onto avifenc's own
-0–100 quality scale, where 100 is lossless), and the resulting AVIF bytes are
-read back and the temp files cleaned up.
+0–100 quality scale; 100 is the highest quality, but not lossless, because the
+RGB to YUV conversion rounds, at 8 bits too), and the resulting AVIF bytes are
+read back and the temp files cleaned up. For a 16-bit image the PNG has 16 bits
+and `--depth 12` is added, 12 being the most AVIF holds.
 
 mige doesn't build or bundle libavif in-repo — see **"Getting AVIF
 support"** below for how an `avifenc` binary is fetched/built, and where
@@ -413,21 +444,85 @@ Linux/macOS, `cmake` is required on PATH.
 ### `Mige.Cli`
 
 ```
-mige <input> <output> [--format <fmt>] [--gpu auto|cuda|opencl|off]
-     [--xmp-develop] [--exposure <stops>] [--recover-highlights]
-     [--linear-negative-exposure] [--set Name=value]... [--look-dir <dir>]...
+mige <input> <output> [--format <fmt>] [--bit-depth 8|16]
+     [--gpu auto|cuda|opencl|off] [--xmp-develop] [--exposure <stops>]
+     [--recover-highlights] [--linear-negative-exposure] [--set Name=value]...
+     [--look-dir <dir>]...
+mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]
+     [--gpu <mode>] [render options]
+mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]
+     [--gpu <mode>] [render options]
 ```
 
 Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
 jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,
 then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension.
+`--bit-depth 16` keeps more than 8 bits per channel; see **Bit depth** below.
 `--gpu` (every mode, default `auto`) picks where DNG colour rendering runs:
 `auto` tries CUDA then OpenCL and otherwise uses the CPU, `off` is CPU only.
 The Camera Raw options are described under **Camera Raw settings**.
 Clear,
 non-crashing error messages for missing files, unsupported input formats,
 and unregistered output formats.
+
+When `<input>` contains `*` or `?`, every matching file is converted
+(wildcard mode), two at once by default. `--jobs <n>` sets how many (at least
+1). In the measured batches four at once took 10 to 12% less time than two, but
+1.6 to 1.9 times the memory; use `--jobs 1` if large files run out of memory.
+Those batches rendered on the GPU, which takes one file at a time, at 8 bits.
+Renders on the CPU (`--gpu off`, no device, or files that fall back) do not
+wait for each other, so two can run at once. With 8 files of 24 MP at
+`--bit-depth 16` and `--xmp-develop`, two at once peaked at 6.9 to 11.3 GB on
+the CPU (25.5 to 38.1 s) and at 8.1 to 9.2 GB on the GPU (15.8 to 17.1 s). See
+`docs/batch-performance-2026-12.md` and `docs/16-bit-output-2026-12.md`.
+`--jobs` with a single file or with `benchmark` is an error, since both convert
+one at a time.
+
+`mige benchmark` converts each input to every built-in format, one conversion
+at a time, and prints the size and the whole conversion time (decode, render,
+encode, write) of each. A second table has one row per input with the DNG
+colour-render time on the CPU and on the GPU and the speed-up (CPU time over
+GPU time). Both render the same prepared file with the settings of the
+conversion, and only that call is timed: the GPU time includes copying the
+image to the device and back, and neither includes decode (`Prepare`),
+rotation, post steps or encoding. Each figure is the median of 3 renders after
+untimed ones for at least 1 second (device start-up, kernel compilation, the
+JIT), so a DNG costs one more `Prepare` and, on each side (CPU and GPU), about
+1 second plus up to 4 renders. Without a time the cell is a dash with the reason:
+`GPU off`, `no device`, `HDR profile`, `out of memory` (also a file skipped because one
+that needed no more device memory ran out of it), `declined` (another profile
+the GPU backend does not take), `failed`, `unreadable`, or `not a DNG`. A GPU
+render that fell back to the CPU is never shown as a GPU time. The table is
+left out when no input is a DNG. With `--bit-depth 16` both times are those of
+the 16-bit render, and the first table has a `Bits` column with the depth of
+each file written (8 for an 8-bit source).
+
+#### Bit depth
+
+`--bit-depth 8|16` (every mode, default 8) sets the bits per channel. 16 means
+as many as the format holds, up to 16:
+
+| Format | `--bit-depth 16` writes, from a DNG |
+|---|---|
+| `png`, `tif`/`tiff`, `jxl` | 16 bits |
+| `avif` | 12 bits, the most it holds, with one note per run |
+| `jpg`/`jpeg`, `webp`, `jpegli` | nothing: a usage error (exit 2) before any file is decoded |
+
+- **Only DNGs render at 16 bits.** Every other source (JPEG, PNG, WebP, HEIC,
+  non-DNG raws) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
+  converted, to an 8-bit file, with a note that names it.
+- **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
+  the file, else on the CPU. On the 31 golden samples the two differ by at most
+  1 code of 65535, and by up to 59 on photos with develop settings.
+- **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
+  with one note that lists them, and the others as in the table.
+- The colours are the same sRGB as at 8 bits; there is no wide gamut or HDR.
+- Measured (`docs/16-bit-output-2026-12.md`): reduced to 8 bits, a render is
+  within 1 code of the 8-bit one on the 31 golden samples. With strong develop
+  settings the two differ more (mean about 1 code, at most 16), because the
+  8-bit steps round each time. The colour render of a 24 MP file took 0.48 s on
+  the GPU and 1.40 s on the CPU, and its whole conversion to TIFF 3.1 s.
 
 ## Camera Raw settings
 
@@ -747,7 +842,7 @@ detail modifier and parametric split names, `ConvertToGrayscale`, the B&W mix
 and the M9 modifiers (`CameraRawSet`).
 
 GPU: with no `--gpu` option, Mige renders on the GPU when one is available
-(`--gpu auto`) and falls back to the CPU per file. Exposure, the tone sliders,
+(`--gpu auto`) and falls back to the CPU per file, at 8 and at 16 bits. Exposure, the tone sliders,
 the parametric and master point curves, Vibrance, Saturation, HSL, white
 balance and the look are part of the colour render and work on both;
 grayscale and the B&W mix are a look-table edit and work on both too;
@@ -769,7 +864,12 @@ coefficients; see [`docs/develop-fit.md`](docs/develop-fit.md).
 3. Register an instance into `DecoderRegistry.Default` /
    `EncoderRegistry.Default` (or a custom registry, for library consumers who
    don't want the shared default) wherever your host app starts up — e.g.
-   `Mige.Cli`'s `Program.RegisterBuiltIns()`.
+   `Mige.Cli`'s `Program.RegisterBuiltIns()`. For an encoder in the CLI, also
+   add its format token to `Program.BuiltInFormats`, which `benchmark` and the
+   `--bit-depth` error use.
+
+An encoder that can write more than 8 bits per channel says so in
+`MaxBitDepth`.
 
 No changes to `Mige.Core`, `ImageConverter`, or existing codec projects are
 needed to add a new format.
@@ -799,6 +899,15 @@ dotnet test Mige.slnx
 - `MIGE_GOLDEN_REQUIRED=1` turns a missing checkout into a failure, so a
   misconfigured machine cannot report green by skipping everything.
 - GPU parity tests skip when there is no CUDA/OpenCL device.
+- The two speed tests assert their time budget in a Release build only. Run them
+  with nothing else running (they need the reference set, `tests\testdata` in the
+  dngSharp checkout, and fail without it when `MIGE_GOLDEN_REQUIRED=1`):
+
+  ```powershell
+  $env:MIGE_GOLDEN_REQUIRED = '1'
+  dotnet build Mige.slnx -c Release
+  dotnet test tests\Mige.Tests -c Release --no-build --logger "console;verbosity=detailed" --filter "FullyQualifiedName~DetailPerformanceTests|FullyQualifiedName~PostStepBenchmarkTests"
+  ```
 - CI has neither a dngSharp checkout nor a GPU, so it runs only the
   fake-based and option-parsing tests.
 
@@ -806,7 +915,7 @@ dotnet test Mige.slnx
 
 ```powershell
 dotnet build Mige.slnx
-dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>] [--gpu <mode>]
+dotnet run --project src\Mige.Cli -- <input> <output> [--format <fmt>] [--bit-depth 8|16] [--gpu <mode>]
 ```
 
 `Mige.Codecs.Dng` depends on the `DngSharp.Dng.Sdk` NuGet package from

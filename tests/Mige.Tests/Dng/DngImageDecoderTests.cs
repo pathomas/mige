@@ -15,6 +15,7 @@ public class DngImageDecoderTests
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => canRender;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) { Calls++; throw toThrow!; }
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) { Calls++; throw toThrow!; }
     }
 
     [GoldenFact]

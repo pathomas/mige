@@ -62,7 +62,7 @@ public sealed class DehazeStep : IPostRenderStep
         if (_amount > 0) Remove(rgb, airlight, width, height, radius);
         else Add(rgb, airlight, width, height);
 
-        return PostPixels.FromGamma(rgb, width, height);
+        return PostPixels.FromGamma(rgb, width, height, image.BitDepth);
     }
 
     /// <summary>

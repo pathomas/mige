@@ -32,7 +32,23 @@ from a dngSharp checkout at `..\dngSharp` (next to this repo) or at
 `MIGE_GOLDEN_REQUIRED=1` to make a missing checkout a failure instead, so a
 misconfigured machine cannot report green by skipping. GPU parity tests skip
 without a CUDA/OpenCL device. CI has neither a checkout nor a GPU, so it runs
-only the fake-based and option-parsing tests; run the full set locally.
+only the fake-based and option-parsing tests; run the full set locally. The
+pinned 8-bit hash tests (`PinnedFact`/`PinnedTheory`, `EightBitOutputTests`)
+skip outside Windows x64, so CI (Ubuntu) does not run them either: run them
+locally after any change to pixel code.
+The two speed tests (`DetailPerformanceTests`, `PostStepBenchmarkTests`) assert
+their time budget in a Release build only; the Debug gate just prints times. So
+run them separately in Release, with nothing else running:
+
+```powershell
+$env:MIGE_GOLDEN_REQUIRED = '1'
+dotnet build Mige.slnx -c Release
+dotnet test tests\Mige.Tests -c Release --no-build --logger "console;verbosity=detailed" --filter "FullyQualifiedName~DetailPerformanceTests|FullyQualifiedName~PostStepBenchmarkTests"
+```
+
+Without the reference set they skip, or fail with `MIGE_GOLDEN_REQUIRED=1`; the
+other reference-set tests always skip.
+
 Don't copy Adobe's samples or dngSharp's golden TIFFs into this repo.
 
 A normal `dotnet build` never touches git/CMake/native toolchains and never
@@ -47,25 +63,35 @@ end-to-end.
 (published from the sibling `H:\git\dngSharp` repo to nuget.org), not a local
 `ProjectReference`. `Mige.Codecs.Dng.Gpu` adds the `DngSharp.Dng.Sdk.Gpu`
 package (ILGPU), which pins `DngSharp.Dng.Sdk` to the **same exact version**:
-bump both together in `Directory.Packages.props`. Treat `H:\git\dngSharp` as
+bump both together in `Directory.Packages.props`, and recheck
+`DeviceMemoryLimit.RequiredBytes` against what `GpuRenderPipeline.Render`
+allocates. Treat `H:\git\dngSharp` as
 **read-only reference material** — never modify it, and never `git checkout`
 in it (read other versions with `git show <tag>:<path>`).
 
 `DngImageDecoder` must render through dngSharp's public `DngRenderer`
-(`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8` →
-`OrientedImage.Rotate`), not by re-wiring dngSharp's pipeline stages itself:
+(`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8`, or
+`RenderRgb16` of either for 16-bit output → `OrientedImage.Rotate`), not by
+re-wiring dngSharp's pipeline stages itself:
 `DngRenderer` is what dngSharp validates against native `dng_validate`. To
 check a change, run `dotnet test Mige.slnx` with the dngSharp checkout
 present: it renders the 31 golden samples (14 DNG SDK + 17 synthetic) on the CPU
 and (with a device) the GPU and diffs both against dngSharp's native renders
 (`tests\golden\<sample>\rendered.tif`): within 1 code on all except
 `24_synthetic_triple_illuminant` (within 4); GPU-vs-CPU parity is also
-checked on 5 samples within 2 codes. With no `--gpu` option Mige renders on the GPU when one is available
-(default `auto`), falling back to the CPU.
+checked on 5 samples within 2 codes, and at 16 bits on 7 within 16 codes of
+65535. With no `--gpu` option Mige renders on the GPU when one is available
+(default `auto`), falling back to the CPU. 16-bit renders (`--bit-depth 16`)
+do the same through `RenderRgb16`, never through 8 bits.
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
 conversion fail: no device, a declined file (`CanRender` false) or a GPU
-exception all fall back to the CPU render. ILGPU does not work under
+exception all fall back to the CPU render. After a device out-of-memory error
+(`DeviceMemoryLimit.IsOutOfDeviceMemory`, by error code, never by message) it
+declines renders that need at least as much device memory for its lifetime, with
+a note at the first skip (again at the first skip after a smaller render fails
+and lowers the limit), and runs a garbage collection, because dngSharp can leave
+an upload buffer that only a finalizer frees. ILGPU does not work under
 NativeAOT/trimming (its `Context` fails to initialize), so keep it out of
 `Mige.Codecs.Dng` and out of any AOT-published host.
 
@@ -122,7 +148,15 @@ It plugs into one of four places, the first three of which run on both backends:
    Highlights/Shadows, colour grading, vignette, grain). CPU only. Post steps
    take their place from `DevelopRenderer.PostStepOrder`, the one list that
    orders them; a new step is inserted at its place there. A step never mutates
-   its input and parallelises over rows (`Parallel.For`). The shared helpers:
+   its input and parallelises over rows (`Parallel.For`). It takes 8-bit and
+   16-bit images and returns the depth it was given: read and write pixels
+   through `PostPixels`/`Luma`, or with one kernel generic over the sample and
+   `ISample<T>` (`Sample8`, `Sample16` in `Develop/Post/Samples.cs`), chosen
+   once by `DecodedImage.BitDepth`, with no delegate or interface call per
+   sample. Nothing on the way may go through 8 bits, and 8-bit output must stay
+   byte-identical (`EightBitOutputTests` holds the hashes; never update one to
+   make a refactoring pass). Add a new step to `PostStepCases`, which runs it at
+   both depths. The shared helpers:
    `PostPixels` (`Develop/Post`: float planes, Rec.709 luma, the luma change
    added to R, G and B, size scaling by `max(W,H)/6000`, slider reading with
    clamp-and-note), `GuidedFilter` (the edge-aware filter; guide and input the
@@ -240,9 +274,12 @@ each native-backed codec project follows this exact pattern (see
 1. **`<Codec>ImageEncoder`/`<Codec>ImageDecoder`** — implements the
    `Mige.Core` interface, writes the `DecodedImage` to a temp file in
    whatever format the CLI tool accepts (PPM, PNG, ...), shells out to the
-   tool via `Process.Start`, reads the result back, cleans up temp files.
+   tool via `ExternalTool.Run` (`Mige.Core`), reads the result back, cleans up temp files.
    Throws `<Codec>NotAvailableException` (a small custom exception per
-   codec) if the process fails to start or exits non-zero.
+   codec) if the process fails to start; an encoder also if it exits
+   non-zero, where a decoder (HEIF, LibRaw) throws `MigeConversionException`.
+   A decoder that reads its tool's output with `SkiaImageReader` passes
+   `applyOrientation: false` when the tool has already turned the image.
 2. **`<Tool>Locator`** — a static resolver with a fixed lookup order:
    explicit override property → a `MIGE_<TOOL>_PATH` environment variable →
    `PATH` → a repo-local `tools\<codec>\<rid>\<tool>(.exe)` path (found by
@@ -304,6 +341,18 @@ copyleft dependency.
   knob every encoder maps onto its own tool's quality flag (e.g. jpegli's
   `--quality`, avifenc's `--qcolor`/`--qalpha`) — reuse this convention
   rather than adding per-codec quality types.
+- **Bit depth**: `DecodedImage` holds 8-bit (`Pixels`) or 16-bit (`Pixels16`)
+  samples, and reading the wrong one throws. `EncodeOptions.BitDepth` (8 or 16)
+  reaches the decoder in `DecodeContext.BitDepth`; a decoder that cannot give 16
+  returns an 8-bit image, never a padded one, and `ImageConverter` notes it. An
+  encoder states its limit in `IImageEncoder.MaxBitDepth` (default 8); with more
+  than 8 it must accept 16-bit images and reduce them itself (AVIF to 12). The
+  CLI's `BitDepthOption.Check` reads that limit, so a new format needs only to
+  be registered in `Program.RegisterBuiltIns` and listed in
+  `Program.BuiltInFormats`.
+- **CLI options** that change how files are converted are tested through
+  `Program.RunAsync` with fake codecs (`ProgramRunTests`), so a parsed value that
+  never reaches the converter fails a test.
 - **`Mige.Codecs.Common`** holds the SkiaSharp-based encoders (jpg/png/webp)
   and is also referenced by other codec projects that need a throwaway
   intermediate format — e.g. `Mige.Codecs.Avif` reuses its `PngImageEncoder`
