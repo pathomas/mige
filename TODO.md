@@ -245,9 +245,10 @@ items), which the 266-file reference set does not have.
   white-balance override in `RenderSettings` (Mige must use `ProfileEdits`
   gains, since `DngShared` has no public copy for `SetAsShotNeutral`).
 - [ ] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
-  backend, and a parallel `Quantize16`. Draft in
-  `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`. Until then 16-bit output
-  renders on the CPU.
+  backend, and a parallel `Quantize16`. Posted as
+  https://github.com/pathomas/dngSharp/issues/19 (text in
+  `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`). Open until a release has
+  it; until then 16-bit output renders on the CPU.
 - [ ] **On the next package bump:** check
   `tests/Mige.Tests/Dng/GpuParityTests.cs:48`, which repeats dngSharp's
   total-exposure gate for linear negative exposure.
