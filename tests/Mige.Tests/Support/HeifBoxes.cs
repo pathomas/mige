@@ -5,8 +5,11 @@ using Mige.Core;
 
 namespace Mige.Tests.Support;
 
-/// <summary>An image item for <see cref="HeifBoxes.File"/>; its PNG is one pixel of the shade <paramref name="Shade"/>.</summary>
-internal sealed record HeifItem(uint Id, byte Shade, bool Hidden = false);
+/// <summary>
+/// An item for <see cref="HeifBoxes.File"/>. Its PNG is one pixel of the shade <paramref name="Shade"/>; with null it
+/// cannot be decoded.
+/// </summary>
+internal sealed record HeifItem(uint Id, byte? Shade, bool Hidden = false, string Type = "hvc1");
 
 /// <summary>How a box states its size: in 32 bits, in 64 bits, or as "to the end of the file".</summary>
 public enum BoxSize { Bits32, Bits64, ToEnd }
@@ -36,8 +39,8 @@ internal static class HeifBoxes
 
     // The other flag bits are set, to see that they are left alone.
     public static byte[] Infe(HeifItem item, bool wide) =>
-        Box("infe", [(byte)(wide ? 3 : 2), 0, 0, (byte)(item.Hidden ? 0x81 : 0x80), .. Number(item.Id, wide), 0, 0, .. "hvc1"u8,
-            .. Encoding.ASCII.GetBytes(Convert.ToBase64String(Png(item.Shade))), 0]);
+        Box("infe", [(byte)(wide ? 3 : 2), 0, 0, (byte)(item.Hidden ? 0x81 : 0x80), .. Number(item.Id, wide), 0, 0,
+            .. Encoding.ASCII.GetBytes(item.Type + (item.Shade is { } shade ? Convert.ToBase64String(Png(shade)) : "")), 0]);
 
     public static byte[] Box(string type, ReadOnlySpan<byte> content, BoxSize size = BoxSize.Bits32)
     {

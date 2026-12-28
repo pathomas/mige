@@ -11,13 +11,17 @@ namespace Mige.Codecs.Heif;
 /// </remarks>
 internal static class HeifMainImage
 {
+    // The types of items that are not images.
+    private const uint Exif = 0x45786966, Mime = 0x6D696D65, Uri = 0x75726920, Region = 0x7267616E; // "uri ", "rgan"
+
     private readonly record struct Box(string Type, long Body, long End);
 
     /// <summary>
     /// Sets the hidden flag of every item in <paramref name="file"/> except the main image, and changes nothing else.
     /// </summary>
+    /// <returns>How many items it has hidden, without the metadata. Thumbnails and the like count.</returns>
     /// <exception cref="InvalidDataException">The boxes do not say which image is the main one.</exception>
-    public static void HideOthers(Stream file)
+    public static int HideOthers(Stream file)
     {
         var meta = Find(file, "meta", 0, file.Length);
         long boxes = meta.Body + 4; // after its version and flags
@@ -34,6 +38,7 @@ internal static class HeifMainImage
         ulong count = ReadNumber(file, ref at, version == 0 ? 2 : 4, iinf.End);
 
         bool found = false;
+        int hidden = 0;
         for (; count > 0; count--) // a count that is too high ends at the end of the box
         {
             var infe = ReadBox(file, at, iinf.End);
@@ -52,10 +57,15 @@ internal static class HeifMainImage
             {
                 file.Position = infe.Body + 3;
                 file.WriteByte((byte)(flags | 1));
+
+                field += 2; // the protection index
+                uint type = (uint)ReadNumber(file, ref field, 4, infe.End);
+                if (type is not (Exif or Mime or Uri or Region)) hidden++;
             }
         }
 
         if (!found) throw new InvalidDataException($"its main image, item {main}, is not in its list of items");
+        return hidden;
     }
 
     private static Box Find(Stream file, string type, long start, long end)

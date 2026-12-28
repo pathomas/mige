@@ -18,8 +18,8 @@ internal sealed class WorkingTool : IDisposable
 
     /// <param name="mode">
     /// "old": refuse options that start with "--", as a heif-dec that does not know them. "images": write the images
-    /// of a <see cref="HeifBoxes"/> file that are not hidden, as heif-dec does. "images-stop": the same, but fail after
-    /// the first. "several": always write two images, whatever the file says. "fail": exit code 1.
+    /// of a <see cref="HeifBoxes"/> file that are not hidden, as heif-dec does, up to the first it cannot decode.
+    /// "old-images": both. "main-is-thumbnail": as "images", but an image alone does not count. "several": always write two images, whatever the file says. "fail": exit code 1.
     /// </param>
     public WorkingTool(string? mode = null)
     {

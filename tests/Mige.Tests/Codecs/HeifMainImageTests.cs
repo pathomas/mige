@@ -10,6 +10,8 @@ public sealed class HeifMainImageTests : IDisposable
 {
     private const string Unknown = "The HEIC/HEIF file holds several images, and its main one could not be converted: ";
 
+    private const string Thumbnail = "it is not an image of its own, but for example a thumbnail of another.";
+
     private readonly string _folder = Directory.CreateTempSubdirectory("mige-test-heif-main-").FullName;
     private readonly List<string> _notes = [];
 
@@ -85,16 +87,77 @@ public sealed class HeifMainImageTests : IDisposable
         ExternalToolTests.AssertHeifFilesDeleted(tool.Runs[1]);
     }
 
-    [Fact]
-    public void An_unreadable_other_image_does_not_matter()
+    [Theory]
+    [InlineData(1, 2)] // heif-dec stops after the main image
+    [InlineData(2, 1)] // and here before it, with no file written
+    public void An_unreadable_other_image_does_not_matter(uint main, uint unreadable)
     {
         // heif-dec stops at the first image it cannot decode, so the number of its files says nothing.
-        string path = Write("photo.heic", HeifBoxes.File(1, false, BoxSize.Bits32, new(1, 10), new(2, 20), new(3, 30)));
-        using var tool = new WorkingTool("images-stop");
+        var items = new uint[] { 1, 2, 3 }.Select(id => new HeifItem(id, id == unreadable ? null : (byte)(id * 10)));
+        string path = Write("photo.heic", HeifBoxes.File(main, false, BoxSize.Bits32, [.. items]));
+        using var tool = new WorkingTool("images");
 
-        Assert.Equal(10, Decode(path).Pixels[0]);
+        Assert.Equal(main * 10, Decode(path).Pixels[0]);
 
         Assert.Equal(["Heif decoder: photo.heic: the file holds several images; converted the main one"], _notes);
+        Assert.Equal(2, tool.Runs.Length);
+        ExternalToolTests.AssertHeifFilesDeleted(tool.Runs[1]);
+    }
+
+    [Fact]
+    public void An_unreadable_main_image_is_the_first_runs_error()
+    {
+        string path = Write("photo.heic", HeifBoxes.File(1, false, BoxSize.Bits32, new(1, null), new(2, 20)));
+        using var tool = new WorkingTool("images");
+
+        AssertFails(path, "Could not decode image 1 of 2");
+
+        Assert.Equal(2, tool.Runs.Length);
+        ExternalToolTests.AssertHeifFilesDeleted(tool.Runs[1]);
+    }
+
+    [Fact]
+    public void One_unreadable_image_is_not_tried_twice()
+    {
+        string path = Write("photo.heic", HeifBoxes.File(1, false, BoxSize.Bits32,
+            new(1, null), new(2, 20, Hidden: true), new(3, 30, Type: "Exif"), new(4, 40, Type: "mime")));
+        using var tool = new WorkingTool("images");
+
+        AssertFails(path, "Could not decode image 1 of 1");
+
+        Assert.Equal(path, Assert.Single(tool.Runs)[^2]);
+    }
+
+    private void AssertFails(string path, string message)
+    {
+        var error = Assert.Throws<MigeConversionException>(() => Decode(path));
+        Assert.Equal("heif-dec failed to decode the HEIC/HEIF file (exit code 1): " + message, error.Message);
+        Assert.Empty(_notes);
+    }
+
+    [Fact]
+    public void An_old_heif_dec_converts_the_main_image_too()
+    {
+        string path = Write("photo.heic", HeifBoxes.File(2, false, BoxSize.Bits32, new(1, 10), new(2, 20)));
+        using var tool = new WorkingTool("old-images");
+
+        Assert.Equal(20, Decode(path).Pixels[0]);
+
+        Assert.Equal(["Heif decoder: photo.heic: the file holds 2 images; converted the main one"], _notes);
+        Assert.Equal([4, 2, 4, 2], tool.Runs.Select(run => run.Length)); // each time with the option, then without
+    }
+
+    [Fact]
+    public void A_main_image_that_is_a_thumbnail_is_an_error()
+    {
+        string path = Write("photo.heic", HeifBoxes.File(2, false, BoxSize.Bits32, new(1, 10), new(2, 20)));
+        using var tool = new WorkingTool("main-is-thumbnail");
+
+        var error = Assert.Throws<MigeConversionException>(() => Decode(path));
+
+        Assert.Equal(Unknown + Thumbnail, error.Message);
+        Assert.Empty(_notes);
+        ExternalToolTests.AssertHeifFilesDeleted(tool.Runs[1]);
     }
 
     [Fact]
@@ -183,9 +246,10 @@ public sealed class HeifMainImageTests : IDisposable
         byte[] file = HeifBoxes.File(2, wide, BoxSize.Bits64, items);
         byte[] expected = HeifBoxes.File(2, wide, BoxSize.Bits64, [.. items.Select(item => item with { Hidden = item.Id != 2 })]);
 
-        HeifMainImage.HideOthers(new MemoryStream(file));
+        Assert.Equal(2, HeifMainImage.HideOthers(new MemoryStream(file)));
 
         Assert.Equal(expected, file);
+        Assert.Equal(0, HeifMainImage.HideOthers(new MemoryStream(file)));
     }
 
     [Theory]
@@ -221,11 +285,7 @@ public sealed class HeifMainImageTests : IDisposable
     [HeifExampleFact]
     public void The_real_tool_gives_the_same_pixels_as_its_numbered_file()
     {
-        byte[] example = File.ReadAllBytes(HeifExampleFactAttribute.Example!);
-        byte[] pitm = HeifBoxes.Pitm(20004, false);
-        int at = example.AsSpan().IndexOf(pitm);
-        byte[] other = [.. example[..at], .. HeifBoxes.Pitm(20006, false), .. example[(at + pitm.Length)..]];
-        string first = Write("first.heic", example), second = Write("second.heic", other);
+        string first = Write("first.heic", Example(20004)), second = Write("second.heic", Example(20006));
         ExternalTool.Run(new(HeifDecLocator.Resolve(), [first, Path.Combine(_folder, "all.png")]), message => new IOException(message));
         byte[] one = Pixels("all-1.png"), two = Pixels("all-2.png");
         Assert.NotEqual(one, two);
@@ -241,6 +301,35 @@ public sealed class HeifMainImageTests : IDisposable
             using var png = File.OpenRead(Path.Combine(_folder, name));
             return Mige.Codecs.Common.SkiaImageReader.DecodeToRgb24(png, applyOrientation: false).Pixels;
         }
+    }
+
+    [HeifExampleFact]
+    public void The_real_tool_skips_an_unreadable_first_image()
+    {
+        byte[] example = Example(20006);
+        string good = Write("good.heic", example);
+        example.AsSpan(example.AsSpan().IndexOf("mdat"u8) + 4, 300_000).Clear(); // the data of the first image
+        string bad = Write("bad.heic", example);
+
+        Assert.Equal(Decode(good).Pixels, Decode(bad).Pixels);
+
+        Assert.Equal("Heif decoder: bad.heic: the file holds several images; converted the main one", _notes[1]);
+    }
+
+    [HeifExampleFact]
+    public void The_real_tool_does_not_list_a_thumbnail()
+    {
+        string path = Write("photo.heic", Example(20005));
+
+        Assert.Equal(Unknown + Thumbnail, Assert.Throws<MigeConversionException>(() => Decode(path)).Message);
+    }
+
+    /// <summary>libheif's example with another item as its main image.</summary>
+    private static byte[] Example(uint main)
+    {
+        byte[] file = File.ReadAllBytes(HeifExampleFactAttribute.Example!);
+        HeifBoxes.Pitm(main, false).CopyTo(file, file.AsSpan().IndexOf(HeifBoxes.Pitm(20004, false)));
+        return file;
     }
 
     /// <summary>Skipped without heif-dec and the example in the libheif checkout, both from <c>build\Get-Heif.ps1</c>.</summary>

@@ -19,7 +19,7 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
     }
 
     string? mode = Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_MODE");
-    if (mode == "old" && args[0].StartsWith("--"))
+    if ((mode is "old" or "old-images") && args[0].StartsWith("--"))
     {
         // As heif-dec's option parser: the option's name, then the help, and success without an output file.
         Console.Error.WriteLine($"heif-dec: illegal option -- {args[0][2..]}");
@@ -44,22 +44,34 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
         return 0;
     }
 
-    if (mode is "images" or "images-stop")
+    if (mode is "images" or "old-images" or "main-is-thumbnail")
     {
         // As heif-dec for a file whose image items carry their PNG, in base64, as their name: one file per item that is
-        // not hidden, numbered when there are several.
-        var images = new List<byte[]>();
+        // not hidden, numbered when there are several. It stops at an image it cannot decode, here one without a name.
+        var images = new List<string>();
         foreach (string item in Encoding.Latin1.GetString(File.ReadAllBytes(input)).Split("infe").Skip(1))
         {
             // Version and flags, id (2 bytes in version 2, else 4), protection index, type, name.
-            string name = item[(item[0] == 2 ? 12 : 14)..];
-            if ((item[3] & 1) == 0) images.Add(Convert.FromBase64String(name[..name.IndexOf('\0')]));
+            string type = item[(item[0] == 2 ? 8 : 10)..];
+            if ((item[3] & 1) == 0 && type.StartsWith("hvc1")) images.Add(type[4..type.IndexOf('\0')]);
+        }
+
+        if (mode == "main-is-thumbnail" && images.Count == 1)
+        {
+            Console.Error.WriteLine("File doesn't contain any images");
+            return 1;
         }
 
         for (int i = 0; i < images.Count; i++)
         {
-            if (i > 0 && mode == "images-stop") return 1;
-            File.WriteAllBytes(images.Count == 1 ? output : $"{Path.ChangeExtension(output, null)}-{i + 1}.png", images[i]);
+            if (images[i] == "")
+            {
+                Console.Error.WriteLine($"Could not decode image {i + 1} of {images.Count}");
+                return 1;
+            }
+
+            string name = images.Count == 1 ? output : $"{Path.ChangeExtension(output, null)}-{i + 1}.png";
+            File.WriteAllBytes(name, Convert.FromBase64String(images[i]));
         }
 
         return 0;

@@ -30,10 +30,7 @@ namespace Mige.Codecs.Heif;
 /// *decoder*, LGPL-3.0-or-commercial), so it can never produce HEIC output.
 /// See README.md for the full licensing rationale.</para>
 /// </remarks>
-/// <param name="diagnostics">
-/// Receives a human-readable note when a file holds several images. Can be called from several threads at once.
-/// </param>
-public sealed class HeifImageDecoder(Action<string>? diagnostics = null) : IImageDecoder
+public sealed class HeifImageDecoder : IImageDecoder
 {
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -41,6 +38,19 @@ public sealed class HeifImageDecoder(Action<string>? diagnostics = null) : IImag
     };
 
     private const string CompressionOption = "--png-compression-level";
+
+    private readonly Action<string>? _diagnostics;
+
+    /// <summary>Creates a decoder that gives no notes.</summary>
+    public HeifImageDecoder()
+        : this(diagnostics: null)
+    {
+    }
+
+    /// <param name="diagnostics">
+    /// Receives a human-readable note when a file holds several images. Can be called from several threads at once.
+    /// </param>
+    public HeifImageDecoder(Action<string>? diagnostics) => _diagnostics = diagnostics;
 
     public string Name => "Heif";
 
@@ -78,30 +88,35 @@ public sealed class HeifImageDecoder(Action<string>? diagnostics = null) : IImag
             if (source is null) CopyInput();
             var run = RunHeifDec(heifDec, source ?? copyPath, outPath);
 
-            if (CountNumbered(outPath) is > 0 and var written)
+            int written = CountNumbered(outPath);
+            if (written > 0 || !File.Exists(outPath))
             {
-                // heif-dec stops at an image it cannot decode, so only a good run has written them all.
-                string images = run.ExitCode == 0 ? $"{written} images" : "several images";
+                // heif-dec stops at the first image it cannot decode: only a good run has written them all, and one
+                // without any file can have failed at another image than the main one.
+                string images = run.ExitCode == 0 && written > 0 ? $"{written} images" : "several images";
                 note = $"the file holds {images}; converted the main one";
 
                 if (source is not null) CopyInput();
-                HideOthers(copyPath);
                 outPath = Path.Combine(folder, "main.png");
-                run = RunHeifDec(heifDec, copyPath, outPath);
-                if (CountNumbered(outPath) > 0) throw MainImageError("heif-dec still finds several");
+                try
+                {
+                    DecodeMain(heifDec, copyPath, outPath, knownSeveral: written > 0);
+                }
+                catch (MigeConversionException) when (written == 0)
+                {
+                    throw Failure(run);
+                }
             }
-
-            if (run.ExitCode != 0 || !File.Exists(outPath))
+            else if (run.ExitCode != 0)
             {
-                throw new MigeConversionException(
-                    $"heif-dec failed to decode the HEIC/HEIF file (exit code {run.ExitCode}): {run.Message}");
+                throw Failure(run);
             }
 
             using var pngStream = new FileStream(outPath, FileMode.Open, FileAccess.Read);
             // heif-dec writes the pixels upright. It also copies the EXIF data, normally with the orientation reset,
             // but an orientation left in the PNG must not turn the image a second time.
             var image = SkiaImageReader.DecodeToRgb24(pngStream, applyOrientation: false);
-            if (note is not null) diagnostics?.Invoke(NotePrefix(context) + note);
+            if (note is not null) _diagnostics?.Invoke(NotePrefix(context) + note);
             return image;
         }
         finally
@@ -128,18 +143,32 @@ public sealed class HeifImageDecoder(Action<string>? diagnostics = null) : IImag
         return count;
     }
 
-    private static void HideOthers(string copyPath)
+    /// <summary>Hides all images but the main one in the file <paramref name="copyPath"/>, and decodes that.</summary>
+    /// <param name="knownSeveral">False to give up, without a run, when the file holds no other image.</param>
+    private static void DecodeMain(string heifDec, string copyPath, string outPath, bool knownSeveral)
     {
         try
         {
             using var file = new FileStream(copyPath, FileMode.Open, FileAccess.ReadWrite);
-            HeifMainImage.HideOthers(file);
+            if (HeifMainImage.HideOthers(file) == 0 && !knownSeveral) throw MainImageError("it is the only one");
         }
         catch (InvalidDataException ex)
         {
             throw MainImageError(ex.Message);
         }
+
+        var run = RunHeifDec(heifDec, copyPath, outPath);
+        if (CountNumbered(outPath) > 0) throw MainImageError("heif-dec still finds several");
+        if (run.ExitCode == 0 && File.Exists(outPath)) return;
+
+        // libheif takes a thumbnail or an auxiliary image off its list, also when the file names it as the main one.
+        throw run.Message.Contains("doesn't contain any images")
+            ? MainImageError("it is not an image of its own, but for example a thumbnail of another")
+            : Failure(run);
     }
+
+    private static MigeConversionException Failure((int ExitCode, string Message) run) =>
+        new($"heif-dec failed to decode the HEIC/HEIF file (exit code {run.ExitCode}): {run.Message}");
 
     private static MigeConversionException MainImageError(string reason) =>
         new($"The HEIC/HEIF file holds several images, and its main one could not be converted: {reason}.");
