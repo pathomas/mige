@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Imaging.Profile;
+using DngSharp.Dng.Sdk.Math;
 using DngSharp.Dng.Sdk.Metadata;
 using DngSharp.Dng.Sdk.Pixels;
 using DngSharp.Dng.Sdk.Primitives;
@@ -74,7 +75,49 @@ public sealed class WhiteBalanceApplyTests
         Assert.NotEqual(1.0, Stage3Renderer.ResolveCameraWhite(n.Profile, n.Shared)[0]);
 
         AssertSame(n, null, 1.2, 0.7);
-        AssertSame(n, n.Profile.CopyForEdit(), 0.7, 1.9);
+        var other = Profile(0.9, 0.5, 0.7);
+        AssertOtherWhite(n, other, 0.7, 1.9);
+        AssertSame(n, other, 0.7, 1.9);
+    }
+
+    // As above without the golden samples: the camera white is that of the file's profile, or of the one given instead.
+    [Fact]
+    public void The_same_bits_with_the_camera_white_of_a_synthetic_profile()
+    {
+        var n = PreparedNegatives.WithProfile(Negative(19, 6, 3), Profile(0.5, 1.0, 0.6));
+        var other = Profile(0.9, 0.5, 0.7);
+        Assert.NotEqual([1.0, 1.0, 1.0], White(n, null));
+
+        AssertSame(n, null, 1.2, 0.7);
+        AssertOtherWhite(n, other, 1.2, 0.7);
+        AssertSame(n, other, 1.2, 0.7);
+    }
+
+    // A profile whose colour matrix gives roughly these camera values for white, before the largest is made 1.
+    private static DngCameraProfile Profile(double red, double green, double blue)
+    {
+        var profile = new DngCameraProfile();
+        profile.Illuminants.Add(new CalibrationIlluminant
+        {
+            Kelvin = 6504,
+            ColorMatrix = new DngMatrix(3, 3) { [0, 0] = red, [1, 1] = green, [2, 2] = blue },
+        });
+        return profile;
+    }
+
+    private static double[] White(PreparedNegative n, DngCameraProfile? profile)
+    {
+        var white = Stage3Renderer.ResolveCameraWhite(profile ?? n.Profile, n.Shared);
+        return [white[0], white[1], white[2]];
+    }
+
+    // The premise of a profile override: another camera white than the file's, and with these gains other samples,
+    // so that code which ignores the override fails.
+    private static void AssertOtherWhite(PreparedNegative n, DngCameraProfile other, double red, double blue)
+    {
+        Assert.NotEqual(White(n, null), White(n, other));
+        var edits = new ProfileEdits(RedGain: red, BlueGain: blue);
+        Assert.False(edits.ApplyGains(n).Stage3.Buffer.AsByteSpan().SequenceEqual(edits.ApplyGains(n, other).Stage3.Buffer.AsByteSpan()));
     }
 
     [Fact]
