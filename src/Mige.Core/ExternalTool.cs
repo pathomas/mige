@@ -39,6 +39,8 @@ public static class ExternalTool
     /// Null when the stream is not at the start of the file <paramref name="sourcePath"/> names, or can write to it.
     /// Null too for a path outside plain ASCII, because the tools take their arguments in the system's code page, and
     /// for one longer than Windows allows a program that does not ask for more.
+    /// The tool opens the file by its name: outside Windows, where an open file can be replaced, it can read the new
+    /// version of a file that is replaced while it is being converted.
     /// </remarks>
     public static string? SourceFile(Stream stream, string? sourcePath)
     {

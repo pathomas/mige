@@ -34,7 +34,12 @@ public sealed class PngImageEncoder : IImageEncoder
         return data?.ToArray() ?? throw SkiaBitmapFactory.Refused(bmp, this);
     }
 
-    private static SKBitmap CreateBitmap(DecodedImage image) => image.BitDepth == 16
-        ? SkiaBitmapFactory.CreateFromRgb48(image.Pixels16, image.Width, image.Height)
-        : SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
+    private static SKBitmap CreateBitmap(DecodedImage image)
+    {
+        image.Validate();
+
+        return image.BitDepth == 16
+            ? SkiaBitmapFactory.CreateFromRgb48(image.Pixels16, image.Width, image.Height)
+            : SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
+    }
 }
