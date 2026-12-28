@@ -1,10 +1,23 @@
 using System.Diagnostics;
+using System.Text;
 
 // With MIGE_TEST_TOOL_LOG, stands in for a tool that works: adds its arguments to that file, one line per run, and
 // copies the input to the output. The test gives the image to be "decoded", or gets back the one to be "encoded".
 if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } log)
 {
-    File.AppendAllLines(log, [string.Join('|', args)]);
+    while (true)
+    {
+        try
+        {
+            File.AppendAllLines(log, [string.Join('|', args)]);
+            break;
+        }
+        catch (IOException) // another run is writing its line
+        {
+            Thread.Sleep(5);
+        }
+    }
+
     string? mode = Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_MODE");
     if (mode == "old" && args[0].StartsWith("--"))
     {
@@ -28,6 +41,27 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
         string stem = output[..^Path.GetExtension(output).Length];
         foreach (string end in new[] { "-1.png", "-1-depth.png", "-2.png" }) File.Copy(input, stem + end);
         Console.WriteLine("File contains 2 images");
+        return 0;
+    }
+
+    if (mode is "images" or "images-stop")
+    {
+        // As heif-dec for a file whose image items carry their PNG, in base64, as their name: one file per item that is
+        // not hidden, numbered when there are several.
+        var images = new List<byte[]>();
+        foreach (string item in Encoding.Latin1.GetString(File.ReadAllBytes(input)).Split("infe").Skip(1))
+        {
+            // Version and flags, id (2 bytes in version 2, else 4), protection index, type, name.
+            string name = item[(item[0] == 2 ? 12 : 14)..];
+            if ((item[3] & 1) == 0) images.Add(Convert.FromBase64String(name[..name.IndexOf('\0')]));
+        }
+
+        for (int i = 0; i < images.Count; i++)
+        {
+            if (i > 0 && mode == "images-stop") return 1;
+            File.WriteAllBytes(images.Count == 1 ? output : $"{Path.ChangeExtension(output, null)}-{i + 1}.png", images[i]);
+        }
+
         return 0;
     }
 

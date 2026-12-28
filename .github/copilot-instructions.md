@@ -289,6 +289,9 @@ each native-backed codec project follows this exact pattern (see
    non-zero, where a decoder (HEIF, LibRaw) throws `MigeConversionException`.
    A decoder that reads its tool's output with `SkiaImageReader` passes
    `applyOrientation: false` when the tool has already turned the image.
+   HEIF: when `heif-dec` writes numbered files (several images), a second run
+   on a temporary copy, with every item but the `pitm` one hidden
+   (`HeifMainImage`), gives the main image; never guess which numbered file it is.
 2. **`<Tool>Locator`** — a static resolver with a fixed lookup order:
    explicit override property → a `MIGE_<TOOL>_PATH` environment variable →
    `PATH` → a repo-local `tools\<codec>\<rid>\<tool>(.exe)` path (found by

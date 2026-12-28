@@ -19,6 +19,10 @@
     <ProjectReference Include="..\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mige.Tests" />
+  </ItemGroup>
+
   <Target Name="GetHeif" BeforeTargets="Build" Condition="'$(FetchHeif)' == 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)build\Get-Heif.ps1&quot;" />
   </Target>
