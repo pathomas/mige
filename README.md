@@ -195,8 +195,18 @@ sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
 helper) → RGB24 `DecodedImage`. `heif-dec` turns the image as the file says, so
 an EXIF orientation is not applied a second time.
 
-A file that holds several images is refused, since mige cannot tell which one
-is meant ([#30](https://github.com/pathomas/mige/issues/30)).
+Of a file that holds several images, the main one is converted (the one the
+file's `pitm` box names), with a note: `the file holds 2 images; converted the
+main one`. `heif-dec` cannot pick an image, so mige runs it a second time on a
+temporary copy in which every other item is marked as hidden; your file is only
+read. Thumbnails, alpha and depth images, and images the file itself hides, are
+not counted. Another image that cannot be decoded does not matter; when it stops
+`heif-dec` at once, the note is `heif-dec could not decode the whole file;
+converted only its main image`. Of a file with several images, the conversion
+still fails when the main one cannot be determined or decoded, when it is only a
+thumbnail or auxiliary image of another, and when libheif refuses the file as a
+whole. There is no option yet to export all images
+([#30](https://github.com/pathomas/mige/issues/30)).
 
 **This codec is decode-only, on purpose.** HEIC *encoding* needs the x265
 HEVC encoder (GPL-2.0-or-later); to keep mige's dependency licensing

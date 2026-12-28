@@ -177,6 +177,8 @@ items), which the 266-file reference set does not have.
   `docs/16-bit-output-2026-12.md`. Step g is the batch item in section 3.
 - [ ] 16-bit input from LibRaw raws: [#22](https://github.com/pathomas/mige/issues/22)
 - [ ] 16-bit PNG input, and HEIC over 8 bits: [#23](https://github.com/pathomas/mige/issues/23)
+- [ ] HEIC with several images: `--all-images` to export them all: [#30](https://github.com/pathomas/mige/issues/30).
+  Done: the main image is converted, with a note.
 - [ ] Wide gamut / HDR output: colour space on `DecodedImage`, tagged AVIF and JXL: [#3](https://github.com/pathomas/mige/issues/3)
 - [ ] Add a `--color-space` option: [#24](https://github.com/pathomas/mige/issues/24)
 - [x] **Pass a `DngHost`** (threads, allocation) so batch conversion can bound

@@ -23,9 +23,6 @@ public sealed class ExternalToolTests
     // Longer than the stand-in lives, so nothing is left running when a test gives up.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
-    private static readonly string NoisyTool =
-        Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Mige.Tests.NoisyTool.exe" : "Mige.Tests.NoisyTool");
-
     [Theory]
     [InlineData("avif", typeof(AvifNotAvailableException), "avifenc exited with code 3: ")]
     [InlineData("heif", typeof(MigeConversionException), "heif-dec failed to decode the HEIC/HEIF file (exit code 3): ")]
@@ -34,7 +31,7 @@ public sealed class ExternalToolTests
     [InlineData("libraw", typeof(MigeConversionException), "dcraw_emu failed to decode the RAW file (exit code 3): ")]
     public async Task A_tool_that_fills_both_pipes_does_not_hang(string codec, Type expected, string message)
     {
-        Exception? error = await Run(codec, NoisyTool);
+        Exception? error = await Run(codec, WorkingTool.Program);
 
         Assert.IsType(expected, error);
         Assert.StartsWith(message, error.Message);
@@ -225,18 +222,6 @@ public sealed class ExternalToolTests
     }
 
     [Fact]
-    public void A_heic_with_several_images_is_an_error_that_says_so()
-    {
-        using var folder = new SourceFolder("heif", "photo.heic");
-        using var tool = new WorkingTool("several");
-
-        var error = Assert.Throws<MigeConversionException>(() => new HeifImageDecoder().Decode(new MemoryStream(File.ReadAllBytes(folder.File))));
-
-        Assert.Equal("The HEIC/HEIF file holds several images; only a file with one image can be converted.", error.Message);
-        AssertHeifFilesDeleted(Assert.Single(tool.Runs));
-    }
-
-    [Fact]
     public void A_heif_dec_that_fails_is_not_run_again()
     {
         using var folder = new SourceFolder("heif", "photo.heic");
@@ -260,7 +245,7 @@ public sealed class ExternalToolTests
     }
 
     // Input copy and output share a folder of their own, so whatever heif-dec writes beside its output goes with it.
-    private static void AssertHeifFilesDeleted(string[] arguments)
+    internal static void AssertHeifFilesDeleted(string[] arguments)
     {
         string folder = Path.GetDirectoryName(arguments[^1])!;
         Assert.StartsWith("mige-heif-", Path.GetFileName(folder));
@@ -303,36 +288,6 @@ public sealed class ExternalToolTests
         public string File { get; }
 
         public void Dispose() => Directory.Delete(Path, recursive: true);
-    }
-
-    /// <summary>Makes the stand-in work as avifenc, heif-dec and dcraw_emu, and collects how it was called.</summary>
-    private sealed class WorkingTool : IDisposable
-    {
-        private const string LogVariable = "MIGE_TEST_TOOL_LOG";
-        private const string ModeVariable = "MIGE_TEST_TOOL_MODE";
-        private readonly string _log = Path.Combine(Path.GetTempPath(), $"mige-test-tool-{Guid.NewGuid():N}.log");
-
-        /// <param name="mode">
-        /// "old": refuse options that start with "--", as a heif-dec that does not know them. "several": write numbered
-        /// files, as heif-dec for a file with several images. "fail": exit code 1.
-        /// </param>
-        public WorkingTool(string? mode = null)
-        {
-            Environment.SetEnvironmentVariable(ModeVariable, mode);
-            Environment.SetEnvironmentVariable(LogVariable, _log);
-            AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = NoisyTool;
-        }
-
-        /// <summary>The arguments of each run so far.</summary>
-        public string[][] Runs => [.. File.ReadAllLines(_log).Select(line => line.Split('|'))];
-
-        public void Dispose()
-        {
-            Environment.SetEnvironmentVariable(ModeVariable, null);
-            AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = null;
-            Environment.SetEnvironmentVariable(LogVariable, null);
-            File.Delete(_log);
-        }
     }
 
     /// <summary>What the codec throws with <paramref name="tool"/> as its tool.</summary>

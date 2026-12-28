@@ -435,4 +435,16 @@ public sealed class ProgramRunTests : IDisposable
         const int timed = 1 + RenderBenchmark.Repeats;
         Assert.Equal(sixteen ? (2, 2 + timed) : (4 + timed, 0), (device.Renders, device.Renders16));
     }
+
+    [Fact]
+    public async Task The_note_about_a_heic_with_several_images_is_printed()
+    {
+        Program.RegisterBuiltIns(_decoders, _encoders, null, DngDecodeOptions.Default);
+        File.WriteAllBytes(At("photo.heic"), HeifBoxes.File(2, false, BoxSize.Bits32, new(1, 10), new(2, 20)));
+        using var tool = new WorkingTool("images");
+
+        Assert.Equal(0, await Run(At("photo.heic"), At("photo.png")));
+
+        Assert.Equal(["note: Heif decoder: photo.heic: the file holds 2 images; converted the main one"], Lines("note:"));
+    }
 }
