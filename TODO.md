@@ -163,7 +163,7 @@ items), which the 266-file reference set does not have.
   image itself, so its PNG is never turned again. Not covered: an orientation in
   a PNG, which SkiaSharp 4.148.0 does not report. Found by the audit.
 - [x] External tools: add a time limit, and kill the tool when reading its output fails: [#20](https://github.com/pathomas/mige/issues/20).
-- [ ] Mixed out-of-memory failure in a single-file conversion ends in a stack trace: [#21](https://github.com/pathomas/mige/issues/21)
+- [x] Mixed out-of-memory failure in a single-file conversion ends in a stack trace: [#21](https://github.com/pathomas/mige/issues/21).
 
 ## 4. Output model and CLI
 

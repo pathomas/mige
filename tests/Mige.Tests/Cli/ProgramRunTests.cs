@@ -185,10 +185,38 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Empty(_stdout.ToString());
     }
 
+    public static TheoryData<AggregateException, string> MixedParallelFailures => new()
+    {
+        {
+            new(new OutOfMemoryException("no memory"), new InvalidOperationException("a bug")),
+            "error: no memory (also failed: InvalidOperationException: a bug)"
+        },
+        // Out of memory last and deep down, the same failure twice, and messages of several lines.
+        {
+            new(new IOException("disk\r\nfull"),
+                new AggregateException(new InvalidOperationException("a bug"), new InvalidOperationException("a bug")),
+                new AggregateException(new AggregateException(new OutOfMemoryException("no\nmemory"), new OutOfMemoryException("more")))),
+            "error: no memory (also failed: IOException: disk full; InvalidOperationException: a bug)"
+        },
+    };
+
+    // The other failures are named, so that a bug is not hidden.
+    [Theory]
+    [MemberData(nameof(MixedParallelFailures))]
+    public async Task Out_of_memory_with_other_failures_is_one_error_line(AggregateException failure, string line)
+    {
+        _decoders.Register(new Failing(failure));
+        Inputs(1);
+
+        Assert.Equal(1, await Run(At("0.src"), At("0.png")));
+
+        Assert.Equal(line + Environment.NewLine, _stderr.ToString());
+        Assert.Empty(_stdout.ToString());
+    }
+
     public static TheoryData<AggregateException> OtherParallelFailures =>
     [
         new AggregateException(new InvalidOperationException("a bug")),
-        new AggregateException(new OutOfMemoryException("no memory"), new InvalidOperationException("a bug")),
         new AggregateException(),
     ];
 
