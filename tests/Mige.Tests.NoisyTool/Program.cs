@@ -4,6 +4,25 @@ using System.Text;
 // A tool that hangs ends itself after this long, so that it never outlives its test by long.
 TimeSpan hang = TimeSpan.FromSeconds(20);
 
+// Adds a line to a file that several runs can write at once.
+static void Append(string path, string line)
+{
+    while (true)
+    {
+        try
+        {
+            // Not AppendAllLines: outside Windows its lock lets two runs in at once, and one line overwrites the other.
+            using var file = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None));
+            file.WriteLine(line);
+            return;
+        }
+        catch (IOException) // another run is writing its line
+        {
+            Thread.Sleep(5);
+        }
+    }
+}
+
 // The child of a hanging tool: it only keeps the pipes it was given open.
 if (args is ["hold-pipes"])
 {
@@ -15,20 +34,7 @@ if (args is ["hold-pipes"])
 // copies the input to the output. The test gives the image to be "decoded", or gets back the one to be "encoded".
 if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } log)
 {
-    while (true)
-    {
-        try
-        {
-            // Not AppendAllLines: outside Windows its lock lets two runs in at once, and one line overwrites the other.
-            using var file = new StreamWriter(new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.None));
-            file.WriteLine(string.Join('|', args));
-            break;
-        }
-        catch (IOException) // another run is writing its line
-        {
-            Thread.Sleep(5);
-        }
-    }
+    Append(log, string.Join('|', args));
 
     string? mode = Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_MODE");
     if ((mode is "old" or "old-images") && args[0].StartsWith("--"))
@@ -51,7 +57,7 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
             ids.Add(child.Id);
         }
 
-        File.WriteAllLines(log + ".ids", ids.Select(id => id.ToString()));
+        Append(log + ".ids", string.Join(Environment.NewLine, ids));
         if (mode is "bad-output" or "bad-error")
         {
             // A byte that UTF-8 does not have.

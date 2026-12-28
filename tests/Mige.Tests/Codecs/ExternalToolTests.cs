@@ -248,50 +248,58 @@ public sealed class ExternalToolTests
 
     private const string TimeoutVariable = "MIGE_TOOL_TIMEOUT";
 
-    [Theory]
-    [InlineData("avif")]
-    [InlineData("heif")]
-    [InlineData("jpegli")]
-    [InlineData("jxl")]
-    [InlineData("libraw")]
-    public async Task A_tool_that_hangs_is_stopped_at_the_limit(string codec)
+    // All five at once, so that the limit is waited for only once. It leaves a slow machine time to start the tool.
+    [Fact]
+    public async Task The_tool_of_every_codec_is_stopped_when_it_hangs()
     {
-        using var limit = new ToolTimeout("1");
+        using var limit = new ToolTimeout("3");
         using var tool = new WorkingTool("hang");
 
-        Exception? error = await Run(codec, WorkingTool.Program);
+        Exception?[] errors = await Task.WhenAll(
+            new[] { "avif", "heif", "jpegli", "jxl", "libraw" }.Select(codec => Run(codec, WorkingTool.Program)));
 
-        AssertTimedOut(error, 1);
-        Assert.Null(WorkingTool.Running(Assert.Single(tool.ProcessIds)));
-        string[] files = [.. Assert.Single(tool.Runs).Where(a => a.StartsWith(Path.GetTempPath(), StringComparison.Ordinal))];
-        Assert.NotEmpty(files);
-        Assert.All(files, file => Assert.False(File.Exists(file), $"{file} was left behind."));
-        if (codec == "heif") AssertHeifFilesDeleted(tool.Runs[0]);
+        Assert.All(errors, error => AssertTimedOut(error, 3));
+        Assert.Equal(5, tool.ProcessIds.Length);
+        Assert.All(tool.ProcessIds, id => Assert.Null(WorkingTool.Running(id)));
+        Assert.Equal(5, tool.Runs.Length);
+        Assert.All(tool.Runs, run =>
+        {
+            string[] files = [.. run.Where(a => a.StartsWith(Path.GetTempPath(), StringComparison.Ordinal))];
+            Assert.NotEmpty(files);
+            Assert.All(files, file => Assert.False(File.Exists(file), $"{file} was left behind."));
+        });
+        AssertHeifFilesDeleted(Assert.Single(tool.Runs, run => run[^1].EndsWith("out.png", StringComparison.Ordinal)));
     }
 
     [Fact]
     public async Task The_children_of_a_hanging_tool_are_stopped_too()
     {
-        using var limit = new ToolTimeout("1");
+        using var limit = new ToolTimeout("3");
         using var tool = new WorkingTool("hang-with-child");
 
-        AssertTimedOut(await Run("avif", WorkingTool.Program), 1);
+        AssertTimedOut(await Run("avif", WorkingTool.Program), 3);
 
         Assert.Equal(2, tool.ProcessIds.Length);
         Assert.All(tool.ProcessIds, id => Assert.Null(WorkingTool.Running(id)));
     }
 
-    // The tool has ended, so its child cannot be found any more; Mige must give up on the pipes all the same.
+    // The tool has ended. Only Windows still finds its child; Mige must not wait for the pipes it holds on any system.
     [Fact]
     public async Task A_child_that_keeps_the_pipes_open_is_not_waited_for()
     {
-        using var limit = new ToolTimeout("1");
+        using var limit = new ToolTimeout("3");
         using var tool = new WorkingTool("leave-child");
         var time = Stopwatch.StartNew();
 
-        AssertTimedOut(await Run("avif", WorkingTool.Program), 1);
+        AssertTimedOut(await Run("avif", WorkingTool.Program), 3);
 
-        Assert.InRange(time.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10)); // the child holds them for 20
+        Assert.InRange(time.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(12)); // the child holds them for 20
+        Assert.Equal(2, tool.ProcessIds.Length); // the tool did start its child
+        if (OperatingSystem.IsWindows())
+        {
+            using var child = WorkingTool.Running(tool.ProcessIds[1]);
+            Assert.True(child is null || child.WaitForExit(TimeSpan.FromSeconds(5)), "The child is still running.");
+        }
     }
 
     [Theory]
@@ -311,6 +319,29 @@ public sealed class ExternalToolTests
             () => Task.Run(() => ExternalTool.Run(psi, message => new IOException(message))).WaitAsync(Limit));
 
         Assert.Null(WorkingTool.Running(Assert.Single(tool.ProcessIds)));
+    }
+
+    // The system can refuse the thread that a read needs: the first, or the second while the first is under way.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_tool_is_stopped_when_a_read_cannot_start(int refused)
+    {
+        using var tool = new WorkingTool("hang");
+        var memory = new OutOfMemoryException("no thread");
+        int reads = 0;
+        Task<string> Read(StreamReader pipe)
+        {
+            if (++reads != refused) return Task.Factory.StartNew(pipe.ReadToEnd, TaskCreationOptions.LongRunning);
+            Assert.True(SpinWait.SpinUntil(() => tool.ProcessIds.Length > 0, Limit), "The tool did not start.");
+            throw new TaskSchedulerException(memory);
+        }
+
+        Exception error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => ExternalTool.Run(
+            new(WorkingTool.Program, ["in", "out"]), message => new IOException(message), Read)).WaitAsync(Limit));
+
+        Assert.Null(WorkingTool.Running(Assert.Single(tool.ProcessIds)));
+        Assert.Same(memory, error);
     }
 
     [Theory]

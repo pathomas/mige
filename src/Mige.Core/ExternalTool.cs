@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 
 namespace Mige.Core;
 
@@ -20,7 +21,7 @@ public static class ExternalTool
     /// the same time: a tool that fills the pipe nobody reads would wait forever.
     /// A run has a time limit, 10 minutes unless the environment variable <c>MIGE_TOOL_TIMEOUT</c> gives another in
     /// seconds (0 for none). A tool still running at the limit, or when reading from it fails, is killed with the
-    /// processes it started.
+    /// processes it started. Of a tool that has itself already ended, those it left behind are found on Windows only.
     /// </summary>
     /// <param name="tool">The program and its arguments. How its outputs are handled is set here.</param>
     /// <param name="notStarted">Makes the codec's own exception from the message, when the program does not start.</param>
@@ -28,7 +29,12 @@ public static class ExternalTool
     /// The tool did not finish in time (with a <see cref="TimeoutException"/> inside), or <c>MIGE_TOOL_TIMEOUT</c>
     /// is not a limit.
     /// </exception>
-    public static (int ExitCode, string Output, string Error) Run(ProcessStartInfo tool, Func<string, Exception> notStarted)
+    public static (int ExitCode, string Output, string Error) Run(ProcessStartInfo tool, Func<string, Exception> notStarted) =>
+        Run(tool, notStarted, Read);
+
+    /// <param name="read">Starts the reading of one pipe; a test gives one that cannot.</param>
+    internal static (int ExitCode, string Output, string Error) Run(
+        ProcessStartInfo tool, Func<string, Exception> notStarted, Func<StreamReader, Task<string>> read)
     {
         tool.UseShellExecute = false;
         tool.RedirectStandardError = true;
@@ -39,10 +45,13 @@ public static class ExternalTool
         using var process = Start(tool, notStarted);
         var time = Stopwatch.StartNew();
 
-        Task<string> output = Read(process.StandardOutput);
-        Task<string> error = Read(process.StandardError);
+        Task<string>? output = null, error = null;
         try
         {
+            // In here: the system can refuse the thread a read needs, and the tool is already running.
+            output = read(process.StandardOutput);
+            error = read(process.StandardError);
+
             // One at a time, so that a read that fails is seen while the tool still holds the other pipe.
             List<Task<string>> reading = [output, error];
             while (reading.Count > 0)
@@ -55,9 +64,11 @@ public static class ExternalTool
 
             if (!process.WaitForExit(Remaining())) throw TimedOut();
         }
-        catch
+        catch (Exception ex)
         {
             Stop(process, output, error);
+            // No memory for a read's thread is told as any other lack of memory is.
+            if (ex is TaskSchedulerException { InnerException: OutOfMemoryException memory }) ExceptionDispatchInfo.Throw(memory);
             throw;
         }
 
@@ -118,10 +129,11 @@ public static class ExternalTool
         pipe.ReadToEnd, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>
-    /// Kills the tool and the processes it started, and waits a while for it to end, so that its files can be deleted.
+    /// Kills the tool and the processes it started (see <see cref="Run(ProcessStartInfo, Func{string, Exception})"/>),
+    /// and waits a while for it to end, so that its files can be deleted.
     /// Never waits without bound, and never throws: an error is already on its way.
     /// </summary>
-    private static void Stop(Process process, params Task<string>[] reading)
+    private static void Stop(Process process, params Task<string>?[] reading)
     {
         try
         {
@@ -135,7 +147,7 @@ public static class ExternalTool
         try
         {
             process.WaitForExit(ExitWait);
-            Task.WaitAll(reading, PipeWait); // a child that was not reached can hold them open for longer
+            Task.WaitAll([.. reading.OfType<Task<string>>()], PipeWait); // a child that was not reached can hold them open for longer
         }
         catch (Exception)
         {
@@ -143,9 +155,9 @@ public static class ExternalTool
         }
 
         // A read still under way can fail later, when nobody waits for it.
-        foreach (Task<string> read in reading)
+        foreach (Task<string>? read in reading)
         {
-            read.ContinueWith(failed => _ = failed.Exception, CancellationToken.None,
+            read?.ContinueWith(failed => _ = failed.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }

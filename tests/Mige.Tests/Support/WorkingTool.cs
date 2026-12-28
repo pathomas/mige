@@ -37,7 +37,7 @@ internal sealed class WorkingTool : IDisposable
     /// <summary>The arguments of each run so far.</summary>
     public string[][] Runs => File.Exists(_log) ? [.. File.ReadAllLines(_log).Select(line => line.Split('|'))] : [];
 
-    /// <summary>The process ids of the last run of a mode that hangs: the tool's, then its child's.</summary>
+    /// <summary>The process ids of the runs of modes that hang: each tool's, then its child's.</summary>
     public int[] ProcessIds => File.Exists(Ids) ? [.. File.ReadAllLines(Ids).Select(int.Parse)] : [];
 
     private string Ids => _log + ".ids";

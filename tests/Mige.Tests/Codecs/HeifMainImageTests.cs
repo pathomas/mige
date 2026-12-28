@@ -137,10 +137,10 @@ public sealed class HeifMainImageTests : IDisposable
     {
         var items = new uint[] { 1, 2, 3 }.Select(id => new HeifItem(id, id == unreadable ? null : (byte)(id * 10)));
         string path = Write("photo.heic", HeifBoxes.File(2, false, BoxSize.Bits32, [.. items]));
-        using var limit = new ExternalToolTests.ToolTimeout("2");
+        using var limit = new ExternalToolTests.ToolTimeout("3");
         using var tool = new WorkingTool("hang-second");
 
-        ExternalToolTests.AssertTimedOut(Record.Exception(() => Decode(path)), 2);
+        ExternalToolTests.AssertTimedOut(Record.Exception(() => Decode(path)), 3);
 
         Assert.Equal(2, tool.Runs.Length);
         Assert.Empty(_notes);
@@ -151,10 +151,10 @@ public sealed class HeifMainImageTests : IDisposable
     public void A_first_run_that_hangs_is_not_followed_by_another()
     {
         string path = Write("photo.heic", HeifBoxes.File(2, false, BoxSize.Bits32, new(1, 10), new(2, 20)));
-        using var limit = new ExternalToolTests.ToolTimeout("1");
+        using var limit = new ExternalToolTests.ToolTimeout("3");
         using var tool = new WorkingTool("hang");
 
-        ExternalToolTests.AssertTimedOut(Record.Exception(() => Decode(path)), 1);
+        ExternalToolTests.AssertTimedOut(Record.Exception(() => Decode(path)), 3);
 
         Assert.Single(tool.Runs);
     }
