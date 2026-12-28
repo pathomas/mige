@@ -167,7 +167,10 @@ Change: the parallel row loop that the 8-bit version already has, and typed row 
 Why: 72 million `Math.Pow` calls run on one thread. The parallel 8-bit loop takes 0.19 s (measured). With a speed-up of
 7 to 9 on 16 threads, the serial loop should take 1.3 to 1.7 s. Gain: **about 1.1 to 1.5 s per 16-bit file**, 3 to 4 s at
 60 MP. Identical: yes, the samples are independent. Risk: low. Test: one thread against many, and a ramp. The draft
-in `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md` already asks for this. **Done upstream in 0.2.3; the gain is not measured.**
+in `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md` already asks for this. **Done upstream in 0.2.3.** The
+gain itself is not measured, because 0.2.2 was not timed at 16 bits. With 0.2.3 a whole 16-bit colour render of a 24 MP file,
+quantise included, takes 0.48 s on the GPU and 1.40 s on the CPU (`docs/16-bit-output-2026-12.md`), so the parallel loop
+takes less than 0.48 s where the serial one was estimated at 1.3 to 1.7 s.
 
 **A2. 8-bit quantise by a threshold table (upstream, `Stage3Renderer.cs:453-470`).**
 Change: find the byte from the float's upper bits plus one or two comparisons. `VignetteStep.cs:175-254` does this.
@@ -323,7 +326,7 @@ Gain divided by effort and risk, before any measurement.
 
 | Rank | Item | Estimated gain, 24 MP | Applies to | Identical | Effort |
 |---|---|---|---|---|---|
-| done | A1 parallel 16-bit quantise | 1.1-1.5 s, not measured | 16-bit output | yes | in dngSharp 0.2.3 |
+| done | A1 parallel 16-bit quantise | 1.1-1.5 s; before and after not compared | 16-bit output | yes | in dngSharp 0.2.3 |
 | 2 | C1 cheap PNG for AVIF | 1-2 s | AVIF output | pixels yes, check the file | small |
 | 3 | A2 8-bit quantise by table | 0.10-0.15 s | every 8-bit DNG | yes, after a full check | medium, upstream |
 | 4 | B1 blocked parallel turn | 0.1-0.2 s | turned files | yes | small |

@@ -69,8 +69,10 @@ looks at the free memory nor retries a failed file.
 
 These numbers are for 8-bit renders on the GPU, which its lock lets through one at a time. Since dngSharp 0.2.3 16-bit
 renders use the GPU, and this lock, too. Renders on the CPU have no such lock: those with `--gpu off`, without a device,
-or of files the GPU declines or fails on. Two of them can run at the same time, so such a batch is expected to need more
-memory, most of all at 16 bits. That is not measured; `--jobs 1` is the way to lower it.
+or of files the GPU declines or fails on, so two of them can run at the same time. Measured afterwards with 8 files of
+24 MP at 16 bits and `--xmp-develop` (`docs/16-bit-output-2026-12.md`), two at once: 30.2 s (25.5–38.1) and a peak of
+7.4 GB (6.9–11.3) on the CPU, 17.1 s (15.8–17.1) and 8.5 GB (8.1–9.2) on the GPU. One at a time took 54.2 s and 7.7 GB on
+the CPU (one run), 20.3 s and 8.6 GB on the GPU, so with these files `--jobs 1` did not clearly lower the peak.
 
 ## The GPU: no pool of pipelines
 
@@ -126,12 +128,10 @@ The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the co
 
 ## Not measured
 
-- 16-bit batches (`--bit-depth 16`): the images are twice the size. With `--gpu off` two renders also run at the same
-  time, the case expected to need the most memory.
+- 16-bit batches of files larger than 24 MP (`--bit-depth 16`); those of 24 MP are measured, see above.
 - The real change on the panoramas (see above), and machines with less memory: a batch of large files now peaks
   higher than before (`--jobs 1` converts one at a time again).
-- Batches rendered on the CPU: `--gpu off`, no device, or files the GPU declines, such as those with an HDR profile.
-  The render then competes for the same cores, so the gain from two at once may differ, and two renders hold
-  their memory at the same time.
-- Batches of other inputs, and the encoders that run an external tool (`jpegli`, `avif`, `jxl`), which now run two
-  processes at once.
+- Batches rendered on the CPU at 8 bits, and those of files the GPU declines, such as ones with an HDR profile. At 16
+  bits with `--gpu off` they are measured, see above.
+- Batches of other inputs, and of `jpegli`. Batches of 4 files to `avif` and `jxl`, with two encoder processes at once,
+  ran without errors at 16 bits; the encoders' memory was not measured.

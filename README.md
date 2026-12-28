@@ -472,10 +472,12 @@ When `<input>` contains `*` or `?`, every matching file is converted
 1.6 to 1.9 times the memory; use `--jobs 1` if large files run out of memory.
 Those batches rendered on the GPU, which takes one file at a time, at 8 bits.
 Renders on the CPU (`--gpu off`, no device, or files that fall back) do not
-wait for each other, so two can run at once and are expected to need more memory
-(not measured), most of all at `--bit-depth 16`; `--jobs 1` lowers it. See
-`docs/batch-performance-2026-12.md`. `--jobs` with a single file or with
-`benchmark` is an error, since both convert one at a time.
+wait for each other, so two can run at once. With 8 files of 24 MP at
+`--bit-depth 16` and `--xmp-develop`, two at once peaked at 6.9 to 11.3 GB on
+the CPU (25.5 to 38.1 s) and at 8.1 to 9.2 GB on the GPU (15.8 to 17.1 s). See
+`docs/batch-performance-2026-12.md` and `docs/16-bit-output-2026-12.md`.
+`--jobs` with a single file or with `benchmark` is an error, since both convert
+one at a time.
 
 `mige benchmark` converts each input to every built-in format, one conversion
 at a time, and prints the size and the whole conversion time (decode, render,
@@ -511,16 +513,16 @@ as many as the format holds, up to 16:
   non-DNG raws) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
   converted, to an 8-bit file, with a note that names it.
 - **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
-  the file, else on the CPU. On the seven samples of the parity tests the two
-  differ by at most 1 code of 65535.
+  the file, else on the CPU. On the 31 golden samples the two differ by at most
+  1 code of 65535, and by up to 59 on photos with develop settings.
 - **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
   with one note that lists them, and the others as in the table.
 - The colours are the same sRGB as at 8 bits; there is no wide gamut or HDR.
-- Checked so far on one 60 MP DNG: by their headers the PNG, TIFF and JPEG XL
-  are 16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1
-  code of the 8-bit render on the 30 rows compared. Not checked yet: 16-bit
-  develop renders and more real files, and the time and memory of 16-bit
-  conversions.
+- Measured (`docs/16-bit-output-2026-12.md`): reduced to 8 bits, a render is
+  within 1 code of the 8-bit one on the 31 golden samples. With strong develop
+  settings the two differ more (mean about 1 code, at most 16), because the
+  8-bit steps round each time. The colour render of a 24 MP file took 0.48 s on
+  the GPU and 1.40 s on the CPU, and its whole conversion to TIFF 3.1 s.
 
 ## Camera Raw settings
 

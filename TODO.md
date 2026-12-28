@@ -137,9 +137,10 @@ items), which the 266-file reference set does not have.
   exploratory runs, two at once on an instrumented build, gave 53 s and 24.6 GB
   against 64 s and 18.3 GB. `--jobs 1` converts one at a time. This is the
   optional last step (g) of Task 9 in
-  `docs/superpowers/plans/2026-12-27-16-bit-output.md`; the item stays open if
-  that step is skipped. A batch rendered on the CPU (`--gpu off`) is measured in
-  its step e, with 24 MP files at 16 bits.
+  `docs/superpowers/plans/2026-12-27-16-bit-output.md`; it was not run
+  with steps a to f, so the item stays open. A batch rendered on the CPU
+  (`--gpu off`) is measured, with 24 MP files at 16 bits: two at once peaked at
+  6.9 to 11.3 GB (`docs/16-bit-output-2026-12.md`).
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
@@ -177,7 +178,7 @@ items), which the 266-file reference set does not have.
     has the inventory, 21 opportunities with estimated gains, and a measurement
     plan (M0 to M7). Nothing is timed yet; that waits until the PC is stable.
     Best candidates by estimate, all bit-identical if the checks hold: a
-    parallel 16-bit quantise (shipped in dngSharp 0.2.3, gain not measured) and a
+    parallel 16-bit quantise (shipped in dngSharp 0.2.3; before and after not compared) and a
     threshold table for the 8-bit one (both dngSharp), a barely compressed temporary PNG for AVIF, a blocked parallel
     turn, and a parallel white-balance pass. After the timings, each one that
     saves enough becomes its own item.
@@ -198,24 +199,14 @@ items), which the 266-file reference set does not have.
 
 ## 4. Output model and CLI
 
-- [ ] **16-bit output.** Implemented: `--bit-depth 16` renders DNGs at 16 bits
-  (on the GPU like 8-bit since dngSharp 0.2.3) and writes PNG, TIFF and JPEG XL at 16 bits and AVIF at 12; 8-bit
-  sources are converted with a note (user decisions, 2026-12-27). Open until it
-  is verified (Task 9 of `docs/superpowers/plans/2026-12-27-16-bit-output.md`,
-  heavy runs, when the PC is ready). Checked on one 60 MP DNG
-  (`01_jxl_linear_raw_integer`): by their headers the PNG, TIFF and JPEG XL are
-  16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is within 1 code of
-  the 8-bit GPU render on 30 rows. Still to do, steps a to f of Task 9:
-  - the full test gate, once, with 0 skipped;
-  - 8-bit TIFFs byte-identical to `39ba577`: the 31 golden samples plain on the
-    CPU, and five on the GPU with `--set` values that turn on every post step
-    but the channel curves (72 conversions; the option list is in the plan);
-  - 16-bit against 8-bit on the CPU, and 16-bit on the GPU against the CPU: the
-    31 samples plain, the same five with the same settings;
-  - 8-bit speed against `39ba577` on one 24 MP file with develop;
-  - a 16-bit batch of 8 files of 24 MP on the GPU at `--jobs 1` and `2`, and with
-    `--gpu off` at `--jobs 2`: equal hashes on the GPU, time and peak memory;
-  - small `--jobs 2` batches to AVIF and JPEG XL at 16 bits.
+- [x] **16-bit output.** `--bit-depth 16` renders DNGs at 16 bits (on the GPU
+  like 8-bit since dngSharp 0.2.3) and writes PNG, TIFF and JPEG XL at 16 bits
+  and AVIF at 12; 8-bit sources are converted with a note (user decisions,
+  2026-12-27). Verified, steps a to f of Task 9 of
+  `docs/superpowers/plans/2026-12-27-16-bit-output.md`: 8-bit TIFFs are
+  byte-identical to `39ba577` and not slower, and GPU and CPU are within 1 code
+  of 65535 on the 31 golden samples. Results, with batch time and memory:
+  `docs/16-bit-output-2026-12.md`. Step g is the batch item in section 3.
 - [ ] **16-bit LibRaw raws** (the cheapest next source): `dcraw_emu -6` writes
   16-bit output; `ReadPpm` would have to accept maxval 65535, big-endian.
 - [ ] **16-bit PNG input, and HEIC over 8 bits:** `SkiaImageReader` needs a
