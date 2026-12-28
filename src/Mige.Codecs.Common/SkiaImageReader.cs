@@ -26,44 +26,67 @@ public static class SkiaImageReader
     {
         // SKBitmap.Decode ignores the orientation; only the codec knows it.
         using var codec = SKCodec.Create(stream);
-        using var decoded = (codec is null ? null : SKBitmap.Decode(codec))
+        using var rgba = (codec is null ? null : DecodeToRgba(codec))
             ?? throw new MigeConversionException("SkiaSharp could not decode the image data (unrecognized or corrupt file).");
 
-        int width = decoded.Width;
-        int height = decoded.Height;
-
-        // Normalize to a known 4-bytes/pixel layout (RGBA8888) regardless of
-        // what color type the source decoder produced, so the pixel buffer
-        // below can be read with simple fixed-stride pointer arithmetic
-        // instead of the much slower per-pixel GetPixel()/SKColor path.
-        var rgbaInfo = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        using var rgba = new SKBitmap(rgbaInfo);
-        using (var canvas = new SKCanvas(rgba))
-        {
-            canvas.DrawBitmap(decoded, 0, 0, new SKSamplingOptions(), paint: null);
-        }
-
+        int width = rgba.Width;
+        int height = rgba.Height;
         SKEncodedOrigin origin = applyOrientation ? codec!.EncodedOrigin : SKEncodedOrigin.TopLeft;
         var (first, stepX, stepY) = Placement(origin, width, height);
         var rgbBytes = new byte[width * height * 3];
         unsafe
         {
             byte* src = (byte*)rgba.GetPixels().ToPointer();
-            int srcIdx = 0;
             for (int y = 0; y < height; y++)
             {
+                var row = new ReadOnlySpan<byte>(src + (long)y * rgba.RowBytes, width * 4);
                 int dstIdx = (first + y * stepY) * 3;
-                for (int x = 0; x < width; x++, srcIdx += 4, dstIdx += stepX * 3)
+                if (stepX == 1)
                 {
-                    rgbBytes[dstIdx] = src[srcIdx];
-                    rgbBytes[dstIdx + 1] = src[srcIdx + 1];
-                    rgbBytes[dstIdx + 2] = src[srcIdx + 2];
+                    PixelPacking.RgbaToRgb(row, rgbBytes.AsSpan(dstIdx, width * 3));
+                    continue;
+                }
+
+                for (int srcIdx = 0; srcIdx < row.Length; srcIdx += 4, dstIdx += stepX * 3)
+                {
+                    rgbBytes[dstIdx] = row[srcIdx];
+                    rgbBytes[dstIdx + 1] = row[srcIdx + 1];
+                    rgbBytes[dstIdx + 2] = row[srcIdx + 2];
                 }
             }
         }
 
         bool sideways = origin >= SKEncodedOrigin.LeftTop; // 5 to 8 swap the sides
         return sideways ? new DecodedImage(height, width, rgbBytes) : new DecodedImage(width, height, rgbBytes);
+    }
+
+    /// <summary>The image as stored, in 4 bytes per pixel, R, G, B and alpha, whatever its own layout; null on failure.</summary>
+    private static SKBitmap? DecodeToRgba(SKCodec codec)
+    {
+        SKImageInfo stored = codec.Info;
+        var info = new SKImageInfo(stored.Width, stored.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+
+        // The usual photo: Skia's decoder writes this layout itself. No colour space, as in SKBitmap.Decode,
+        // so the numbers of the file stay as they are.
+        if (stored.AlphaType == SKAlphaType.Opaque && stored.ColorType == SKImageInfo.PlatformColorType)
+        {
+            var direct = new SKBitmap(info.WithAlphaType(SKAlphaType.Opaque));
+            if (codec.GetPixels(direct.Info, direct.GetPixels()) is SKCodecResult.Success or SKCodecResult.IncompleteInput)
+            {
+                return direct;
+            }
+
+            direct.Dispose();
+            return null;
+        }
+
+        // Transparency is multiplied into the colours and divided out again, which rounds; the other layouts are rare.
+        using var decoded = SKBitmap.Decode(codec);
+        if (decoded is null) return null;
+        var rgba = new SKBitmap(info);
+        using var canvas = new SKCanvas(rgba);
+        canvas.DrawBitmap(decoded, 0, 0, new SKSamplingOptions(), paint: null);
+        return rgba;
     }
 
     /// <summary>
