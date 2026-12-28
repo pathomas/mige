@@ -139,7 +139,8 @@ items), which the 266-file reference set does not have.
   A 23 MP image to AVIF: 5.45 -> 3.98 s, at 16 bits 8.04 -> 6.32 s.
 - [x] Read JPEG, PNG and WebP straight into RGBA: [#13](https://github.com/pathomas/mige/issues/13).
   Opaque images of 23 MP: JPEG 495 -> 324 ms, PNG 420 -> 244, WebP 568 -> 397.
-- [ ] Turn the image in parallel blocks: [#14](https://github.com/pathomas/mige/issues/14)
+- [x] Turn the image in parallel blocks: [#14](https://github.com/pathomas/mige/issues/14).
+  24 MP, by 90 degrees, 8 and 16 bits: 333 -> 18 and 381 -> 33 ms, turned files only.
 - [ ] Guided filter: less memory traffic: [#15](https://github.com/pathomas/mige/issues/15)
 - [ ] White-balance gains in one parallel vector pass: [#16](https://github.com/pathomas/mige/issues/16)
 - [x] heif-dec: low PNG compression, and pass the source path instead of a copy: [#17](https://github.com/pathomas/mige/issues/17).

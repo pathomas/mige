@@ -71,9 +71,12 @@ in it (read other versions with `git show <tag>:<path>`).
 
 `DngImageDecoder` must render through dngSharp's public `DngRenderer`
 (`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8`, or
-`RenderRgb16` of either for 16-bit output → `OrientedImage.Rotate`), not by
+`RenderRgb16` of either for 16-bit output), not by
 re-wiring dngSharp's pipeline stages itself:
-`DngRenderer` is what dngSharp validates against native `dng_validate`. To
+`DngRenderer` is what dngSharp validates against native `dng_validate`. Mige
+turns the rendered image upright itself (`ImageTurn`, both depths, in parallel);
+`ImageTurnTests` compares it with dngSharp's `OrientedImage.Rotate` for every
+orientation. To
 check a change, run `dotnet test Mige.slnx` with the dngSharp checkout
 present: it renders the 31 golden samples (14 DNG SDK + 17 synthetic) on the CPU
 and (with a device) the GPU and diffs both against dngSharp's native renders

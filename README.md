@@ -81,7 +81,7 @@ demosaic, crop, transparency and semantic masks; CPU) →
 `IRenderBackend.RenderRgb8` (camera profile, exposure ramp, tone curve, look
 tables, gain map, RGB tables; GPU when available, else
 `DngRenderer.RenderRgb8` on the CPU; `RenderRgb16` on either when 16 bits are
-asked for) → `OrientedImage.Rotate` (upright for
+asked for) → `ImageTurn` (Mige's own, upright for
 the Orientation tag or its XMP fallback).
 
 When 16 bits are asked for, the post-render steps work on 16-bit samples too.
