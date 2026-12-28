@@ -81,7 +81,7 @@ public sealed class ExifOrientationTests
     }
 
     // What the reader returned before it knew of orientations: the pixels as they are stored.
-    private static DecodedImage Plain(byte[] file)
+    internal static DecodedImage Plain(byte[] file)
     {
         using var decoded = SKBitmap.Decode(new MemoryStream(file));
         using var rgba = new SKBitmap(new SKImageInfo(decoded.Width, decoded.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
@@ -89,7 +89,7 @@ public sealed class ExifOrientationTests
         return new DecodedImage(decoded.Width, decoded.Height, [.. rgba.Bytes.Where((_, i) => i % 4 != 3)]);
     }
 
-    private static DecodedImage Turned(DecodedImage image, int orientation)
+    internal static DecodedImage Turned(DecodedImage image, int orientation)
     {
         if (orientation >= 5) image = Map(image, image.Height, image.Width, (x, y) => (y, x)); // rows become columns
         int w = image.Width, h = image.Height;
@@ -113,7 +113,7 @@ public sealed class ExifOrientationTests
         return new DecodedImage(width, height, [.. pixels]);
     }
 
-    private sealed class ForwardOnly(byte[] data) : MemoryStream(data)
+    internal sealed class ForwardOnly(byte[] data) : MemoryStream(data)
     {
         public override bool CanSeek => false;
         public override long Length => throw new NotSupportedException();

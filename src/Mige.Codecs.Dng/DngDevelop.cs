@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using DngSharp.Dng.Sdk.Container;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Primitives;
@@ -103,29 +102,19 @@ public static class DngDevelop
         {
             ushort[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
                 static (b, n, s) => b.RenderRgb16(n, s), static (n, s) => DngRenderer.RenderRgb16(n, s));
-            if (turn) (rgb, width, height) = Rotate16(rgb, width, height, orientation);
+            if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
         else
         {
             byte[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
                 static (b, n, s) => b.RenderRgb8(n, s), static (n, s) => DngRenderer.RenderRgb8(n, s));
-            if (turn) (rgb, width, height) = OrientedImage.Rotate(rgb, width, height, 3, orientation);
+            if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
 
         // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
         return ApplyPostSteps(image, plan.PostSteps, note);
-    }
-
-    /// <summary>
-    /// <see cref="OrientedImage.Rotate"/> for interleaved 16-bit RGB. That method moves whole pixels of any number
-    /// of one-byte planes, so each pixel goes through it as 6 planes, with its bytes left in memory order.
-    /// </summary>
-    internal static (ushort[] Pixels, int Width, int Height) Rotate16(ReadOnlySpan<ushort> pixels, int width, int height, DngOrientation orientation)
-    {
-        var (bytes, turnedWidth, turnedHeight) = OrientedImage.Rotate(MemoryMarshal.AsBytes(pixels), width, height, 6, orientation);
-        return (MemoryMarshal.Cast<byte, ushort>(bytes).ToArray(), turnedWidth, turnedHeight);
     }
 
     /// <summary>The plan <see cref="Render"/> executes: <paramref name="settings"/> with the overrides on top.</summary>

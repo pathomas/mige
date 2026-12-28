@@ -16,7 +16,7 @@ namespace Mige.Codecs.Avif;
 /// <see cref="AvifEncLocator"/> for how it's located. <c>avifenc</c> doesn't
 /// accept raw PPM input, so the <see cref="DecodedImage"/> is first encoded
 /// to a temporary PNG (via <see cref="PngImageEncoder"/>, one of avifenc's
-/// supported input formats) before being handed to <c>avifenc</c>. A 16-bit
+/// supported input formats, here hardly compressed) before being handed to <c>avifenc</c>. A 16-bit
 /// image gives a 16-bit PNG, which is written at 12 bits, AVIF's limit.
 /// </remarks>
 public sealed class AvifImageEncoder : IImageEncoder
@@ -39,7 +39,7 @@ public sealed class AvifImageEncoder : IImageEncoder
         string avifPath = Path.Combine(Path.GetTempPath(), $"mige-avif-{Guid.NewGuid():N}.avif");
         try
         {
-            File.WriteAllBytes(pngPath, PngEncoder.Encode(image, options));
+            File.WriteAllBytes(pngPath, PngEncoder.EncodeTemporary(image));
             RunAvifenc(avifenc, Arguments(pngPath, avifPath, options, image.BitDepth));
             return File.ReadAllBytes(avifPath);
         }

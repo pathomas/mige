@@ -81,7 +81,7 @@ demosaic, crop, transparency and semantic masks; CPU) →
 `IRenderBackend.RenderRgb8` (camera profile, exposure ramp, tone curve, look
 tables, gain map, RGB tables; GPU when available, else
 `DngRenderer.RenderRgb8` on the CPU; `RenderRgb16` on either when 16 bits are
-asked for) → `OrientedImage.Rotate` (upright for
+asked for) → `ImageTurn` (Mige's own, upright for
 the Orientation tag or its XMP fallback).
 
 When 16 bits are asked for, the post-render steps work on 16-bit samples too.
@@ -135,8 +135,9 @@ mige doesn't build or bundle LibRaw in-repo — see **"Getting LibRaw"** below
 for how a `dcraw_emu` binary is fetched/built, and where
 `DcrawEmuLocator.Resolve()` looks for it (an explicit override, the
 `MIGE_DCRAW_EMU_PATH` environment variable, `PATH`, then
-`tools\libraw\<rid>\` at the repo root). The input RAW file is copied to a
-temp file, decoded via `dcraw_emu -w -Z <out.ppm>` (camera white balance,
+`tools\libraw\<rid>\` at the repo root). The input RAW file is
+decoded via `dcraw_emu -w -Z <out.ppm>` (a temp copy of it when the input is a
+stream or its path is not plain ASCII; camera white balance,
 default sRGB rendering, 8-bit output), and the resulting binary PPM (P6) is
 parsed directly into an RGB24 `DecodedImage`. Decoding fails with a clear
 `LibRawNotAvailableException`/`MigeConversionException` if `dcraw_emu` can't
@@ -188,10 +189,14 @@ development with C++" workload; on Linux/macOS, `autoconf`/`automake`/
 `ftyp` box for `heic`/`heix`/`hevc`/`hevx`/`heim`/`heis`/`mif1`/`msf1` brands)
 and decodes via [libheif](https://github.com/strukturag/libheif)'s `heif-dec`
 sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
-→ temp file → `heif-dec <in> <out.png>` → PNG bytes →
+(a temp copy when it is a stream or its path is not plain ASCII) →
+`heif-dec --png-compression-level 0 <in> <out.png>` → PNG bytes →
 `Mige.Codecs.Common.SkiaImageReader.DecodeToRgb24` (a small shared SkiaSharp
 helper) → RGB24 `DecodedImage`. `heif-dec` turns the image as the file says, so
 an EXIF orientation is not applied a second time.
+
+A file that holds several images is refused, since mige cannot tell which one
+is meant ([#30](https://github.com/pathomas/mige/issues/30)).
 
 **This codec is decode-only, on purpose.** HEIC *encoding* needs the x265
 HEVC encoder (GPL-2.0-or-later); to keep mige's dependency licensing

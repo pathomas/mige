@@ -1,54 +1,114 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using Mige.Codecs.Dng.Develop.Post;
 
 namespace Mige.Codecs.Dng.Develop.Detail;
 
 /// <summary>He et al.'s guided filter on float planes (row-major, width × height).</summary>
+/// <remarks>
+/// A box mean is a pass along the rows, then one down the columns. To read and write the planes less often, each pass
+/// takes two planes at once, and the arithmetic between two box means is done row by row inside the passes: the
+/// products i·p before the row means, the slope and the last step after the column means. Every intermediate value is
+/// still rounded to float, and every sum adds in the same order, as if each step had a pass of its own; that keeps the
+/// result the same to the bit (<c>ReferenceGuidedFilter</c> in the tests is that plain form).
+/// </remarks>
 public static class GuidedFilter
 {
-    // Columns handed to one worker of the vertical pass, so that it reads memory row by row.
-    private const int Strip = 64;
+    // The most and the fewest columns handed to one worker of the vertical pass: see StripWidth.
+    private const int MaxStrip = 512, MinStrip = 64;
+
+    // For the methods that work on a row or a part of one: optimised from the first call. The runtime would otherwise
+    // start them unoptimised, and a command that converts one photo would spend much of its filter in that code.
+    private const MethodImplOptions Kernel = MethodImplOptions.AggressiveOptimization;
 
     /// <summary>
-    /// <paramref name="input"/> smoothed while keeping the edges of <paramref name="guide"/>. Windows are
-    /// squares of side 2·<paramref name="radius"/>+1, clipped to the image; the cost does not depend on the
-    /// radius. <paramref name="epsilon"/> is the regulariser (a luma variance); larger smooths more edges.
+    /// <paramref name="input"/> smoothed while keeping the edges of <paramref name="guide"/>, in a new array. Windows
+    /// are squares of side 2·<paramref name="radius"/>+1, clipped to the image; the cost does not depend on the
+    /// radius. <paramref name="epsilon"/> is the regulariser (a luma variance); larger smooths more edges. With the
+    /// same array as guide and input, two of the six box means are not needed.
     /// </summary>
-    public static float[] Apply(ReadOnlySpan<float> guide, ReadOnlySpan<float> input, int width, int height,
-        int radius, float epsilon)
+    public static float[] Apply(float[] guide, float[] input, int width, int height, int radius, float epsilon) =>
+        Apply(guide, input, width, height, radius, epsilon, StripWidth(width));
+
+    // strip: the columns handed to one worker of the vertical pass, which the tests set. It changes no bit.
+    internal static float[] Apply(float[] guide, float[] input, int width, int height, int radius, float epsilon, int strip)
     {
         Check(guide.Length, input.Length, width, height, radius, epsilon);
-        if (radius == 0 || input.Length == 0) return input.ToArray();
-        // The same memory: the guide's mean and variance are those of the input, so 2 of the 6 box filters go.
-        if (guide == input) return FilterSelf(guide.ToArray(), width, height, radius, epsilon);
+        if (radius == 0 || input.Length == 0) return (float[])input.Clone();
+        radius = ClampRadius(radius, width, height);
 
-        // Filter returns neither copy (its result is a buffer of its own), so both are lent.
-        float[] i = Lend(guide), p = Lend(input);
-        float[] result = Filter(i, [p], width, height, radius, epsilon)[0];
-        PlaneScratch.Return(i);
-        PlaneScratch.Return(p);
-        return result;
+        // a becomes the result, so it is not lent.
+        var a = GC.AllocateUninitializedArray<float>(input.Length);
+        var b = PlaneScratch.Rent(input.Length);
+        var rows1 = PlaneScratch.Rent(input.Length);
+        var rows2 = PlaneScratch.Rent(input.Length);
+        if (ReferenceEquals(guide, input))
+        {
+            // mean_p is mean_I and corr_Ip is corr_I.
+            RowMeansWithProduct(guide, guide, rows1, rows2, width, height, radius);
+            ColumnMeans(rows1, rows2, width, height, radius, strip, (n, meanI, corrI) =>
+                Slopes(meanI, corrI, meanI, corrI, epsilon, a.AsSpan(n, meanI.Length), b.AsSpan(n, meanI.Length)));
+        }
+        else
+        {
+            var meanI = PlaneScratch.Rent(input.Length);
+            var corrI = PlaneScratch.Rent(input.Length);
+            GuideMeans(guide, meanI, corrI, rows1, rows2, width, height, radius, strip);
+            InputSlopes(guide, input, meanI, corrI, a, b, rows1, rows2, width, height, radius, epsilon, strip);
+            PlaneScratch.Return(meanI);
+            PlaneScratch.Return(corrI);
+        }
+
+        Join(guide, a, b, a, rows1, rows2, width, height, radius, strip);
+        PlaneScratch.Return(b);
+        PlaneScratch.Return(rows1);
+        PlaneScratch.Return(rows2);
+        return a;
     }
 
-    private static float[] Lend(ReadOnlySpan<float> plane)
-    {
-        float[] copy = PlaneScratch.Rent(plane.Length);
-        plane.CopyTo(copy);
-        return copy;
-    }
+    /// <summary>
+    /// The filter applied to two inputs with one guide, whose mean and variance are then computed once. To spare
+    /// memory on large images each result takes the place of its input; the guide is only read. So the three must be
+    /// different arrays.
+    /// </summary>
+    /// <exception cref="ArgumentException">Two of the three are the same array.</exception>
+    internal static void ApplyPairInPlace(float[] guide, float[] first, float[] second, int width, int height,
+        int radius, float epsilon) =>
+        ApplyPairInPlace(guide, first, second, width, height, radius, epsilon, StripWidth(width));
 
-    // Apply to two inputs with one guide, whose mean and variance are then computed once. Nothing is copied,
-    // to spare memory on large images: the guide is only read, but first and second are used as work buffers,
-    // so the caller must use only the returned arrays (at radius 0 they are first and second themselves).
-    internal static (float[] First, float[] Second) ApplyPair(float[] guide, float[] first, float[] second,
-        int width, int height, int radius, float epsilon)
+    // strip: as for Apply.
+    internal static void ApplyPairInPlace(float[] guide, float[] first, float[] second, int width, int height,
+        int radius, float epsilon, int strip)
     {
+        if (ReferenceEquals(guide, first) || ReferenceEquals(guide, second) || ReferenceEquals(first, second))
+        {
+            throw new ArgumentException("the guide and the two inputs must be different arrays");
+        }
+
         Check(guide.Length, first.Length, width, height, radius, epsilon);
         Plane.CheckLength(second.Length, width, height, nameof(second));
-        if (radius == 0 || first.Length == 0) return (first, second);
+        if (radius == 0 || first.Length == 0) return;
+        radius = ClampRadius(radius, width, height);
 
-        var results = Filter(guide, [first, second], width, height, radius, epsilon);
-        return (results[0], results[1]);
+        var meanI = PlaneScratch.Rent(guide.Length);
+        var corrI = PlaneScratch.Rent(guide.Length);
+        var a = PlaneScratch.Rent(guide.Length);
+        var rows1 = PlaneScratch.Rent(guide.Length);
+        var rows2 = PlaneScratch.Rent(guide.Length);
+        GuideMeans(guide, meanI, corrI, rows1, rows2, width, height, radius, strip);
+        foreach (float[] plane in (ReadOnlySpan<float[]>)[first, second])
+        {
+            // The input is not read after its row means, so b and then the result take its place.
+            InputSlopes(guide, plane, meanI, corrI, a, plane, rows1, rows2, width, height, radius, epsilon, strip);
+            Join(guide, a, plane, plane, rows1, rows2, width, height, radius, strip);
+        }
+
+        PlaneScratch.Return(meanI);
+        PlaneScratch.Return(corrI);
+        PlaneScratch.Return(a);
+        PlaneScratch.Return(rows1);
+        PlaneScratch.Return(rows2);
     }
 
     private static void Check(int guide, int input, int width, int height, int radius, float epsilon)
@@ -62,205 +122,239 @@ public static class GuidedFilter
         }
     }
 
-    // The guide is only read; the inputs' buffers are overwritten.
-    private static float[][] Filter(float[] i, float[][] inputs, int width, int height, int radius, float epsilon)
+    // A wider window than the image covers nothing more, and this keeps x + radius from overflowing.
+    private static int ClampRadius(int radius, int width, int height) => Math.Min(radius, Math.Max(width, height));
+
+    // mean_I and corr_I: the box means of i and of i·i.
+    private static void GuideMeans(float[] i, float[] meanI, float[] corrI, float[] rows1, float[] rows2,
+        int width, int height, int radius, int strip)
     {
-        // A wider window than the image covers nothing more, and this keeps x + radius from overflowing.
-        radius = Math.Min(radius, Math.Max(width, height));
-
-        // temp, meanI and corrI stay here, so they are lent; corrIp becomes a result.
-        var temp = PlaneScratch.Rent(i.Length);
-        var meanI = PlaneScratch.Rent(i.Length);
-        Array.Copy(i, meanI, i.Length);
-        var corrI = PlaneScratch.Rent(i.Length);
-        Parallel.For(0, height, y =>
+        RowMeansWithProduct(i, i, rows1, rows2, width, height, radius);
+        ColumnMeans(rows1, rows2, width, height, radius, strip, (n, mean, corr) =>
         {
-            for (int n = y * width, end = n + width; n < end; n++) corrI[n] = i[n] * i[n];
+            mean.CopyTo(meanI.AsSpan(n));
+            corr.CopyTo(corrI.AsSpan(n));
         });
-        Box(meanI, temp, width, height, radius);
-        Box(corrI, temp, width, height, radius);
+    }
 
-        var results = new float[inputs.Length][];
-        for (int k = 0; k < inputs.Length; k++)
+    // a and b of the input p. b may be p itself.
+    private static void InputSlopes(float[] i, float[] p, float[] meanI, float[] corrI, float[] a, float[] b,
+        float[] rows1, float[] rows2, int width, int height, int radius, float epsilon, int strip)
+    {
+        RowMeansWithProduct(i, p, rows1, rows2, width, height, radius);
+        ColumnMeans(rows1, rows2, width, height, radius, strip, (n, meanP, corrIp) =>
         {
-            float[] p = inputs[k];
-            var corrIp = GC.AllocateUninitializedArray<float>(i.Length);
-            Parallel.For(0, height, y =>
-            {
-                for (int n = y * width, end = n + width; n < end; n++) corrIp[n] = i[n] * p[n];
-            });
+            int length = meanP.Length;
+            Slopes(meanI.AsSpan(n, length), corrI.AsSpan(n, length), meanP, corrIp, epsilon,
+                a.AsSpan(n, length), b.AsSpan(n, length));
+        });
+    }
 
-            var meanP = p; // p is not read again, so its mean takes its buffer
-            Box(meanP, temp, width, height, radius);
-            Box(corrIp, temp, width, height, radius);
+    // The result: the box mean of a, times i, plus the box mean of b. It may take the place of a or of b.
+    private static void Join(float[] i, float[] a, float[] b, float[] result, float[] rows1, float[] rows2,
+        int width, int height, int radius, int strip)
+    {
+        Parallel.For(0, height, y =>
+            RowMeans(a.AsSpan(y * width, width), b.AsSpan(y * width, width),
+                rows1.AsSpan(y * width, width), rows2.AsSpan(y * width, width), radius));
+        ColumnMeans(rows1, rows2, width, height, radius, strip, (n, meanA, meanB) =>
+            MultiplyAdd(meanA, i.AsSpan(n, meanA.Length), meanB, result.AsSpan(n, meanA.Length)));
+    }
 
-            // a takes corr_Ip's buffer and b takes mean_p's.
-            float[] a = corrIp, b = meanP;
-            Parallel.For(0, height, y =>
-            {
-                for (int n = y * width, end = n + width; n < end; n++)
-                {
-                    double mean = meanI[n];
-                    double variance = Math.Max(0, corrI[n] - mean * mean); // rounding can take it below 0
-                    double slope = (corrIp[n] - mean * meanP[n]) / (variance + epsilon);
-                    b[n] = (float)(meanP[n] - slope * mean);
-                    a[n] = (float)slope;
-                }
-            });
-
-            Box(a, temp, width, height, radius);
-            Box(b, temp, width, height, radius);
-
-            // The result takes a's buffer.
-            Parallel.For(0, height, y =>
-            {
-                for (int n = y * width, end = n + width; n < end; n++) a[n] = a[n] * i[n] + b[n];
-            });
-            results[k] = a;
+    // a·i + b, rounded after the product and after the sum.
+    [MethodImpl(Kernel)]
+    private static void MultiplyAdd(ReadOnlySpan<float> a, ReadOnlySpan<float> i, ReadOnlySpan<float> b, Span<float> result)
+    {
+        int n = 0;
+        for (; n <= result.Length - Vector<float>.Count; n += Vector<float>.Count)
+        {
+            (new Vector<float>(a[n..]) * new Vector<float>(i[n..]) + new Vector<float>(b[n..])).CopyTo(result[n..]);
         }
 
-        PlaneScratch.Return(temp);
-        PlaneScratch.Return(meanI);
-        PlaneScratch.Return(corrI);
-        return results;
+        for (; n < result.Length; n++) result[n] = a[n] * i[n] + b[n];
     }
 
-    // Filter with the input as its own guide, with the same float operations in the same order, so the result
-    // is the same to the bit: mean_p is mean_I and corr_Ip is corr_I. i is overwritten by the result.
-    private static float[] FilterSelf(float[] i, int width, int height, int radius, float epsilon)
+    // The line p = a·i + b that fits each window best, in double.
+    [MethodImpl(Kernel)]
+    private static void Slopes(ReadOnlySpan<float> meanI, ReadOnlySpan<float> corrI, ReadOnlySpan<float> meanP,
+        ReadOnlySpan<float> corrIp, float epsilon, Span<float> a, Span<float> b)
     {
-        radius = Math.Min(radius, Math.Max(width, height));
-
-        // Lent: the result is i itself, and a and b, in corr_I's and mean_I's buffers, are last read below.
-        var temp = PlaneScratch.Rent(i.Length);
-        var meanI = PlaneScratch.Rent(i.Length);
-        var corrI = PlaneScratch.Rent(i.Length);
-        Parallel.For(0, height, y =>
+        int n = 0;
+        for (; n <= a.Length - Vector<float>.Count; n += Vector<float>.Count)
         {
-            for (int n = y * width, end = n + width; n < end; n++)
-            {
-                float v = i[n];
-                meanI[n] = v;
-                corrI[n] = v * v;
-            }
-        });
-        Box(meanI, temp, width, height, radius);
-        Box(corrI, temp, width, height, radius);
+            Vector.Widen(new Vector<float>(meanI[n..]), out var meanLow, out var meanHigh);
+            Vector.Widen(new Vector<float>(corrI[n..]), out var corrLow, out var corrHigh);
+            Vector.Widen(new Vector<float>(meanP[n..]), out var meanPLow, out var meanPHigh);
+            Vector.Widen(new Vector<float>(corrIp[n..]), out var corrIpLow, out var corrIpHigh);
+            var slopeLow = Slope(meanLow, corrLow, meanPLow, corrIpLow, epsilon);
+            var slopeHigh = Slope(meanHigh, corrHigh, meanPHigh, corrIpHigh, epsilon);
+            Vector.Narrow(slopeLow, slopeHigh).CopyTo(a[n..]);
+            Vector.Narrow(meanPLow - slopeLow * meanLow, meanPHigh - slopeHigh * meanHigh).CopyTo(b[n..]);
+        }
 
-        // a takes corr_I's buffer and b takes mean_I's; each value is read before it is overwritten.
-        float[] a = corrI, b = meanI;
-        Parallel.For(0, height, y =>
+        for (; n < a.Length; n++)
         {
-            for (int n = y * width, end = n + width; n < end; n++)
-            {
-                double mean = meanI[n];
-                double variance = Math.Max(0, corrI[n] - mean * mean);
-                double slope = (corrI[n] - mean * meanI[n]) / (variance + epsilon);
-                b[n] = (float)(meanI[n] - slope * mean);
-                a[n] = (float)slope;
-            }
-        });
-
-        Box(a, temp, width, height, radius);
-        Box(b, temp, width, height, radius);
-
-        Parallel.For(0, height, y =>
-        {
-            for (int n = y * width, end = n + width; n < end; n++) i[n] = a[n] * i[n] + b[n];
-        });
-        PlaneScratch.Return(temp);
-        PlaneScratch.Return(meanI);
-        PlaneScratch.Return(corrI);
-        return i;
+            double mean = meanI[n];
+            double variance = Math.Max(0, corrI[n] - mean * mean); // rounding can take it below 0
+            double slope = (corrIp[n] - mean * meanP[n]) / (variance + epsilon);
+            a[n] = (float)slope;
+            b[n] = (float)(meanP[n] - slope * mean);
+        }
     }
 
-    // Replaces each value by the mean of its clipped window: running sums in double along the rows, then
-    // down the columns. A clipped window is a rectangle, so the mean of the row means is its mean.
-    // The inner loops index arrays and call nothing, which keeps them fast in a Debug build too.
-    private static void Box(float[] plane, float[] temp, int width, int height, int radius)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector<double> Slope(Vector<double> meanI, Vector<double> corrI, Vector<double> meanP,
+        Vector<double> corrIp, double epsilon)
     {
-        Parallel.For(0, height, y =>
+        var variance = Vector.Max(Vector<double>.Zero, corrI - meanI * meanI);
+        return (corrIp - meanI * meanP) / (variance + new Vector<double>(epsilon));
+    }
+
+    // The row means of p into rows1 and those of i·p into rows2.
+    private static void RowMeansWithProduct(float[] i, float[] p, float[] rows1, float[] rows2,
+        int width, int height, int radius)
+    {
+        // Each worker keeps its row of products for all the rows it is given.
+        Parallel.For(0, height, () => new float[width], (y, _, product) =>
         {
-            int row = y * width;
-            double sum = 0;
-            for (int x = 0, end = Math.Min(radius, width); x < end; x++) sum += plane[row + x];
+            var input = p.AsSpan(y * width, width);
+            Multiply(i.AsSpan(y * width, width), input, product);
+            RowMeans(input, product, rows1.AsSpan(y * width, width), rows2.AsSpan(y * width, width), radius);
+            return product;
+        }, _ => { });
+    }
 
-            // Between the borders the window is whole: one value enters, one leaves.
-            int first = Math.Min(radius + 1, width), last = Math.Max(first, width - radius);
-            for (int x = 0; x < first; x++) Step(x);
-            double whole = 2 * radius + 1;
-            for (int n = row + first, end = row + last; n < end; n++)
-            {
-                sum += plane[n + radius];
-                sum -= plane[n - radius - 1];
-                temp[n] = (float)(sum / whole);
-            }
-
-            for (int x = last; x < width; x++) Step(x);
-
-            void Step(int x)
-            {
-                if (x + radius < width) sum += plane[row + x + radius];
-                if (x - radius - 1 >= 0) sum -= plane[row + x - radius - 1];
-                int count = Math.Min(width - 1, x + radius) - Math.Max(0, x - radius) + 1;
-                temp[row + x] = (float)(sum / count);
-            }
-        });
-
-        Parallel.For(0, (width + Strip - 1) / Strip, strip =>
+    [MethodImpl(Kernel)]
+    private static void Multiply(ReadOnlySpan<float> x, ReadOnlySpan<float> y, Span<float> product)
+    {
+        int n = 0;
+        for (; n <= product.Length - Vector<float>.Count; n += Vector<float>.Count)
         {
-            int x0 = strip * Strip, columns = Math.Min(Strip, width - x0);
-            int floats = Vector<float>.Count, doubles = Vector<double>.Count;
-            var sums = new double[columns];
+            (new Vector<float>(x[n..]) * new Vector<float>(y[n..])).CopyTo(product[n..]);
+        }
+
+        for (; n < product.Length; n++) product[n] = x[n] * y[n];
+    }
+
+    // One row of two planes: the mean of each value's window, clipped to the row, from running sums in double. The two
+    // sums share a vector: each addition waits for the one before, so a second sum beside the first costs little.
+    [MethodImpl(Kernel)]
+    private static void RowMeans(ReadOnlySpan<float> row1, ReadOnlySpan<float> row2, Span<float> means1,
+        Span<float> means2, int radius)
+    {
+        int width = row1.Length;
+        var sums = Vector128<double>.Zero;
+        for (int x = 0, end = Math.Min(radius, width); x < end; x++) sums += Both(row1[x], row2[x]);
+
+        // Between the borders the window is whole: one value enters, one leaves.
+        int first = Math.Min(radius + 1, width), last = Math.Max(first, width - radius);
+        sums = Clipped(sums, 0, first, row1, row2, means1, means2, radius);
+        if (last > first)
+        {
+            var whole = Vector128.Create(2.0 * radius + 1);
+            var to1 = means1[first..last];
+            var to2 = means2[first..last];
+            var enter1 = row1.Slice(first + radius, to1.Length);
+            var enter2 = row2.Slice(first + radius, to1.Length);
+            var leave1 = row1.Slice(first - radius - 1, to1.Length);
+            var leave2 = row2.Slice(first - radius - 1, to1.Length);
+            for (int k = 0; k < to1.Length; k++)
+            {
+                sums += Both(enter1[k], enter2[k]);
+                sums -= Both(leave1[k], leave2[k]);
+                var means = sums / whole;
+                to1[k] = (float)means[0];
+                to2[k] = (float)means[1];
+            }
+        }
+
+        Clipped(sums, last, width, row1, row2, means1, means2, radius);
+    }
+
+    // RowMeans from x = from up to to, where the window can reach over either end of the row; returns the new sums.
+    [MethodImpl(Kernel)]
+    private static Vector128<double> Clipped(Vector128<double> sums, int from, int to, ReadOnlySpan<float> row1,
+        ReadOnlySpan<float> row2, Span<float> means1, Span<float> means2, int radius)
+    {
+        int width = row1.Length;
+        for (int x = from; x < to; x++)
+        {
+            if (x + radius < width) sums += Both(row1[x + radius], row2[x + radius]);
+            if (x - radius - 1 >= 0) sums -= Both(row1[x - radius - 1], row2[x - radius - 1]);
+            double count = Math.Min(width - 1, x + radius) - Math.Max(0, x - radius) + 1;
+            means1[x] = (float)(sums[0] / count);
+            means2[x] = (float)(sums[1] / count);
+        }
+
+        return sums;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<double> Both(double value1, double value2) => Vector128.Create(value1, value2);
+
+    // Takes the column means of a part of a row, whose first value has index start in the plane.
+    private delegate void UseMeans(int start, ReadOnlySpan<float> means1, ReadOnlySpan<float> means2);
+
+    // The means down the columns of two planes of row means. A clipped window is a rectangle, so the mean of the row
+    // means is its mean. Each worker takes a strip of columns, reads it row by row and hands each row's means to use.
+    private static void ColumnMeans(float[] rows1, float[] rows2, int width, int height, int radius, int strip,
+        UseMeans use)
+    {
+        Parallel.For(0, (width + strip - 1) / strip, s =>
+        {
+            int x0 = s * strip, columns = Math.Min(strip, width - x0);
+            double[] sums1 = new double[columns], sums2 = new double[columns];
+            float[] means1 = new float[columns], means2 = new float[columns];
+            // Stands for a row outside the image. A sum is never -0, so adding or taking away 0 changes nothing.
+            var none = new float[columns];
+            ReadOnlySpan<float> Row(float[] rows, int y) => y >= 0 && y < height ? rows.AsSpan(y * width + x0, columns) : none;
+
             for (int y = 0; y < Math.Min(radius, height); y++)
             {
-                for (int x = 0, n = y * width + x0; x < columns; x++, n++) sums[x] += temp[n];
+                MoveWindow(sums1, Row(rows1, y), none, 1, means1);
+                MoveWindow(sums2, Row(rows2, y), none, 1, means2);
             }
 
             for (int y = 0; y < height; y++)
             {
                 double count = Math.Min(height - 1, y + radius) - Math.Max(0, y - radius) + 1;
-                int n = y * width + x0;
-                if (y + radius < height && y - radius - 1 >= 0)
-                {
-                    // One row enters and one leaves: one pass, with the same additions in the same order. A vector
-                    // of neighbouring columns at a time: widening, the double operations and the narrowing round
-                    // each lane exactly as the scalar code does.
-                    int enter = n + radius * width, leave = n - (radius + 1) * width, x = 0;
-                    var divisor = new Vector<double>(count);
-                    for (; x <= columns - floats; x += floats)
-                    {
-                        Vector.Widen(new Vector<float>(temp, enter + x), out var enterLow, out var enterHigh);
-                        Vector.Widen(new Vector<float>(temp, leave + x), out var leaveLow, out var leaveHigh);
-                        var low = new Vector<double>(sums, x) + enterLow - leaveLow;
-                        var high = new Vector<double>(sums, x + doubles) + enterHigh - leaveHigh;
-                        low.CopyTo(sums, x);
-                        high.CopyTo(sums, x + doubles);
-                        Vector.Narrow(low / divisor, high / divisor).CopyTo(plane, n + x);
-                    }
-
-                    for (; x < columns; x++)
-                    {
-                        double sum = sums[x] + temp[enter + x] - temp[leave + x];
-                        sums[x] = sum;
-                        plane[n + x] = (float)(sum / count);
-                    }
-
-                    continue;
-                }
-
-                if (y + radius < height)
-                {
-                    for (int x = 0, m = (y + radius) * width + x0; x < columns; x++, m++) sums[x] += temp[m];
-                }
-
-                if (y - radius - 1 >= 0)
-                {
-                    for (int x = 0, m = (y - radius - 1) * width + x0; x < columns; x++, m++) sums[x] -= temp[m];
-                }
-
-                for (int x = 0; x < columns; x++) plane[n + x] = (float)(sums[x] / count);
+                MoveWindow(sums1, Row(rows1, y + radius), Row(rows1, y - radius - 1), count, means1);
+                MoveWindow(sums2, Row(rows2, y + radius), Row(rows2, y - radius - 1), count, means2);
+                use(y * width + x0, means1, means2);
             }
         });
+    }
+
+    // A worker reads its strip row by row, and memory likes long pieces of a row; but a small image must still give
+    // every thread a strip. More than 512 columns gain nothing: the sums and rows in use then outgrow the L1 cache.
+    // A multiple of 16, so that only the last strip has columns left over after the vectors.
+    private static int StripWidth(int width) =>
+        Math.Clamp(width / Environment.ProcessorCount, MinStrip, MaxStrip) & ~15;
+
+    // One row enters the window of each column and one leaves: the new sums, and the sums divided by count.
+    // Widening, the double operations and the narrowing round each lane exactly as the scalar code does.
+    [MethodImpl(Kernel)]
+    private static void MoveWindow(Span<double> sums, ReadOnlySpan<float> enter, ReadOnlySpan<float> leave, double count,
+        Span<float> means)
+    {
+        int floats = Vector<float>.Count, doubles = Vector<double>.Count, x = 0;
+        var divisor = new Vector<double>(count);
+        for (; x <= sums.Length - floats; x += floats)
+        {
+            Vector.Widen(new Vector<float>(enter[x..]), out var enterLow, out var enterHigh);
+            Vector.Widen(new Vector<float>(leave[x..]), out var leaveLow, out var leaveHigh);
+            var low = new Vector<double>(sums[x..]) + enterLow - leaveLow;
+            var high = new Vector<double>(sums[(x + doubles)..]) + enterHigh - leaveHigh;
+            low.CopyTo(sums[x..]);
+            high.CopyTo(sums[(x + doubles)..]);
+            Vector.Narrow(low / divisor, high / divisor).CopyTo(means[x..]);
+        }
+
+        for (; x < sums.Length; x++)
+        {
+            double sum = sums[x] + enter[x] - leave[x];
+            sums[x] = sum;
+            means[x] = (float)(sum / count);
+        }
     }
 }

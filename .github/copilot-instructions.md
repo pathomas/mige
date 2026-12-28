@@ -71,9 +71,12 @@ in it (read other versions with `git show <tag>:<path>`).
 
 `DngImageDecoder` must render through dngSharp's public `DngRenderer`
 (`Prepare` → `IRenderBackend.RenderRgb8` / `DngRenderer.RenderRgb8`, or
-`RenderRgb16` of either for 16-bit output → `OrientedImage.Rotate`), not by
+`RenderRgb16` of either for 16-bit output), not by
 re-wiring dngSharp's pipeline stages itself:
-`DngRenderer` is what dngSharp validates against native `dng_validate`. To
+`DngRenderer` is what dngSharp validates against native `dng_validate`. Mige
+turns the rendered image upright itself (`ImageTurn`, both depths, in parallel);
+`ImageTurnTests` compares it with dngSharp's `OrientedImage.Rotate` for every
+orientation. To
 check a change, run `dotnet test Mige.slnx` with the dngSharp checkout
 present: it renders the 31 golden samples (14 DNG SDK + 17 synthetic) on the CPU
 and (with a device) the GPU and diffs both against dngSharp's native renders
@@ -137,10 +140,11 @@ It plugs into one of four places, the first three of which run on both backends:
    Saturation and Vibrance, then `HslAdjust` is HSL, then `GrayscaleMix` is
    grayscale and the B&W mix, the last edit, which skips HSL; `HueBands` is the
    shared eight-band hue model).
-3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance
+3. Stage 3 gains on the prepared negative: white balance
    (`Develop/Balance`: `WhiteBalanceResolver` turns the settings into a target
-   white or a "not applied" note, `WhiteBalanceGains` into red/blue gains;
-   applied after every profile override). `--set Temperature`/`Tint` without
+   white or a "not applied" note, `WhiteBalanceGains.For` into red/blue gains and
+   `WhiteBalanceGains.Apply` into a new Stage 3, with the same bits as dngSharp's
+   `ProfileEdits.ApplyGains`; applied after every profile override). `--set Temperature`/`Tint` without
    `WhiteBalance` implies Custom. Preset values are `DevelopTuning` entries.
 4. Post-render pixel steps (`IPostRenderStep`): crop (with its angle), the
    per-channel point curves (`ChannelCurveStep`, position 2), spatial filters
@@ -160,7 +164,10 @@ It plugs into one of four places, the first three of which run on both backends:
    `PostPixels` (`Develop/Post`: float planes, Rec.709 luma, the luma change
    added to R, G and B, size scaling by `max(W,H)/6000`, slider reading with
    clamp-and-note), `GuidedFilter` (the edge-aware filter; guide and input the
-   same memory takes a faster path with the same bits) and `GaussianBlur`
+   same array takes a faster path with the same bits, its merged passes must
+   give the bits of `ReferenceGuidedFilter` in the tests, and its row kernels
+   are `AggressiveOptimization`, or a single conversion runs them unoptimised)
+   and `GaussianBlur`
    (`Develop/Detail`). `PlaneScratch` (`Develop/Post`) lends float planes within
    one render, and `DngDevelop.ApplyPostSteps` opens a per-thread scope, which
    holds at most two idle planes (`MaxIdle`, for the peak of a batch): rent
@@ -236,7 +243,9 @@ floating-point files only). A look without a
 point curve in its packet (the defaults' Adobe Color, for one) takes the
 `crs:ToneCurvePV2012` of the installed look preset with its UUID (else its table
 digest) from the look directories (`LookPresetCurve`, cached per directory
-set); for the defaults' look a missing one is the note
+set). `LookReader` finds a look's table in those directories and keeps it per
+table digest and directory set; a table not found is searched again for the
+next photo, because dngSharp skips a locked file without a word. For the defaults' look a missing curve is the note
 `look 'Adobe Color': tone curve not found; install Camera Raw profiles or pass --look-dir`.
 Never copy a preset's data into the repo: tests make their own. Every decoder note names the file
 (`Dng decoder: <file name>: ...`). The `--set` names in

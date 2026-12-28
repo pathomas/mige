@@ -39,29 +39,44 @@ public static class PngReader
     /// <summary>The samples of a 16-bit, non-interlaced RGB PNG; anything else throws.</summary>
     public static DecodedImage ReadRgb16(byte[] file)
     {
+        byte[] header = Chunks(file)[0].Data;
+        return new DecodedImage(
+            BinaryPrimitives.ReadInt32BigEndian(header), BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(4)), ReadRgb(file, 16).Samples);
+    }
+
+    /// <summary>The compression level the image data says it was written with: 0 (fastest) to 3 (the most).</summary>
+    public static int CompressionLevel(byte[] file) => Chunks(file).First(c => c.Type == "IDAT").Data[1] >> 6;
+
+    /// <summary>
+    /// The samples of a non-interlaced RGB PNG of <paramref name="bitDepth"/> bits, 8 or 16, and the filter of each row;
+    /// anything else throws.
+    /// </summary>
+    public static (ushort[] Samples, int[] Filters) ReadRgb(byte[] file, int bitDepth)
+    {
         var chunks = Chunks(file);
         byte[] header = chunks[0].Data;
         int width = BinaryPrimitives.ReadInt32BigEndian(header);
         int height = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(4));
         // Depth, colour type, compression, filter method, interlace.
-        if (header[8..] is not [16, 2, 0, 0, 0])
-            throw new NotSupportedException($"Not a 16-bit RGB PNG: IHDR ends in {string.Join(", ", header[8..])}.");
+        if (header[8..] is not [_, 2, 0, 0, 0] || header[8] != bitDepth)
+            throw new NotSupportedException($"Not a {bitDepth}-bit RGB PNG: IHDR ends in {string.Join(", ", header[8..])}.");
 
-        const int PixelBytes = 6;
-        int stride = width * PixelBytes;
+        int pixelBytes = 3 * bitDepth / 8;
+        int stride = width * pixelBytes;
         using var compressed = new MemoryStream(chunks.Where(c => c.Type == "IDAT").SelectMany(c => c.Data).ToArray());
         using var zlib = new ZLibStream(compressed, CompressionMode.Decompress);
         var samples = new ushort[width * height * 3];
+        var filters = new int[height];
         byte[] above = new byte[stride], row = new byte[stride];
         for (int y = 0; y < height; y++)
         {
-            int filter = zlib.ReadByte();
+            int filter = filters[y] = zlib.ReadByte();
             zlib.ReadExactly(row);
             for (int i = 0; i < stride; i++)
             {
-                int a = i < PixelBytes ? 0 : row[i - PixelBytes];
+                int a = i < pixelBytes ? 0 : row[i - pixelBytes];
                 int b = above[i];
-                int c = i < PixelBytes ? 0 : above[i - PixelBytes];
+                int c = i < pixelBytes ? 0 : above[i - pixelBytes];
                 row[i] += (byte)(filter switch
                 {
                     0 => 0,
@@ -74,12 +89,12 @@ public static class PngReader
             }
 
             for (int i = 0; i < width * 3; i++)
-                samples[y * width * 3 + i] = BinaryPrimitives.ReadUInt16BigEndian(row.AsSpan(2 * i));
+                samples[y * width * 3 + i] = bitDepth == 8 ? row[i] : BinaryPrimitives.ReadUInt16BigEndian(row.AsSpan(2 * i));
             (above, row) = (row, above);
         }
 
         if (zlib.ReadByte() != -1) throw new InvalidDataException("Image data after the last row.");
-        return new DecodedImage(width, height, samples);
+        return (samples, filters);
     }
 
     private static int Paeth(int a, int b, int c)
@@ -88,7 +103,8 @@ public static class PngReader
         return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
-    private static uint Crc32(ReadOnlySpan<byte> data)
+    /// <summary>The checksum of a chunk, over its type and data.</summary>
+    public static uint Crc32(ReadOnlySpan<byte> data)
     {
         uint crc = uint.MaxValue;
         foreach (byte value in data)

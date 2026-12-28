@@ -180,7 +180,7 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
         {
             var orientation = DngOrientation.FromTiff(tiff);
             var (expected, width, height) = OrientedImage.Rotate(numbers, w, h, 3, orientation);
-            var turned = DngDevelop.Rotate16(samples, w, h, orientation);
+            var turned = ImageTurn.Turn(samples, w, h, orientation);
             Assert.Equal((width, height), (turned.Width, turned.Height));
             Assert.Equal(expected.Select((pixel, i) => Sample(pixel, i % 3)), turned.Pixels);
 

@@ -4,7 +4,7 @@ namespace Mige.Tests.Develop.Detail;
 
 public class GuidedFilterTests
 {
-    // 150 wide: the vertical pass runs in several 64-column strips, the last one partial.
+    // 150 wide: the vertical pass runs in several strips (of at least 64 columns), the last one partial.
     [Theory, InlineData(37, 23), InlineData(150, 23)]
     public void Matches_the_naive_definition(int w, int h)
     {
@@ -31,7 +31,7 @@ public class GuidedFilterTests
     }
 
     [Theory, InlineData(0), InlineData(3), InlineData(100)]
-    public void ApplyPair_equals_two_Apply_calls(int radius)
+    public void ApplyPairInPlace_equals_two_Apply_calls(int radius)
     {
         const int w = 150, h = 23;
         const float eps = 0.01f;
@@ -41,11 +41,10 @@ public class GuidedFilterTests
         float[] expectedFirst = GuidedFilter.Apply(guide, first, w, h, radius, eps);
         float[] expectedSecond = GuidedFilter.Apply(guide, second, w, h, radius, eps);
 
-        // ApplyPair uses its inputs as work buffers.
-        var (q1, q2) = GuidedFilter.ApplyPair(guide, (float[])first.Clone(), (float[])second.Clone(), w, h, radius, eps);
+        GuidedFilter.ApplyPairInPlace(guide, first, second, w, h, radius, eps);
 
-        Assert.Equal(expectedFirst, q1);
-        Assert.Equal(expectedSecond, q2);
+        Assert.Equal(expectedFirst, first);
+        Assert.Equal(expectedSecond, second);
         Assert.Equal(before, guide);
     }
 
@@ -139,6 +138,19 @@ public class GuidedFilterTests
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => GuidedFilter.Apply(four, four, 2, 2, 1, eps));
         }
+    }
+
+    // In place, a shared array would be overwritten while it is still needed.
+    [Theory, InlineData(0), InlineData(1)]
+    public void ApplyPairInPlace_refuses_arrays_that_are_the_same(int radius)
+    {
+        float[] x = [1, 2, 3, 4], y = [5, 6, 7, 8];
+
+        Assert.Throws<ArgumentException>(() => GuidedFilter.ApplyPairInPlace(x, x, y, 2, 2, radius, 0.01f));
+        Assert.Throws<ArgumentException>(() => GuidedFilter.ApplyPairInPlace(x, y, x, 2, 2, radius, 0.01f));
+        Assert.Throws<ArgumentException>(() => GuidedFilter.ApplyPairInPlace(x, y, y, 2, 2, radius, 0.01f));
+        Assert.Equal([1, 2, 3, 4], x);
+        Assert.Equal([5, 6, 7, 8], y);
     }
 
     private static float[] Noise(Random random, int length) =>

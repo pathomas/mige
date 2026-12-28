@@ -111,7 +111,7 @@ public static class DevelopRenderer
         {
             try
             {
-                look = CreativeLook.FromXmp(settings.Packet.Span, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
+                look = LookReader.FromXmp(settings.Packet.Span, options.LookDirectories ?? XmpLook.DefaultSearchDirectories);
             }
             catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
             {
@@ -380,7 +380,7 @@ public static class DevelopRenderer
         {
             var profile = (renderSettings.ProfileOverride ?? negative.Profile)!; // the resolver checked it
             var (red, blue) = WhiteBalanceGains.For(profile, negative.Shared, target);
-            balanced = new ProfileEdits(RedGain: red, BlueGain: blue).ApplyGains(negative, profile);
+            balanced = WhiteBalanceGains.Apply(negative, profile, red, blue);
         }
         else if (wb.Note is not null)
         {

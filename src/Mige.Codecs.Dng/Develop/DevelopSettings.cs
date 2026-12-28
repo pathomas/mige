@@ -7,7 +7,7 @@ namespace Mige.Codecs.Dng.Develop;
 /// The Camera Raw (<c>crs:</c>) develop settings of an image: an immutable, case-sensitive map of
 /// scalar property local names to their string values, the structured properties that have content
 /// (<see cref="Structured"/>: curves, masks and the like), plus the raw XMP packet they came from,
-/// which <c>CreativeLook.FromXmp</c> needs for the look.
+/// which <c>LookReader.FromXmp</c> needs for the look.
 /// </summary>
 public sealed class DevelopSettings
 {

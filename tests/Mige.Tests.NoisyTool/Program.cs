@@ -1,9 +1,36 @@
 using System.Diagnostics;
 
-// "<in> <out>", with a real input: copies it, as heif-dec would write the decoded image. The test gives the
-// image to be "decoded" as the input.
-if (args is [var input, var output] && new FileInfo(input).Length > 1)
+// With MIGE_TEST_TOOL_LOG, stands in for a tool that works: adds its arguments to that file, one line per run, and
+// copies the input to the output. The test gives the image to be "decoded", or gets back the one to be "encoded".
+if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } log)
 {
+    File.AppendAllLines(log, [string.Join('|', args)]);
+    string? mode = Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_MODE");
+    if (mode == "old" && args[0].StartsWith("--"))
+    {
+        // As heif-dec's option parser: the option's name, then the help, and success without an output file.
+        Console.Error.WriteLine($"heif-dec: illegal option -- {args[0][2..]}");
+        return 0;
+    }
+
+    // "dcraw_emu -w -Z <out> <in>"; the other tools end in "<in> <out>".
+    var (input, output) = args is ["-w", "-Z", var rawOutput, var rawInput] ? (rawInput, rawOutput) : (args[^2], args[^1]);
+    if (mode == "fail")
+    {
+        File.WriteAllText(Path.ChangeExtension(output, ".part"), "");
+        Console.Error.WriteLine("Could not read the file");
+        return 1;
+    }
+
+    if (mode == "several")
+    {
+        // As heif-dec for a file with two images, one of them with a depth image: numbered files, and exit code 0.
+        string stem = output[..^Path.GetExtension(output).Length];
+        foreach (string end in new[] { "-1.png", "-1-depth.png", "-2.png" }) File.Copy(input, stem + end);
+        Console.WriteLine("File contains 2 images");
+        return 0;
+    }
+
     File.Copy(input, output);
     return 0;
 }
