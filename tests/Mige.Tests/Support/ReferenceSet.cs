@@ -5,7 +5,7 @@ namespace Mige.Tests.Support;
 /// <summary>
 /// The user's local reference set of DNGs with embedded Camera Raw XMP:
 /// <c>tests/testdata</c> under the dngSharp checkout. Read only, about 13 GB, so tests that use it
-/// are skipped when it is absent and never required.
+/// are skipped when it is absent and, but for the speed tests, never required.
 /// </summary>
 public static class ReferenceSet
 {
@@ -22,8 +22,10 @@ public static class ReferenceSet
     /// <summary>The reference-set folder, or null when it is not present.</summary>
     public static string? Root => s_root.Value;
 
-    public static string Path(string fileName) =>
-        System.IO.Path.Combine(Root ?? throw new InvalidOperationException(SkipReason), fileName);
+    public static string Path(string fileName) => System.IO.Path.Combine(RequireRoot(), fileName);
+
+    /// <summary>The reference-set folder, or an exception that says it is missing.</summary>
+    public static string RequireRoot() => Root ?? throw new InvalidOperationException(SkipReason);
 
     /// <summary>The Camera Raw settings and profile name embedded in the DNG at <paramref name="path"/>.</summary>
     internal static (DevelopSettings Settings, string? ProfileName) EmbeddedXmp(string path)
@@ -33,12 +35,16 @@ public static class ReferenceSet
     }
 }
 
-/// <summary>Fact that needs the reference set. Skipped when it is absent, never failed.</summary>
+/// <summary>
+/// Fact that needs the reference set. Skipped when it is absent, unless <paramref name="canBeRequired"/> is true
+/// and MIGE_GOLDEN_REQUIRED=1: then it runs, and must call <see cref="ReferenceSet.RequireRoot"/> to fail.
+/// </summary>
 public sealed class ReferenceSetFactAttribute : FactAttribute
 {
-    public ReferenceSetFactAttribute()
+    public ReferenceSetFactAttribute(bool canBeRequired = false)
     {
-        if (ReferenceSet.Root is null) Skip = ReferenceSet.SkipReason;
+        if (GoldenData.Resolve(ReferenceSet.Root, canBeRequired && GoldenData.Required) == GoldenAvailability.Skip)
+            Skip = ReferenceSet.SkipReason;
     }
 }
 

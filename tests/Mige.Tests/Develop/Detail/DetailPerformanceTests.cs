@@ -30,9 +30,10 @@ public sealed class TimingCollection
 [Collection(TimingCollection.Name)]
 public class DetailPerformanceTests(ITestOutputHelper output)
 {
-    [ReferenceSetFact, Trait("Category", "Slow")]
+    [ReferenceSetFact(canBeRequired: true), Trait("Category", "Slow")]
     public void Both_steps_on_24_megapixels_take_under_one_and_a_half_seconds()
     {
+        ReferenceSet.RequireRoot(); // a gate that asks for this test must not pass without running it
         var settings = DevelopSettings.Empty.With(new Dictionary<string, string>
         {
             ["Sharpness"] = "40", ["ColorNoiseReduction"] = "25",

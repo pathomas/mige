@@ -41,11 +41,13 @@ their time budget in a Release build only; the Debug gate just prints times. So
 run them separately in Release, with nothing else running:
 
 ```powershell
+$env:MIGE_GOLDEN_REQUIRED = '1'
 dotnet build Mige.slnx -c Release
 dotnet test tests\Mige.Tests -c Release --no-build --logger "console;verbosity=detailed" --filter "FullyQualifiedName~DetailPerformanceTests|FullyQualifiedName~PostStepBenchmarkTests"
 ```
 
-They skip without the reference set, so check that 2 passed.
+Without the reference set they skip, or fail with `MIGE_GOLDEN_REQUIRED=1`; the
+other reference-set tests always skip.
 
 Don't copy Adobe's samples or dngSharp's golden TIFFs into this repo.
 
@@ -77,8 +79,8 @@ present: it renders the 31 golden samples (14 DNG SDK + 17 synthetic) on the CPU
 and (with a device) the GPU and diffs both against dngSharp's native renders
 (`tests\golden\<sample>\rendered.tif`): within 1 code on all except
 `24_synthetic_triple_illuminant` (within 4); GPU-vs-CPU parity is also
-checked on 5 samples within 2 codes, and at 16 bits within 514 (2 codes of 8
-bits). With no `--gpu` option Mige renders on the GPU when one is available
+checked on 5 samples within 2 codes, and at 16 bits on 7 within 16 codes of
+65535. With no `--gpu` option Mige renders on the GPU when one is available
 (default `auto`), falling back to the CPU. 16-bit renders (`--bit-depth 16`)
 do the same through `RenderRgb16`, never through 8 bits.
 

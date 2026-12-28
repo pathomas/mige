@@ -511,7 +511,7 @@ as many as the format holds, up to 16:
   non-DNG raws) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
   converted, to an 8-bit file, with a note that names it.
 - **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
-  the file, else on the CPU. On the five samples of the parity tests the two
+  the file, else on the CPU. On the seven samples of the parity tests the two
   differ by at most 1 code of 65535.
 - **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
   with one note that lists them, and the others as in the table.
@@ -897,6 +897,15 @@ dotnet test Mige.slnx
 - `MIGE_GOLDEN_REQUIRED=1` turns a missing checkout into a failure, so a
   misconfigured machine cannot report green by skipping everything.
 - GPU parity tests skip when there is no CUDA/OpenCL device.
+- The two speed tests assert their time budget in a Release build only. Run them
+  with nothing else running (they need the reference set, `tests\testdata` in the
+  dngSharp checkout, and fail without it when `MIGE_GOLDEN_REQUIRED=1`):
+
+  ```powershell
+  $env:MIGE_GOLDEN_REQUIRED = '1'
+  dotnet build Mige.slnx -c Release
+  dotnet test tests\Mige.Tests -c Release --no-build --logger "console;verbosity=detailed" --filter "FullyQualifiedName~DetailPerformanceTests|FullyQualifiedName~PostStepBenchmarkTests"
+  ```
 - CI has neither a dngSharp checkout nor a GPU, so it runs only the
   fake-based and option-parsing tests.
 
