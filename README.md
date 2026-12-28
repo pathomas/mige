@@ -195,6 +195,9 @@ sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
 helper) → RGB24 `DecodedImage`. `heif-dec` turns the image as the file says, so
 an EXIF orientation is not applied a second time.
 
+A file that holds several images is refused, since mige cannot tell which one
+is meant ([#30](https://github.com/pathomas/mige/issues/30)).
+
 **This codec is decode-only, on purpose.** HEIC *encoding* needs the x265
 HEVC encoder (GPL-2.0-or-later); to keep mige's dependency licensing
 consistent with the rest of its (permissive-ish) codecs, `build\Get-Heif.ps1`

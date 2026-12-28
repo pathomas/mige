@@ -28,7 +28,11 @@ public static class GuidedFilter
     /// radius. <paramref name="epsilon"/> is the regulariser (a luma variance); larger smooths more edges. With the
     /// same array as guide and input, two of the six box means are not needed.
     /// </summary>
-    public static float[] Apply(float[] guide, float[] input, int width, int height, int radius, float epsilon)
+    public static float[] Apply(float[] guide, float[] input, int width, int height, int radius, float epsilon) =>
+        Apply(guide, input, width, height, radius, epsilon, StripWidth(width));
+
+    // strip: the columns handed to one worker of the vertical pass, which the tests set. It changes no bit.
+    internal static float[] Apply(float[] guide, float[] input, int width, int height, int radius, float epsilon, int strip)
     {
         Check(guide.Length, input.Length, width, height, radius, epsilon);
         if (radius == 0 || input.Length == 0) return (float[])input.Clone();
@@ -43,20 +47,20 @@ public static class GuidedFilter
         {
             // mean_p is mean_I and corr_Ip is corr_I.
             RowMeansWithProduct(guide, guide, rows1, rows2, width, height, radius);
-            ColumnMeans(rows1, rows2, width, height, radius, (n, meanI, corrI) =>
+            ColumnMeans(rows1, rows2, width, height, radius, strip, (n, meanI, corrI) =>
                 Slopes(meanI, corrI, meanI, corrI, epsilon, a.AsSpan(n, meanI.Length), b.AsSpan(n, meanI.Length)));
         }
         else
         {
             var meanI = PlaneScratch.Rent(input.Length);
             var corrI = PlaneScratch.Rent(input.Length);
-            GuideMeans(guide, meanI, corrI, rows1, rows2, width, height, radius);
-            InputSlopes(guide, input, meanI, corrI, a, b, rows1, rows2, width, height, radius, epsilon);
+            GuideMeans(guide, meanI, corrI, rows1, rows2, width, height, radius, strip);
+            InputSlopes(guide, input, meanI, corrI, a, b, rows1, rows2, width, height, radius, epsilon, strip);
             PlaneScratch.Return(meanI);
             PlaneScratch.Return(corrI);
         }
 
-        Join(guide, a, b, a, rows1, rows2, width, height, radius);
+        Join(guide, a, b, a, rows1, rows2, width, height, radius, strip);
         PlaneScratch.Return(b);
         PlaneScratch.Return(rows1);
         PlaneScratch.Return(rows2);
@@ -64,12 +68,24 @@ public static class GuidedFilter
     }
 
     /// <summary>
-    /// <see cref="Apply"/> to two inputs with one guide, whose mean and variance are then computed once. To spare
-    /// memory on large images each result takes the place of its input; the guide is only read.
+    /// The filter applied to two inputs with one guide, whose mean and variance are then computed once. To spare
+    /// memory on large images each result takes the place of its input; the guide is only read. So the three must be
+    /// different arrays.
     /// </summary>
+    /// <exception cref="ArgumentException">Two of the three are the same array.</exception>
     internal static void ApplyPairInPlace(float[] guide, float[] first, float[] second, int width, int height,
-        int radius, float epsilon)
+        int radius, float epsilon) =>
+        ApplyPairInPlace(guide, first, second, width, height, radius, epsilon, StripWidth(width));
+
+    // strip: as for Apply.
+    internal static void ApplyPairInPlace(float[] guide, float[] first, float[] second, int width, int height,
+        int radius, float epsilon, int strip)
     {
+        if (ReferenceEquals(guide, first) || ReferenceEquals(guide, second) || ReferenceEquals(first, second))
+        {
+            throw new ArgumentException("the guide and the two inputs must be different arrays");
+        }
+
         Check(guide.Length, first.Length, width, height, radius, epsilon);
         Plane.CheckLength(second.Length, width, height, nameof(second));
         if (radius == 0 || first.Length == 0) return;
@@ -80,12 +96,12 @@ public static class GuidedFilter
         var a = PlaneScratch.Rent(guide.Length);
         var rows1 = PlaneScratch.Rent(guide.Length);
         var rows2 = PlaneScratch.Rent(guide.Length);
-        GuideMeans(guide, meanI, corrI, rows1, rows2, width, height, radius);
+        GuideMeans(guide, meanI, corrI, rows1, rows2, width, height, radius, strip);
         foreach (float[] plane in (ReadOnlySpan<float[]>)[first, second])
         {
             // The input is not read after its row means, so b and then the result take its place.
-            InputSlopes(guide, plane, meanI, corrI, a, plane, rows1, rows2, width, height, radius, epsilon);
-            Join(guide, a, plane, plane, rows1, rows2, width, height, radius);
+            InputSlopes(guide, plane, meanI, corrI, a, plane, rows1, rows2, width, height, radius, epsilon, strip);
+            Join(guide, a, plane, plane, rows1, rows2, width, height, radius, strip);
         }
 
         PlaneScratch.Return(meanI);
@@ -111,10 +127,10 @@ public static class GuidedFilter
 
     // mean_I and corr_I: the box means of i and of i·i.
     private static void GuideMeans(float[] i, float[] meanI, float[] corrI, float[] rows1, float[] rows2,
-        int width, int height, int radius)
+        int width, int height, int radius, int strip)
     {
         RowMeansWithProduct(i, i, rows1, rows2, width, height, radius);
-        ColumnMeans(rows1, rows2, width, height, radius, (n, mean, corr) =>
+        ColumnMeans(rows1, rows2, width, height, radius, strip, (n, mean, corr) =>
         {
             mean.CopyTo(meanI.AsSpan(n));
             corr.CopyTo(corrI.AsSpan(n));
@@ -123,10 +139,10 @@ public static class GuidedFilter
 
     // a and b of the input p. b may be p itself.
     private static void InputSlopes(float[] i, float[] p, float[] meanI, float[] corrI, float[] a, float[] b,
-        float[] rows1, float[] rows2, int width, int height, int radius, float epsilon)
+        float[] rows1, float[] rows2, int width, int height, int radius, float epsilon, int strip)
     {
         RowMeansWithProduct(i, p, rows1, rows2, width, height, radius);
-        ColumnMeans(rows1, rows2, width, height, radius, (n, meanP, corrIp) =>
+        ColumnMeans(rows1, rows2, width, height, radius, strip, (n, meanP, corrIp) =>
         {
             int length = meanP.Length;
             Slopes(meanI.AsSpan(n, length), corrI.AsSpan(n, length), meanP, corrIp, epsilon,
@@ -136,12 +152,12 @@ public static class GuidedFilter
 
     // The result: the box mean of a, times i, plus the box mean of b. It may take the place of a or of b.
     private static void Join(float[] i, float[] a, float[] b, float[] result, float[] rows1, float[] rows2,
-        int width, int height, int radius)
+        int width, int height, int radius, int strip)
     {
         Parallel.For(0, height, y =>
             RowMeans(a.AsSpan(y * width, width), b.AsSpan(y * width, width),
                 rows1.AsSpan(y * width, width), rows2.AsSpan(y * width, width), radius));
-        ColumnMeans(rows1, rows2, width, height, radius, (n, meanA, meanB) =>
+        ColumnMeans(rows1, rows2, width, height, radius, strip, (n, meanA, meanB) =>
             MultiplyAdd(meanA, i.AsSpan(n, meanA.Length), meanB, result.AsSpan(n, meanA.Length)));
     }
 
@@ -281,9 +297,9 @@ public static class GuidedFilter
 
     // The means down the columns of two planes of row means. A clipped window is a rectangle, so the mean of the row
     // means is its mean. Each worker takes a strip of columns, reads it row by row and hands each row's means to use.
-    private static void ColumnMeans(float[] rows1, float[] rows2, int width, int height, int radius, UseMeans use)
+    private static void ColumnMeans(float[] rows1, float[] rows2, int width, int height, int radius, int strip,
+        UseMeans use)
     {
-        int strip = StripWidth(width);
         Parallel.For(0, (width + strip - 1) / strip, s =>
         {
             int x0 = s * strip, columns = Math.Min(strip, width - x0);

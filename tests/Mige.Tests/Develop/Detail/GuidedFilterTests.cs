@@ -140,6 +140,19 @@ public class GuidedFilterTests
         }
     }
 
+    // In place, a shared array would be overwritten while it is still needed.
+    [Theory, InlineData(0), InlineData(1)]
+    public void ApplyPairInPlace_refuses_arrays_that_are_the_same(int radius)
+    {
+        float[] x = [1, 2, 3, 4], y = [5, 6, 7, 8];
+
+        Assert.Throws<ArgumentException>(() => GuidedFilter.ApplyPairInPlace(x, x, y, 2, 2, radius, 0.01f));
+        Assert.Throws<ArgumentException>(() => GuidedFilter.ApplyPairInPlace(x, y, x, 2, 2, radius, 0.01f));
+        Assert.Throws<ArgumentException>(() => GuidedFilter.ApplyPairInPlace(x, y, y, 2, 2, radius, 0.01f));
+        Assert.Equal([1, 2, 3, 4], x);
+        Assert.Equal([5, 6, 7, 8], y);
+    }
+
     private static float[] Noise(Random random, int length) =>
         Enumerable.Range(0, length).Select(_ => random.NextSingle()).ToArray();
 
