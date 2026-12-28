@@ -36,6 +36,17 @@ only the fake-based and option-parsing tests; run the full set locally. The
 pinned 8-bit hash tests (`PinnedFact`/`PinnedTheory`, `EightBitOutputTests`)
 skip outside Windows x64, so CI (Ubuntu) does not run them either: run them
 locally after any change to pixel code.
+The two speed tests (`DetailPerformanceTests`, `PostStepBenchmarkTests`) assert
+their time budget in a Release build only; the Debug gate just prints times. So
+run them separately in Release, with nothing else running:
+
+```powershell
+dotnet build Mige.slnx -c Release
+dotnet test tests\Mige.Tests -c Release --no-build --logger "console;verbosity=detailed" --filter "FullyQualifiedName~DetailPerformanceTests|FullyQualifiedName~PostStepBenchmarkTests"
+```
+
+They skip without the reference set, so check that 2 passed.
+
 Don't copy Adobe's samples or dngSharp's golden TIFFs into this repo.
 
 A normal `dotnet build` never touches git/CMake/native toolchains and never

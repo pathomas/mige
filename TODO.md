@@ -252,8 +252,10 @@ items), which the 266-file reference set does not have.
 - [ ] **On every package bump:** check `Gpu_negative_exposure_matches_cpu` in
   `tests/Mige.Tests/Dng/GpuParityTests.cs`, which repeats dngSharp's
   total-exposure gate for linear negative exposure. Unchanged in 0.2.3.
-- [ ] The Debug speed tests (M6 sharpening, M9 post steps) have about 10%
-  headroom; switch to a Release-only assert if they flake.
+- [x] **Speed tests (M6 sharpening, M9 post steps) assert in Release only.** The
+  M9 one failed its 4 s budget in Debug (4.27 s; `39ba577` takes 3.9 to 4.0 s
+  there, and both about 2.6 s in Release). Debug runs only print the times; the
+  Release command is in `.github/copilot-instructions.md`.
 - [ ] Known upstream gaps Mige inherits (track on upgrade): only Bayer CFA
   demosaic (bilinear); ShadowScale and Stage3Gain fixed at 1.0; per-profile
   gain maps in `ExtraCameraProfiles` not read; saturated out-of-gamut colours
