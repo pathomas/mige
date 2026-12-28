@@ -144,7 +144,8 @@ items), which the 266-file reference set does not have.
 - [ ] White-balance gains in one parallel vector pass: [#16](https://github.com/pathomas/mige/issues/16)
 - [x] heif-dec: low PNG compression, and pass the source path instead of a copy: [#17](https://github.com/pathomas/mige/issues/17).
   A 27 MP HEIC: 2.79 -> 1.90 s. `dcraw_emu` gets the source path too: about 18 ms of 2.85 s.
-- [ ] Faster pixel copies in `SkiaBitmapFactory` and the TIFF encoder: [#18](https://github.com/pathomas/mige/issues/18)
+- [x] Faster pixel copies in `SkiaBitmapFactory` and the TIFF encoder: [#18](https://github.com/pathomas/mige/issues/18).
+  23 MP, 8 and 16 bits: RGB to RGBX 49 -> 16 and 65 -> 32 ms, TIFF 21 -> 8 and 36 -> 15 ms.
 - [ ] Cache look tables instead of searching the look files for every file: [#19](https://github.com/pathomas/mige/issues/19)
 - [x] **External tools could hang a conversion:** all five wrappers read the error
   text to its end before the normal output, so a tool that filled the other pipe

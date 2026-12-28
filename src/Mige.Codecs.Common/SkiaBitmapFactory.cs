@@ -28,7 +28,7 @@ internal static class SkiaBitmapFactory
     /// Creates an opaque <see cref="SKBitmap"/> from an interleaved RGB24
     /// buffer (no alpha channel).
     /// </summary>
-    public static SKBitmap CreateFromRgb24(ReadOnlySpan<byte> rgbBytes, int width, int height)
+    public static SKBitmap CreateFromRgb24(byte[] rgbBytes, int width, int height)
     {
         var info = new SKImageInfo(width, height, SKColorType.Rgb888x, SKAlphaType.Opaque);
         var bmp = new SKBitmap(info);
@@ -38,15 +38,9 @@ internal static class SkiaBitmapFactory
         unsafe
         {
             byte* dst = (byte*)bmp.GetPixels().ToPointer();
-            int srcIdx = 0;
-            int pixels = width * height;
-            for (int i = 0; i < pixels; i++, srcIdx += 3, dst += 4)
-            {
-                dst[0] = rgbBytes[srcIdx];
-                dst[1] = rgbBytes[srcIdx + 1];
-                dst[2] = rgbBytes[srcIdx + 2];
-                dst[3] = 255;
-            }
+            int stride = bmp.RowBytes;
+            Parallel.For(0, height, y => PixelPacking.RgbToRgbx(
+                rgbBytes.AsSpan(y * width * 3, width * 3), new Span<byte>(dst + (long)y * stride, width * 4)));
         }
 
         return bmp;
@@ -56,7 +50,7 @@ internal static class SkiaBitmapFactory
     /// Creates an opaque 16-bit <see cref="SKBitmap"/> from interleaved
     /// 16-bit R, G, B samples (no alpha channel).
     /// </summary>
-    public static SKBitmap CreateFromRgb48(ReadOnlySpan<ushort> rgb, int width, int height)
+    public static SKBitmap CreateFromRgb48(ushort[] rgb, int width, int height)
     {
         // Skia has no 16-bit RGB layout without alpha. Because the bitmap is
         // opaque, its PNG encoder leaves the alpha out of the file.
@@ -65,16 +59,10 @@ internal static class SkiaBitmapFactory
 
         unsafe
         {
-            ushort* dst = (ushort*)bmp.GetPixels().ToPointer();
-            int srcIdx = 0;
-            int pixels = width * height;
-            for (int i = 0; i < pixels; i++, srcIdx += 3, dst += 4)
-            {
-                dst[0] = rgb[srcIdx];
-                dst[1] = rgb[srcIdx + 1];
-                dst[2] = rgb[srcIdx + 2];
-                dst[3] = ushort.MaxValue;
-            }
+            byte* dst = (byte*)bmp.GetPixels().ToPointer();
+            int stride = bmp.RowBytes;
+            Parallel.For(0, height, y => PixelPacking.RgbToRgba(
+                rgb.AsSpan(y * width * 3, width * 3), new Span<ushort>(dst + (long)y * stride, width * 4)));
         }
 
         return bmp;

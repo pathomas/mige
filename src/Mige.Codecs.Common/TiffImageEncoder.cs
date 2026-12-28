@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Mige.Core;
 
@@ -39,7 +40,10 @@ public sealed class TiffImageEncoder : IImageEncoder
         int height = image.Height;
         int stripByteCount = StripByteCount(width, height, image.BitDepth);
 
-        using var ms = new MemoryStream(stripByteCount + NonPixelBytes);
+        // One array of the file's size, so the pixels are copied once. Every byte of it is written below.
+        int fileSize = HeaderBytes + stripByteCount + (stripByteCount & 1) + ValueBytes + IfdBytes;
+        byte[] file = GC.AllocateUninitializedArray<byte>(fileSize);
+        using var ms = new MemoryStream(file);
         using var w = new BinaryWriter(ms);
 
         // --- Header (8 bytes): "II" (little-endian), TIFF magic 42, and a
@@ -113,11 +117,12 @@ public sealed class TiffImageEncoder : IImageEncoder
             w.Write(e.Value);
         }
         w.Write((uint)0); // no next IFD
+        Debug.Assert(ms.Position == fileSize);
 
         ms.Position = 4;
         w.Write((uint)ifdOffset);
 
-        return ms.ToArray();
+        return file;
     }
 
     /// <summary>The size of the image's single strip.</summary>
@@ -130,6 +135,10 @@ public sealed class TiffImageEncoder : IImageEncoder
             : throw new MigeConversionException(
                 $"A {width}x{height} image with {bitDepth} bits per sample is too large for the TIFF writer.");
     }
+
+    private const int HeaderBytes = 8;
+    private const int ValueBytes = 3 * 2 + 2 * 8; // the bits per sample and the two resolutions
+    private const int IfdBytes = 2 + 13 * 12 + 4; // the count, 13 entries and the offset of the next IFD
 
     // More than the header, the out-of-line values and the IFD take together.
     private const int NonPixelBytes = 256;
