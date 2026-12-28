@@ -142,7 +142,8 @@ items), which the 266-file reference set does not have.
 - [x] Turn the image in parallel blocks: [#14](https://github.com/pathomas/mige/issues/14).
   24 MP, by 90 degrees, 8 and 16 bits: 333 -> 18 and 381 -> 33 ms, turned files only.
 - [ ] Guided filter: less memory traffic: [#15](https://github.com/pathomas/mige/issues/15)
-- [ ] White-balance gains in one parallel vector pass: [#16](https://github.com/pathomas/mige/issues/16)
+- [x] White-balance gains in one parallel vector pass: [#16](https://github.com/pathomas/mige/issues/16).
+  24 MP: 230 -> 46 ms, only for files whose white balance is changed.
 - [x] heif-dec: low PNG compression, and pass the source path instead of a copy: [#17](https://github.com/pathomas/mige/issues/17).
   A 27 MP HEIC: 2.79 -> 1.90 s. `dcraw_emu` gets the source path too: about 18 ms of 2.85 s.
 - [x] Faster pixel copies in `SkiaBitmapFactory` and the TIFF encoder: [#18](https://github.com/pathomas/mige/issues/18).

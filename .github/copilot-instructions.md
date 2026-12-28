@@ -140,10 +140,11 @@ It plugs into one of four places, the first three of which run on both backends:
    Saturation and Vibrance, then `HslAdjust` is HSL, then `GrayscaleMix` is
    grayscale and the B&W mix, the last edit, which skips HSL; `HueBands` is the
    shared eight-band hue model).
-3. `ProfileEdits` gains (`ApplyGains` on the prepared negative): white balance
+3. Stage 3 gains on the prepared negative: white balance
    (`Develop/Balance`: `WhiteBalanceResolver` turns the settings into a target
-   white or a "not applied" note, `WhiteBalanceGains` into red/blue gains;
-   applied after every profile override). `--set Temperature`/`Tint` without
+   white or a "not applied" note, `WhiteBalanceGains.For` into red/blue gains and
+   `WhiteBalanceGains.Apply` into a new Stage 3, with the same bits as dngSharp's
+   `ProfileEdits.ApplyGains`; applied after every profile override). `--set Temperature`/`Tint` without
    `WhiteBalance` implies Custom. Preset values are `DevelopTuning` entries.
 4. Post-render pixel steps (`IPostRenderStep`): crop (with its angle), the
    per-channel point curves (`ChannelCurveStep`, position 2), spatial filters
