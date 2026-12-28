@@ -135,12 +135,14 @@ items), which the 266-file reference set does not have.
     changes worth building in Mige are the next seven items, best first; three
     more are upstream offers (section 5 below). Times are for 24 MP and 8 bits,
     and every prototype gave the same bytes as the present code.
-- [ ] AVIF: write a cheaper temporary PNG: [#12](https://github.com/pathomas/mige/issues/12)
+- [x] AVIF: write a cheaper temporary PNG: [#12](https://github.com/pathomas/mige/issues/12).
+  A 23 MP image to AVIF: 5.45 -> 3.98 s, at 16 bits 8.04 -> 6.32 s.
 - [ ] Read JPEG, PNG and WebP straight into RGBA: [#13](https://github.com/pathomas/mige/issues/13)
 - [ ] Turn the image in parallel blocks: [#14](https://github.com/pathomas/mige/issues/14)
 - [ ] Guided filter: less memory traffic: [#15](https://github.com/pathomas/mige/issues/15)
 - [ ] White-balance gains in one parallel vector pass: [#16](https://github.com/pathomas/mige/issues/16)
-- [ ] heif-dec: low PNG compression, and pass the source path instead of a copy: [#17](https://github.com/pathomas/mige/issues/17)
+- [x] heif-dec: low PNG compression, and pass the source path instead of a copy: [#17](https://github.com/pathomas/mige/issues/17).
+  A 27 MP HEIC: 2.79 -> 1.90 s. `dcraw_emu` gets the source path too: about 18 ms of 2.85 s.
 - [ ] Faster pixel copies in `SkiaBitmapFactory` and the TIFF encoder: [#18](https://github.com/pathomas/mige/issues/18)
 - [ ] Cache look tables instead of searching the look files for every file: [#19](https://github.com/pathomas/mige/issues/19)
 - [x] **External tools could hang a conversion:** all five wrappers read the error

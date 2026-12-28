@@ -13,8 +13,8 @@ namespace Mige.Codecs.LibRaw;
 /// <remarks>
 /// mige does not build or bundle LibRaw. This decoder shells out to a
 /// <c>dcraw_emu</c> binary that must already be built/installed — see
-/// <see cref="DcrawEmuLocator"/> for how it's located. The input RAW file is
-/// copied to a temporary file, decoded by <c>dcraw_emu -w -Z &lt;out.ppm&gt;</c>
+/// <see cref="DcrawEmuLocator"/> for how it's located. The input RAW file (or a
+/// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by <c>dcraw_emu -w -Z &lt;out.ppm&gt;</c>
 /// (camera white balance, default sRGB/gamma rendering, 8-bit output), and the
 /// resulting binary PPM (P6) is parsed directly into RGB24.
 ///
@@ -60,25 +60,30 @@ public sealed class LibRawImageDecoder : IImageDecoder
     // it and will surface a clear error from Decode() if that's wrong.
     public bool CanDecode(ReadOnlySpan<byte> header) => false;
 
-    public DecodedImage Decode(Stream stream)
+    public DecodedImage Decode(Stream stream) => Decode(stream, new DecodeContext());
+
+    public DecodedImage Decode(Stream stream, DecodeContext context)
     {
         string dcrawEmu = DcrawEmuLocator.Resolve();
 
-        string rawPath = Path.Combine(Path.GetTempPath(), $"mige-libraw-{Guid.NewGuid():N}.raw");
-        string ppmPath = Path.Combine(Path.GetTempPath(), $"mige-libraw-{Guid.NewGuid():N}.ppm");
+        string? source = ExternalTool.SourceFile(stream, context.SourcePath);
+        string copyPath = Path.Combine(Path.GetTempPath(), $"mige-libraw-{Guid.NewGuid():N}.raw");
+        // A full path: dcraw_emu would add one that starts with "." to the name of the input file, and write there.
+        string ppmPath = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"mige-libraw-{Guid.NewGuid():N}.ppm"));
         try
         {
-            using (var rawFile = new FileStream(rawPath, FileMode.Create, FileAccess.Write))
+            if (source is null)
             {
-                stream.CopyTo(rawFile);
+                using var copy = new FileStream(copyPath, FileMode.Create, FileAccess.Write);
+                stream.CopyTo(copy);
             }
 
-            RunDcrawEmu(dcrawEmu, rawPath, ppmPath);
+            RunDcrawEmu(dcrawEmu, source ?? copyPath, ppmPath);
             return ReadPpm(ppmPath);
         }
         finally
         {
-            TryDelete(rawPath);
+            TryDelete(copyPath);
             TryDelete(ppmPath);
         }
     }
@@ -87,7 +92,7 @@ public sealed class LibRawImageDecoder : IImageDecoder
     {
         var psi = new ProcessStartInfo(dcrawEmuPath);
         psi.ArgumentList.Add("-w"); // use camera white balance when available
-        psi.ArgumentList.Add("-Z");
+        psi.ArgumentList.Add("-Z"); // without it the output goes next to the input
         psi.ArgumentList.Add(ppmPath);
         psi.ArgumentList.Add(rawPath);
 

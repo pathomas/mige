@@ -1,4 +1,5 @@
 using Mige.Codecs.Avif;
+using Mige.Codecs.Common;
 using Mige.Codecs.Heif;
 using Mige.Codecs.Jpegli;
 using Mige.Codecs.JpegXl;
@@ -100,20 +101,187 @@ public sealed class ExternalToolTests
         else Assert.Equal(image.Pixels16, samples);
     }
 
+    /// <summary>The codec, and the name of a file in the user's folder that its tool can be given as it is.</summary>
+    public static TheoryData<string, string> SourceNames => new()
+    {
+        { "heif", "photo.heic" }, { "heif", "two words (1).heic" }, { "heif", "-o.heic" },
+        { "libraw", "photo.cr2" }, { "libraw", "two words (1).cr2" }, { "libraw", "-T.cr2" },
+    };
+
+    [Theory]
+    [MemberData(nameof(SourceNames))]
+    public void The_tool_reads_the_source_file_itself(string codec, string name)
+    {
+        using var folder = new SourceFolder(codec, name);
+        using var tool = new WorkingTool();
+
+        using (var stream = File.OpenRead(folder.File)) AssertDecoded(codec, stream, folder.File);
+
+        Assert.Equal(folder.File, InputOf(codec, Assert.Single(tool.Runs)));
+        Assert.Equal([folder.File], Directory.GetFileSystemEntries(folder.Path)); // nothing written next to it
+    }
+
+    [Theory]
+    [MemberData(nameof(SourceNames))]
+    public void A_relative_path_becomes_a_full_one(string codec, string name)
+    {
+        using var folder = new SourceFolder(codec, name);
+        using var tool = new WorkingTool();
+        string before = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = folder.Path;
+        try
+        {
+            using var stream = File.OpenRead(name);
+            AssertDecoded(codec, stream, name);
+        }
+        finally
+        {
+            Environment.CurrentDirectory = before;
+        }
+
+        string input = InputOf(codec, Assert.Single(tool.Runs));
+        Assert.True(Path.IsPathFullyQualified(input), input);
+        Assert.Equal(name, Path.GetFileName(input));
+    }
+
+    // The tools take their arguments in the system's code page, where such a name can be lost.
+    [Theory]
+    [InlineData("heif", "caf\u00e9.heic")]
+    [InlineData("heif", "\u5199\u771f.heic")]
+    [InlineData("libraw", "caf\u00e9.cr2")]
+    [InlineData("libraw", "\u5199\u771f.cr2")]
+    public void A_name_outside_ascii_is_copied(string codec, string name)
+    {
+        using var folder = new SourceFolder(codec, name);
+        using var tool = new WorkingTool();
+
+        using (var stream = File.OpenRead(folder.File)) AssertDecoded(codec, stream, folder.File);
+
+        AssertCopied(codec, tool);
+    }
+
+    [Theory]
+    [InlineData("heif")]
+    [InlineData("libraw")]
+    public void A_stream_that_is_not_the_source_file_is_copied(string codec)
+    {
+        using var folder = new SourceFolder(codec, "photo.bin");
+        byte[] data = File.ReadAllBytes(folder.File);
+        string other = Path.Combine(folder.Path, "other.bin");
+        File.WriteAllText(other, "not an image");
+
+        using (var tool = new WorkingTool())
+        {
+            AssertDecoded(codec, new MemoryStream(data), folder.File);
+            AssertCopied(codec, tool);
+        }
+
+        using (var tool = new WorkingTool())
+        using (var stream = File.OpenRead(folder.File))
+        {
+            AssertDecoded(codec, stream, other);
+            AssertCopied(codec, tool);
+        }
+
+        using (var tool = new WorkingTool())
+        using (var stream = File.OpenRead(folder.File))
+        {
+            AssertDecoded(codec, stream, null);
+            AssertCopied(codec, tool);
+        }
+
+        // The image starts further on in the file.
+        File.WriteAllBytes(other, [1, 2, 3, .. data]);
+        using (var tool = new WorkingTool())
+        using (var stream = File.OpenRead(other))
+        {
+            stream.Position = 3;
+            AssertDecoded(codec, stream, other);
+            AssertCopied(codec, tool);
+        }
+    }
+
+    [Fact]
+    public void Heif_dec_is_asked_for_an_uncompressed_png()
+    {
+        using var folder = new SourceFolder("heif", "photo.heic");
+        using var tool = new WorkingTool();
+
+        using (var stream = File.OpenRead(folder.File)) AssertDecoded("heif", stream, folder.File);
+
+        Assert.Equal(["--png-compression-level", "0"], Assert.Single(tool.Runs)[..2]);
+    }
+
+    [Fact]
+    public void A_heif_dec_without_the_compression_option_is_run_again_without_it()
+    {
+        using var folder = new SourceFolder("heif", "photo.heic");
+        using var tool = new WorkingTool(old: true);
+
+        using (var stream = File.OpenRead(folder.File)) AssertDecoded("heif", stream, folder.File);
+
+        Assert.Equal(2, tool.Runs.Length);
+        Assert.Equal(tool.Runs[0][2..], tool.Runs[1]);
+    }
+
+    /// <summary>Decodes the image of a <see cref="SourceFolder"/> with the codec's decoder and checks its pixels.</summary>
+    private static void AssertDecoded(string codec, Stream stream, string? sourcePath)
+    {
+        IImageDecoder decoder = codec == "heif" ? new HeifImageDecoder() : new LibRawImageDecoder();
+        Assert.Equal(SourceFolder.Pixels, decoder.Decode(stream, new DecodeContext(sourcePath)).Pixels);
+    }
+
+    private static string InputOf(string codec, string[] arguments) => codec == "heif" ? arguments[^2] : arguments[^1];
+
+    private static void AssertCopied(string codec, WorkingTool tool)
+    {
+        string input = InputOf(codec, Assert.Single(tool.Runs));
+        Assert.StartsWith(Path.Combine(Path.GetTempPath(), $"mige-{codec}-"), input);
+        Assert.False(File.Exists(input), "The copy was left behind.");
+    }
+
+    /// <summary>A folder with one 2 x 1 image in the format the stand-in's caller reads: PNG for heif-dec, PPM for dcraw_emu.</summary>
+    private sealed class SourceFolder : IDisposable
+    {
+        public static readonly byte[] Pixels = [1, 2, 3, 253, 254, 255];
+
+        public SourceFolder(string codec, string name)
+        {
+            Path = Directory.CreateTempSubdirectory("mige-test-source-").FullName;
+            File = System.IO.Path.Combine(Path, name);
+            System.IO.File.WriteAllBytes(File, codec == "heif"
+                ? new PngImageEncoder().Encode(new DecodedImage(2, 1, Pixels), new EncodeOptions())
+                : [.. "P6\n2 1\n255\n"u8, .. Pixels]);
+        }
+
+        public string Path { get; }
+
+        public string File { get; }
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
     /// <summary>Makes the stand-in work as avifenc, heif-dec and dcraw_emu, and collects how it was called.</summary>
     private sealed class WorkingTool : IDisposable
     {
         private const string LogVariable = "MIGE_TEST_TOOL_LOG";
+        private const string OldVariable = "MIGE_TEST_TOOL_OLD";
         private readonly string _log = Path.Combine(Path.GetTempPath(), $"mige-test-tool-{Guid.NewGuid():N}.log");
 
-        public WorkingTool()
+        /// <param name="old">Refuse options that start with "--", as a heif-dec that does not know them.</param>
+        public WorkingTool(bool old = false)
         {
+            Environment.SetEnvironmentVariable(OldVariable, old ? "1" : null);
             Environment.SetEnvironmentVariable(LogVariable, _log);
             AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = NoisyTool;
         }
 
+        /// <summary>The arguments of each run so far.</summary>
+        public string[][] Runs => [.. File.ReadAllLines(_log).Select(line => line.Split('|'))];
+
         public void Dispose()
         {
+            Environment.SetEnvironmentVariable(OldVariable, null);
             AvifEncLocator.ExplicitPath = HeifDecLocator.ExplicitPath = DcrawEmuLocator.ExplicitPath = null;
             Environment.SetEnvironmentVariable(LogVariable, null);
             File.Delete(_log);

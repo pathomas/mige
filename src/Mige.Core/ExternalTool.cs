@@ -31,6 +31,28 @@ public static class ExternalTool
         return (process.ExitCode, output, errorText);
     }
 
+    /// <summary>
+    /// The full path of the file <paramref name="stream"/> reads, when a tool can be given that file itself, else
+    /// null: the caller then writes the stream to a temporary file.
+    /// </summary>
+    /// <remarks>
+    /// Null when the stream is not at the start of the file <paramref name="sourcePath"/> names, or can write to it.
+    /// Null too for a path outside plain ASCII, because the tools take their arguments in the system's code page, and
+    /// for one longer than Windows allows a program that does not ask for more.
+    /// </remarks>
+    public static string? SourceFile(Stream stream, string? sourcePath)
+    {
+        const int MaxPath = 259;
+        if (string.IsNullOrEmpty(sourcePath)
+            || stream is not FileStream { CanSeek: true, CanWrite: false, Position: 0 } file)
+        {
+            return null;
+        }
+
+        string path = Path.GetFullPath(sourcePath); // also never starts with "-", as an option does
+        return path == file.Name && path.Length <= MaxPath && path.All(c => c is >= ' ' and <= '~') ? path : null;
+    }
+
     private static Process Start(ProcessStartInfo tool, Func<string, Exception> notStarted)
     {
         try

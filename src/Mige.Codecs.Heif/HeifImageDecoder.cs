@@ -14,8 +14,9 @@ namespace Mige.Codecs.Heif;
 /// mige does not build or bundle libheif. This decoder shells out to a
 /// <c>heif-dec</c> binary that must already be built/installed — see
 /// <see cref="HeifDecLocator"/> for how it's located, and
-/// <c>build\Get-Heif.ps1</c> for how to build one. The input file is copied
-/// to a temporary file, decoded by <c>heif-dec &lt;in.heic&gt; &lt;out.png&gt;</c>
+/// <c>build\Get-Heif.ps1</c> for how to build one. The input file (or a
+/// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by
+/// <c>heif-dec --png-compression-level 0 &lt;in.heic&gt; &lt;out.png&gt;</c>
 /// (the only lossless output format <c>heif-dec</c> can write without extra
 /// codec libraries mige doesn't build), and the resulting PNG is decoded into
 /// RGB24 via <see cref="SkiaImageReader"/>.
@@ -32,6 +33,8 @@ public sealed class HeifImageDecoder : IImageDecoder
     {
         ".heic", ".heif", ".hif",
     };
+
+    private const string CompressionOption = "--png-compression-level";
 
     public string Name => "Heif";
 
@@ -52,20 +55,24 @@ public sealed class HeifImageDecoder : IImageDecoder
         return brand is "heic" or "heix" or "hevc" or "hevx" or "heim" or "heis" or "mif1" or "msf1";
     }
 
-    public DecodedImage Decode(Stream stream)
+    public DecodedImage Decode(Stream stream) => Decode(stream, new DecodeContext());
+
+    public DecodedImage Decode(Stream stream, DecodeContext context)
     {
         string heifDec = HeifDecLocator.Resolve();
 
-        string inPath = Path.Combine(Path.GetTempPath(), $"mige-heif-{Guid.NewGuid():N}.heic");
+        string? source = ExternalTool.SourceFile(stream, context.SourcePath);
+        string copyPath = Path.Combine(Path.GetTempPath(), $"mige-heif-{Guid.NewGuid():N}.heic");
         string outPath = Path.Combine(Path.GetTempPath(), $"mige-heif-{Guid.NewGuid():N}.png");
         try
         {
-            using (var inFile = new FileStream(inPath, FileMode.Create, FileAccess.Write))
+            if (source is null)
             {
-                stream.CopyTo(inFile);
+                using var copy = new FileStream(copyPath, FileMode.Create, FileAccess.Write);
+                stream.CopyTo(copy);
             }
 
-            RunHeifDec(heifDec, inPath, outPath);
+            RunHeifDec(heifDec, source ?? copyPath, outPath);
 
             using var pngStream = new FileStream(outPath, FileMode.Open, FileAccess.Read);
             // heif-dec writes the pixels upright. It also copies the EXIF data, normally with the orientation reset,
@@ -74,16 +81,33 @@ public sealed class HeifImageDecoder : IImageDecoder
         }
         finally
         {
-            TryDelete(inPath);
+            TryDelete(copyPath);
             TryDelete(outPath);
         }
     }
 
     private static void RunHeifDec(string heifDecPath, string inPath, string outPath)
     {
-        var psi = new ProcessStartInfo(heifDecPath);
-        psi.ArgumentList.Add(inPath);
-        psi.ArgumentList.Add(outPath);
+        // The PNG is read once and deleted, so compressing it only takes time.
+        var (exitCode, stdout, stderr) = Run(heifDecPath, [CompressionOption, "0", inPath, outPath]);
+
+        // An older heif-dec names the option it does not know and prints its help, with exit code 0.
+        if (!File.Exists(outPath) && stderr.Contains(CompressionOption.TrimStart('-')))
+        {
+            (exitCode, stdout, stderr) = Run(heifDecPath, [inPath, outPath]);
+        }
+
+        if (exitCode != 0 || !File.Exists(outPath))
+        {
+            string message = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
+            throw new MigeConversionException(
+                $"heif-dec failed to decode the HEIC/HEIF file (exit code {exitCode}): {message.Trim()}");
+        }
+    }
+
+    private static (int ExitCode, string Output, string Error) Run(string heifDecPath, string[] arguments)
+    {
+        var psi = new ProcessStartInfo(heifDecPath, arguments);
 
         // heif-dec links dynamically against libheif/libde265/libpng, all
         // installed alongside it by build\Get-Heif.ps1. Windows resolves
@@ -97,14 +121,7 @@ public sealed class HeifImageDecoder : IImageDecoder
             AppendLibraryPath(psi, "DYLD_LIBRARY_PATH", binDir);
         }
 
-        var (exitCode, stdout, stderr) = ExternalTool.Run(psi, message => new HeifNotAvailableException(message));
-
-        if (exitCode != 0 || !File.Exists(outPath))
-        {
-            string message = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
-            throw new MigeConversionException(
-                $"heif-dec failed to decode the HEIC/HEIF file (exit code {exitCode}): {message.Trim()}");
-        }
+        return ExternalTool.Run(psi, message => new HeifNotAvailableException(message));
     }
 
     private static void AppendLibraryPath(ProcessStartInfo psi, string variable, string dir)

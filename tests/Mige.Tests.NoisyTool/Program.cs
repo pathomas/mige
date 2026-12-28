@@ -5,6 +5,13 @@ using System.Diagnostics;
 if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } log)
 {
     File.AppendAllLines(log, [string.Join('|', args)]);
+    if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_OLD") == "1" && args[0].StartsWith("--"))
+    {
+        // As heif-dec's option parser: the option's name, then the help, and success without an output file.
+        Console.Error.WriteLine($"heif-dec: illegal option -- {args[0][2..]}");
+        return 0;
+    }
+
     // "dcraw_emu -w -Z <out> <in>"; the other tools end in "<in> <out>".
     var (input, output) = args is ["-w", "-Z", var rawOutput, var rawInput] ? (rawInput, rawOutput) : (args[^2], args[^1]);
     File.Copy(input, output);
