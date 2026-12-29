@@ -29,11 +29,11 @@ has one archive per platform. It holds mige, the .NET runtime (nothing to
 install for .NET) and the five codec tools. Download the one for your
 platform, unpack it into a folder of its own, and run `mige` from there:
 
-| Platform | Archive |
-|---|---|
-| Windows x64 | `mige-<tag>-win-x64.zip` |
-| Linux x64 | `mige-<tag>-linux-x64.tar.gz` |
-| macOS on Apple silicon | `mige-<tag>-osx-arm64.tar.gz` |
+| Platform | Archive | Download size |
+|---|---|---|
+| Windows x64 | `mige-<tag>-win-x64.zip` | about 53 MB |
+| Linux x64 | `mige-<tag>-linux-x64.tar.gz` | about 78 MB |
+| macOS on Apple silicon | `mige-<tag>-osx-arm64.tar.gz` | about 62 MB |
 
 ```bash
 mkdir mige

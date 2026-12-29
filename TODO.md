@@ -215,6 +215,9 @@ those archives; none has a GitHub issue yet.
   its `libjxl.so` needs `libjxl_cms`, Brotli and glibc 2.43, on macOS it is
   built for macOS 26. Take a corrected package when there is one, and remove
   the limit from the README. Found from the library lists, not from a render.
+- [ ] Update the GitHub actions in the workflows: `checkout@v4`,
+  `setup-dotnet@v4`, `cache@v4`, the artifact actions and `action-gh-release@v2`
+  target Node.js 20, which GitHub has deprecated and now replaces with 24.
 - [ ] Package managers: an own Scoop bucket, an own Homebrew tap, a winget
   portable manifest, and `dotnet tool` on nuget.org through trusted publishing.
   winget needs a local test that mige finds `tools` when started through its
@@ -250,6 +253,9 @@ ignore").
 - **DevelopFit (M3, M10, M12):** sweeps and fits with proxies, resume,
   progress log and dashboard, compare reports with the spread guard, an
   honest memory budget with streamed full-size cases.
+- **Release archives (M19):** a `v*.*.*` tag publishes self-contained archives
+  for Windows x64, Linux x64 and macOS on Apple silicon with the five codec
+  tools. First draft run on 2026-12-29: all jobs passed.
 
 | Camera Raw setting (`crs:`) | Where it plugs in | GPU | Status |
 |---|---|---|---|
