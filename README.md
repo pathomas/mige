@@ -32,8 +32,8 @@ platform, unpack it into a folder of its own, and run `mige` from there:
 | Platform | Archive | Download size |
 |---|---|---|
 | Windows x64 | `mige-<tag>-win-x64.zip` | about 53 MB |
-| Linux x64 | `mige-<tag>-linux-x64.tar.gz` | about 78 MB |
-| macOS on Apple silicon | `mige-<tag>-osx-arm64.tar.gz` | about 62 MB |
+| Linux x64 | `mige-<tag>-linux-x64.tar.gz` | about 57 MB |
+| macOS on Apple silicon | `mige-<tag>-osx-arm64.tar.gz` | about 50 MB |
 
 ```bash
 mkdir mige

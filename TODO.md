@@ -217,7 +217,7 @@ those archives; none has a GitHub issue yet.
   its `libjxl.so` needs `libjxl_cms`, Brotli and glibc 2.43, on macOS it is
   built for macOS 26. Take a corrected package when there is one, and remove
   the limit from the README. Found from the library lists, not from a render.
-  The report for dngSharp is written, not posted:
+  Reported to dngSharp (https://github.com/pathomas/dngSharp/issues/21):
   `docs/upstream/2026-12-29-dngsharp-libjxl-packages.md`.
 - [ ] Package managers: an own Scoop bucket, an own Homebrew tap, a winget
   portable manifest, and `dotnet tool` on nuget.org through trusted publishing.
@@ -259,8 +259,9 @@ ignore").
   tools. First draft run on 2026-12-29: all jobs passed.
 - **Release polish (M20):** each Linux and macOS library once instead of under
   up to four names (29.9 instead of 88.0 MB on Linux), GitHub actions on
-  Node.js 24, a test for the third-party notices, clearer build errors. Not yet
-  proven by a draft run.
+  Node.js 24, a test for the third-party notices, clearer build errors.
+  Draft run on 2026-12-29: all jobs passed; the Linux archive shrank from 78 to
+  57 MB, the macOS one from 62 to 50.
 
 | Camera Raw setting (`crs:`) | Where it plugs in | GPU | Status |
 |---|---|---|---|

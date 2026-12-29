@@ -10,7 +10,7 @@
 
 | Order | Milestone | Issues | Needs from the user |
 |---|---|---|---|
-| 1 | **M20 Release polish** (tasks below) | leftovers of M19 (R1 to R8) | OK to push and start a draft run |
+| – | **M20 Release polish**: done (`4b1db20`, draft run 52487517493) | leftovers of M19 (R1 to R8) | – |
 | – | Tag `v0.1.0`, whenever the user wants; M20 does not block it | #38, #39 | the tag |
 | 2 | **M21 16-bit input** | #22, #23 | nothing |
 | 3 | **M22 Colour space and HDR output** | #3, #4, #24, N1 | approval of the design |
@@ -75,7 +75,7 @@ as in dngSharp.
 | Issue | Waits for |
 |---|---|
 | #6, #7, #8 | Single-slider Camera Raw exports from the user (list in the roadmap). They unblock the fits of every M7, M8 and M9 slider: **the biggest gain in fidelity that is not in reach today.** |
-| J1 (new) | JPEG XL compressed DNGs in the Linux and macOS archives: a corrected `DngSharp.Dng.Sdk` package. M20 Task 7 writes the report. |
+| J1 (new) | JPEG XL compressed DNGs in the Linux and macOS archives: a corrected `DngSharp.Dng.Sdk` package (pathomas/dngSharp#21). |
 | #9, #11 | A dngSharp API to prepare a file on the GPU; HDR profiles in its GPU backend. |
 | #26, #27 | The user's OK to post the offers to dngSharp. The measurements exist (`docs/image-transform-audit-2026-12.md`). |
 | #10 | A PC that is stable under load: the last try ended in a bugcheck. |
@@ -215,7 +215,7 @@ LibRaw's autotools build does not support such a path, so the scripts refuse it 
 
 ### Task 8: Draft run
 
-- [ ] **Step 1: Run all tests** on Windows (with `MIGE_GOLDEN_REQUIRED=1`), then in WSL.
-- [ ] **Step 2: Stop and ask the user** to merge into `main`, push and start a draft run of `publish`.
-- [ ] **Step 3: Check the draft** as in M19 Task 8 Step 5: checksums, `Test-Release.ps1` on Windows and in WSL, no Node.js warning in the log. Write the new archive sizes into the README.
-- [ ] **Step 4: Update `TODO.md`** and the summary above. The new draft replaces "Manual build 1"; ask before deleting that one.
+- [x] **Step 1: Run all tests** on Windows (with `MIGE_GOLDEN_REQUIRED=1`), then in WSL.
+- [x] **Step 2: Stop and ask the user** to merge into `main`, push and start a draft run of `publish`.
+- [x] **Step 3: Check the draft** as in M19 Task 8 Step 5: checksums, `Test-Release.ps1` on Windows and in WSL, no Node.js warning in the log. Write the new archive sizes into the README.
+- [x] **Step 4: Update `TODO.md`** and the summary above. The new draft replaces "Manual build 1"; ask before deleting that one.

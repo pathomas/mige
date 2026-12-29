@@ -3,7 +3,7 @@
 Draft issue for dngSharp. Found from the dependency lists of the packaged files and from the workflow; no JPEG XL
 compressed DNG was decoded on a system without libjxl.
 
-**Status:** not posted.
+**Status:** posted as <https://github.com/pathomas/dngSharp/issues/21>.
 
 **Version:** DngSharp.Dng.Sdk 0.2.3
 
