@@ -88,7 +88,7 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
         return 0;
     }
 
-    if (mode is "images" or "old-images" or "main-is-thumbnail" or "lost-image" or "lost-image-quietly")
+    if (mode is "images" or "old-images" or "main-is-thumbnail" or "cut-off-image" or "lost-image")
     {
         // As heif-dec for a file whose image items carry their PNG, in base64, as their name: one file per item that is
         // not hidden, numbered when there are several. It stops at an image it cannot decode, here one without a name.
@@ -109,11 +109,7 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
         Console.WriteLine($"File contains {images.Count} image{(images.Count > 1 ? "s" : "")}");
         for (int i = 0; i < images.Count; i++)
         {
-            if (mode.StartsWith("lost-image") && i == 1)
-            {
-                if (mode == "lost-image") Console.Error.WriteLine("could not write image");
-                continue;
-            }
+            if (mode == "lost-image" && i == 1) continue;
 
             if (images[i] == "")
             {
@@ -122,7 +118,15 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
             }
 
             string name = images.Count == 1 ? output : $"{Path.ChangeExtension(output, null)}-{i + 1}.png";
-            File.WriteAllBytes(name, Convert.FromBase64String(images[i]));
+            byte[] png = Convert.FromBase64String(images[i]);
+            if (mode == "cut-off-image" && i == 1)
+            {
+                // As on a full disk: heif-dec leaves what it has written, and goes on. The end of the PNG is missing.
+                Console.Error.WriteLine("could not write image");
+                png = png[..^20];
+            }
+
+            File.WriteAllBytes(name, png);
         }
 
         return 0;

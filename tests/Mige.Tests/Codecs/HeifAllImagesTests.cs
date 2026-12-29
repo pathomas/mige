@@ -114,10 +114,11 @@ public sealed class HeifAllImagesTests : IDisposable
     }
 
     // heif-dec goes on after a file it cannot write, for example on a full disk, and ends with exit code 0.
+    // SkiaImageReader takes a cut-off PNG for a good one at 8 bits, so only the message tells.
     [Theory]
-    [InlineData("lost-image", "could not write image")]
-    [InlineData("lost-image-quietly", "File contains 3 images")]
-    public void A_missing_file_fails_the_whole_file(string mode, string message)
+    [InlineData("cut-off-image", "could not write image")]
+    [InlineData("lost-image", "File contains 3 images")]
+    public void A_cut_off_or_missing_file_fails_the_whole_file(string mode, string message)
     {
         string path = Write(10, 20, 30);
         using var tool = new WorkingTool(mode);

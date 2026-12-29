@@ -74,12 +74,17 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// <param name="claimOutput">
     /// Called with every path of this input before the first is written. It returns false for one that must not be
     /// written, because it exists or belongs to another file of the same run; then nothing is written.
+    /// <para>It is called on the converting thread, so with parallel jobs it must check and claim in one atomic step.
+    /// It must return true for a path that this input already holds, such as one reserved for it beforehand. The paths
+    /// are derived from <paramref name="outputPath"/> and not normalised. Claims are not given back when the conversion
+    /// fails.</para>
     /// </param>
     /// <returns>The paths written, in the order of the images.</returns>
     /// <exception cref="ArgumentOutOfRangeException">As for <see cref="Convert"/>.</exception>
     /// <exception cref="MigeConversionException">
-    /// As for <see cref="Convert"/>; also when <paramref name="claimOutput"/> refuses a path, and for any error after the
-    /// first image was written: those before it stay, and the message says how many.
+    /// As for <see cref="Convert"/>; also when <paramref name="claimOutput"/> refuses a path, when a numbered path is
+    /// the input file itself, and for any error after the first image was written: those before it stay, and the message
+    /// says how many.
     /// </exception>
     public IReadOnlyList<string> ConvertAll(
         string inputPath, string outputPath, string? format = null, EncodeOptions? options = null,
@@ -141,10 +146,23 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
                 string extension = Path.GetExtension(outputPath);
                 string stem = outputPath[..^extension.Length];
                 paths = [.. Enumerable.Range(1, count).Select(number => $"{stem}-{number}{extension}")];
+                RefuseInput();
                 Claim();
             }
 
             WriteNext(image);
+        }
+
+        // The input is still open here. With one image it is closed first, so there Convert's rule holds.
+        void RefuseInput()
+        {
+            // Windows/macOS file systems are case-insensitive by default; Linux is not.
+            var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            string fullInput = Path.GetFullPath(inputPath);
+            if (paths.FirstOrDefault(path => string.Equals(Path.GetFullPath(path), fullInput, comparison)) is { } same)
+            {
+                throw new MigeConversionException($"'{same}' is the input file itself, so nothing was written.");
+            }
         }
 
         void Claim()

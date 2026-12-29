@@ -69,9 +69,10 @@ public sealed class ConvertAllTests : IDisposable
     private static MultiDecoder Several(params byte[] values) => new([.. values.Select(value => (Func<DecodedImage>)(() => Eight(value)))]);
 
     private IReadOnlyList<string> ConvertAll(
-        IImageDecoder decoder, string output = "out.deep", string? format = null, EncodeOptions? options = null, Func<string, bool>? claim = null)
+        IImageDecoder decoder, string output = "out.deep", string? format = null, EncodeOptions? options = null,
+        Func<string, bool>? claim = null, string source = "a.src")
     {
-        string input = Path.Combine(_dir, "a.src");
+        string input = Path.Combine(_dir, source);
         File.WriteAllBytes(input, [1]);
         var decoders = new DecoderRegistry();
         decoders.Register(decoder);
@@ -164,6 +165,41 @@ public sealed class ConvertAllTests : IDisposable
         Assert.Equal($"'{At(taken)}' already exists or belongs to another file of this run, so nothing was written.", error.Message);
         AssertFiles();
         Assert.Empty(_notes);
+    }
+
+    [Theory]
+    [InlineData("a.src")]
+    [InlineData("sub/../a.src")] // another way to write the path
+    public void A_numbered_name_that_is_the_input_fails_before_anything_is_written(string output)
+    {
+        var claimed = new List<string>();
+
+        var error = Assert.Throws<MigeConversionException>(() => ConvertAll(
+            Several(1, 2), output, "deep", claim: path => { claimed.Add(path); return true; }, source: "a-2.src"));
+
+        Assert.Equal($"'{At(output.Replace("a.src", "a-2.src"))}' is the input file itself, so nothing was written.", error.Message);
+        Assert.Equal([At("a-2.src")], Directory.GetFiles(_dir));
+        Assert.Equal([1], File.ReadAllBytes(At("a-2.src")));
+        Assert.Empty(claimed);
+    }
+
+    [Fact]
+    public void The_case_of_the_input_name_counts_only_on_Linux()
+    {
+        var error = Record.Exception(() => ConvertAll(Several(1, 2), "A.src", "deep", source: "a-2.src"));
+
+        if (OperatingSystem.IsLinux()) Assert.Null(error);
+        else Assert.Contains("is the input file itself", Assert.IsType<MigeConversionException>(error).Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_image_can_replace_the_input_as_with_Convert(bool single)
+    {
+        ConvertAll(single ? new SingleDecoder(Eight(5)) : Several(5), "a.src", "deep");
+
+        Assert.Equal([8, 5], File.ReadAllBytes(At("a.src")));
     }
 
     [Fact]

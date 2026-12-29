@@ -23,8 +23,8 @@ internal sealed class WorkingTool : IDisposable
     /// "old": refuse options that start with "--", as a heif-dec that does not know them. "images": write the images
     /// of a <see cref="HeifBoxes"/> file that are not hidden, as heif-dec does, up to the first it cannot decode.
     /// "old-images": both. "main-is-thumbnail": as "images", but an image alone does not count.
-    /// "lost-image": as "images", but the second image is not written, with a message and exit code 0;
-    /// "lost-image-quietly": without the message. "several": always write two images, whatever the file says. "fail": exit code 1.
+    /// "cut-off-image": as "images", but the second file lacks its end, with a message and exit code 0.
+    /// "lost-image": as "images", but the second file is missing, with exit code 0 and no message. "several": always write two images, whatever the file says. "fail": exit code 1.
     /// "hang": do not end. "hang-with-child": the same, with a child that holds the pipes. "leave-child": end, and leave
     /// that child. "hang-second": "images", then "hang" from the second run on. "bad-output", "bad-error": write a byte
     /// that is not UTF-8 to that pipe, and hang.
