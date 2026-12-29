@@ -75,17 +75,20 @@ file `mige-<tag>-third-party-sources.tar.gz`.
 
 ## .NET runtime and packages
 
-These are beside `mige` in the archive. Their licence texts are in the NuGet
-packages linked below.
+These are beside `mige` in the archive. The licence and notice files that each
+package carries are copied into `licenses/<package id>/` in the archive, and
+those of the .NET runtime pack into `licenses/dotnet-runtime/`.
 
-| Component | Source | Licence | Licence text |
+| Component | Source | Licence | Licence text in the archive |
 |---|---|---|---|
-| .NET runtime (`Microsoft.NETCore.App.Runtime.<rid>`), including MsQuic | <https://github.com/dotnet/runtime> | MIT, except as noted below | `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` of <https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.win-x64> (and the `linux-x64` and `osx-arm64` packages) |
-| SkiaSharp 4.148.0 | <https://github.com/mono/SkiaSharp> | MIT | `LICENSE.txt` of <https://www.nuget.org/packages/SkiaSharp/4.148.0> |
-| Skia, in SkiaSharp's native library (`libSkiaSharp`) | <https://github.com/google/skia> | BSD-3-Clause | `THIRD-PARTY-NOTICES.txt` of <https://www.nuget.org/packages/SkiaSharp.NativeAssets.Win32/4.148.0> (and the `Linux` and `macOS` packages) |
-| ILGPU and ILGPU.Algorithms 1.5.3 | <https://github.com/m4rs-mt/ILGPU> | University of Illinois/NCSA Open Source License | `LICENSE.txt` and `LICENSE-3RD-PARTY.txt` of <https://www.nuget.org/packages/ILGPU/1.5.3> |
-| DngSharp.Dng.Sdk 0.2.3 | <https://github.com/pathomas/dngSharp> | MIT; the components it contains are listed below | `LICENSE` and `THIRD-PARTY-NOTICES.md` of <https://www.nuget.org/packages/DngSharp.Dng.Sdk/0.2.3> |
-| DngSharp.Dng.Sdk.Gpu 0.2.3 | <https://github.com/pathomas/dngSharp> | MIT | `LICENSE` of <https://www.nuget.org/packages/DngSharp.Dng.Sdk.Gpu/0.2.3> |
+| .NET runtime (`Microsoft.NETCore.App.Runtime.<rid>`), including MsQuic | <https://github.com/dotnet/runtime> | MIT, except as noted below | `licenses/dotnet-runtime/` |
+| SkiaSharp 4.148.0 | <https://github.com/mono/SkiaSharp> | MIT | `licenses/SkiaSharp/` |
+| SkiaSharp.NativeAssets.Win32, .Linux or .macOS 4.148.0 (`libSkiaSharp`, the one for the archive's platform) | <https://github.com/mono/SkiaSharp> | MIT | `licenses/SkiaSharp.NativeAssets.<platform>/` |
+| Skia, in `libSkiaSharp` | <https://github.com/google/skia> | BSD-3-Clause | `licenses/SkiaSharp.NativeAssets.<platform>/THIRD-PARTY-NOTICES.txt` |
+| ILGPU 1.5.3 | <https://github.com/m4rs-mt/ILGPU> | University of Illinois/NCSA Open Source License | `licenses/ILGPU/` |
+| ILGPU.Algorithms 1.5.3 | <https://github.com/m4rs-mt/ILGPU> | University of Illinois/NCSA Open Source License | `licenses/ILGPU.Algorithms/` |
+| DngSharp.Dng.Sdk 0.2.3 | <https://github.com/pathomas/dngSharp> | MIT; the components it contains are listed below | `licenses/DngSharp.Dng.Sdk/` |
+| DngSharp.Dng.Sdk.Gpu 0.2.3 | <https://github.com/pathomas/dngSharp> | MIT | `licenses/DngSharp.Dng.Sdk.Gpu/` |
 
 On Windows, Microsoft lists `coreclr.dll` and
 `Microsoft.DiaSymReader.Native.amd64.dll` under the
@@ -95,8 +98,8 @@ rather than MIT (see
 
 ### In DngSharp.Dng.Sdk
 
-As listed in its `THIRD-PARTY-NOTICES.md`, which reproduces each licence in
-full. The native libraries (`jxl`, `jxl_cms` and, on Windows, the three
+As listed in `licenses/DngSharp.Dng.Sdk/THIRD-PARTY-NOTICES.md`, which
+reproduces each licence in full. The native libraries (`jxl`, `jxl_cms` and, on Windows, the three
 `brotli` files) are separate from those of `cjxl`.
 
 | Component | Source | Licence |
@@ -109,7 +112,7 @@ full. The native libraries (`jxl`, `jxl_cms` and, on Windows, the three
 
 ### In SkiaSharp's native library
 
-SkiaSharp's `THIRD-PARTY-NOTICES.txt` covers SkiaSharp and HarfBuzzSharp
+`licenses/SkiaSharp.NativeAssets.<platform>/THIRD-PARTY-NOTICES.txt` covers SkiaSharp and HarfBuzzSharp
 together and lists these projects, with the licence text of each. The licences
 are as that file states them.
 
