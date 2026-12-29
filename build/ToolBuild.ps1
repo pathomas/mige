@@ -19,9 +19,24 @@ function Get-ToolVersion {
 
     # Not Import-PowerShellDataFile: Windows PowerShell 5.1 cannot load it when
     # it inherits PSModulePath from pwsh (pwsh -> MSBuild -> cmd -> powershell).
-    $versions = & ([scriptblock]::Create((Get-Content -Raw (Join-Path $PSScriptRoot "tool-versions.psd1"))))
+    $data = [scriptblock]::Create((Get-Content -Raw (Join-Path $PSScriptRoot "tool-versions.psd1")))
+    # Throws if the file holds anything but data: no commands, no variables.
+    $data.CheckRestrictedLanguage([string[]]@(), [string[]]@(), $false)
+    $versions = & $data
     if (-not $versions.ContainsKey($Name)) { throw "No entry '$Name' in tool-versions.psd1." }
     return $versions[$Name]
+}
+
+# Throws unless the directory is the top of its own git work tree. Without one,
+# "git -C" works on the enclosing repository, which here is mige itself.
+function Assert-OwnRepository {
+    param([Parameter(Mandatory)][string]$Directory)
+
+    # The path from the top of the work tree to the directory: empty at the top.
+    $prefix = git -C $Directory rev-parse --show-prefix
+    if ($LASTEXITCODE -ne 0 -or $prefix) {
+        throw "$Directory is not a git repository of its own; delete it and run the script again."
+    }
 }
 
 # Makes or updates a shallow checkout of a tag or a commit (git clone --branch
@@ -36,9 +51,17 @@ function Sync-Checkout {
     if (-not (Test-Path (Join-Path $Directory ".git"))) {
         git init -q $Directory | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "git init of $Directory failed with exit code $LASTEXITCODE" }
-        # Relative submodule URLs resolve against origin, as after a clone.
+    }
+    Assert-OwnRepository -Directory $Directory
+
+    # Relative submodule URLs resolve against origin, as after a clone. Set on
+    # every run: an interrupted first run or a changed URL is repaired.
+    if (@(git -C $Directory remote) -notcontains "origin") {
         git -C $Directory remote add origin $Url | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "git remote add in $Directory failed with exit code $LASTEXITCODE" }
+    } elseif ((git -C $Directory config --get remote.origin.url) -cne $Url) {
+        git -C $Directory remote set-url origin $Url | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "git remote set-url in $Directory failed with exit code $LASTEXITCODE" }
     }
 
     Write-Host "Checking out $Url@$Ref in $Directory ..."
