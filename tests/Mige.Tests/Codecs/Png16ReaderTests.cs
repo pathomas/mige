@@ -104,6 +104,19 @@ public sealed class Png16ReaderTests
         AssertImage(20, 9, Samples(20, 9, 2), SkiaImageReader.Decode(stream, 16));
     }
 
+    // The header is read first, so the stream has to go back to where the file starts, not to its own start.
+    [Fact]
+    public void A_file_of_8_bits_starts_where_the_stream_stands()
+    {
+        byte[] file = OrientedImages.Encode(29, 19, SkiaSharp.SKEncodedImageFormat.Png);
+        var stream = new MemoryStream([1, 2, 3, .. file]) { Position = 3 };
+
+        DecodedImage image = SkiaImageReader.Decode(stream, 16);
+
+        Assert.Equal(8, image.BitDepth);
+        Assert.Equal(SkiaImageReader.DecodeToRgb24(new MemoryStream(file)).Pixels, image.Pixels);
+    }
+
     [Fact]
     public void A_stream_shorter_than_a_header_is_refused()
     {
@@ -156,8 +169,8 @@ public sealed class Png16ReaderTests
     {
         byte[] rows = Filtered(Samples(20, 9, 2), 20, 9, 2, Mixed);
 
-        AssertRefused(Png(20, 9, 2, rows[..^1]));
-        AssertRefused(Png(20, 9, 2, []));
+        AssertRefused(Png(20, 9, 2, rows[..^1]), "it holds too little image data.");
+        AssertRefused(Png(20, 9, 2, []), "it holds too little image data.");
     }
 
     [Fact]
@@ -168,10 +181,18 @@ public sealed class Png16ReaderTests
         badBlock[2] = 0xFF; // a block type that does not exist
         badSum[^1] ^= 1;
 
-        AssertRefused(File(Header(20, 9, 2), ("IDAT", badBlock)));
-        AssertRefused(File(Header(20, 9, 2), ("IDAT", badSum)));
-        AssertRefused(File(Header(20, 9, 2), ("IDAT", [0x78, 0xBB, 1, 2, 3, 4, .. data[2..]]))); // wants a dictionary
-        AssertRefused(File(Header(20, 9, 2), ("IDAT", new byte[data.Length])));
+        AssertDamaged(badBlock);
+        AssertDamaged(badSum);
+        AssertDamaged([0x78, 0xBB, 1, 2, 3, 4, .. data[2..]]); // wants a dictionary
+        AssertDamaged(new byte[data.Length]);
+
+        // .NET's own texts speak of archive entries.
+        static void AssertDamaged(byte[] data)
+        {
+            MigeConversionException error = AssertRefused(File(Header(20, 9, 2), ("IDAT", data)));
+            Assert.Equal("The PNG file could not be decoded: its compressed data is damaged.", error.Message);
+            Assert.NotNull(error.InnerException);
+        }
     }
 
     [Fact]
@@ -226,10 +247,11 @@ public sealed class Png16ReaderTests
         }
     }
 
-    private static void AssertRefused(byte[] file, string message = "")
+    private static MigeConversionException AssertRefused(byte[] file, string message = "")
     {
         var error = Assert.Throws<MigeConversionException>(() => SkiaImageReader.Decode(new MemoryStream(file), 16));
         Assert.Contains(message, error.Message);
+        return error;
     }
 
     private static int Channels(int colourType) => colourType switch { 0 => 1, 2 => 3, 4 => 2, _ => 4 };

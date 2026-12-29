@@ -22,8 +22,9 @@ namespace Mige.Codecs.Heif;
 /// codec libraries mige doesn't build), and the resulting PNG is decoded into
 /// RGB via <see cref="SkiaImageReader"/>.
 ///
-/// <para>Of a file over 8 bits <c>heif-dec</c> writes a 16-bit PNG, scaled to the full range, and when 16 bits are
-/// asked for those samples are kept. Every other file gives 8 bits.</para>
+/// <para>Of a file over 8 bits <c>heif-dec</c> writes a 16-bit PNG, with the samples shifted up to 16 bits (white in
+/// a 10-bit file is 65472, not 65535), and when 16 bits are asked for those samples are kept. Every other file gives
+/// 8 bits.</para>
 ///
 /// <para>Of a file with several images, the main one (its <c>pitm</c> box) is converted, with a note: a second run
 /// decodes a temporary copy in which the others are hidden, see <see cref="HeifMainImage"/>.</para>

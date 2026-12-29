@@ -275,10 +275,11 @@ sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
 `DecodedImage`. `heif-dec` turns the image as the file says, so an EXIF
 orientation is not applied a second time.
 
-Of a file over 8 bits, `heif-dec` writes a 16-bit PNG, scaled to the full range.
-With `--bit-depth 16` mige keeps those samples; an 8-bit file gives an 8-bit
-image, with a note. No real HEIC over 8 bits was available, so this is tested
-with a stand-in for `heif-dec` only, not with a real file.
+Of a file over 8 bits, `heif-dec` writes a 16-bit PNG, with the samples shifted up
+to 16 bits: white in a 10-bit file is 65472, not 65535. With `--bit-depth 16`
+mige keeps those samples; an 8-bit file gives an 8-bit image, with a note. No
+real HEIC over 8 bits was available, so this is tested with a stand-in for
+`heif-dec` only, not with a real file.
 
 Of a file that holds several images, the main one is converted (the one the
 file's `pitm` box names), with a note: `the file holds 2 images; converted the
@@ -371,9 +372,9 @@ encoding fully decoupled from any one decoder library.
 
 Also provides `CommonImageDecoder`, an `IImageDecoder` for the same common
 raster formats as *input* — `.jpg`/`.jpeg`, `.png`, `.webp`, `.bmp`, `.gif` —
-via `SkiaImageReader.DecodeToRgb24` (the same shared helper
-`Mige.Codecs.Heif` uses internally to read `heif-dec`'s PNG output). When 16 bits
-are asked for, `Png16Reader` reads a 16-bit PNG, because SkiaSharp gives only 8.
+via `SkiaImageReader.Decode` (the same shared helper `Mige.Codecs.Heif` uses
+internally to read `heif-dec`'s PNG output). When 16 bits are asked for,
+`Png16Reader` reads a 16-bit PNG, because SkiaSharp gives only 8.
 Deliberately does **not** claim `.tif`/`.tiff` — those stay with
 `Mige.Codecs.Dng`'s `DngImageDecoder`, preserving the existing
 decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's

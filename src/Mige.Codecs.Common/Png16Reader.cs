@@ -39,10 +39,26 @@ internal static class Png16Reader
             return ReadImage(
                 stream, BinaryPrimitives.ReadUInt32BigEndian(start[16..]), BinaryPrimitives.ReadUInt32BigEndian(start[20..]), start[25]);
         }
-        // IOException: the end of the file, and zlib's own exception, which is not public.
         catch (Exception ex) when (ex is InvalidDataException or IOException)
         {
-            throw new MigeConversionException($"The PNG file could not be decoded: {ex.Message}", ex);
+            throw Damaged(ex.Message, ex);
+        }
+    }
+
+    private static MigeConversionException Damaged(string reason, Exception inner) =>
+        new($"The PNG file could not be decoded: {reason}", inner);
+
+    /// <summary>Fills <paramref name="buffer"/> with the next bytes of the image; false when there are too few.</summary>
+    private static bool Inflate(Stream zlib, Span<byte> buffer)
+    {
+        try
+        {
+            return zlib.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false) == buffer.Length;
+        }
+        // zlib's own exception is an IOException that is not public, and the texts speak of archive entries.
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            throw Damaged("its compressed data is damaged.", ex);
         }
     }
 
@@ -72,14 +88,16 @@ internal static class Png16Reader
         byte[] above = new byte[pixelBytes + (int)width * pixelBytes], row = new byte[above.Length];
         for (int y = 0; y < (int)height; y++)
         {
-            int filter = zlib.ReadByte();
-            zlib.ReadExactly(row.AsSpan(pixelBytes));
+            // The row's filter byte comes first, and goes to the last of the zeros for a moment.
+            if (!Inflate(zlib, row.AsSpan(pixelBytes - 1))) throw new InvalidDataException("it holds too little image data.");
+            int filter = row[pixelBytes - 1];
+            row[pixelBytes - 1] = 0;
             Unfilter(filter, row, above, pixelBytes);
             CopyRow(row.AsSpan(pixelBytes), rgb.AsSpan(y * (int)width * 3, (int)width * 3), channels);
             (above, row) = (row, above);
         }
 
-        zlib.ReadByte(); // checks the checksum after the last row
+        Inflate(zlib, stackalloc byte[1]); // checks the checksum after the last row
         data.CopyTo(Stream.Null); // and those of the chunks that are left
         return new DecodedImage((int)width, (int)height, rgb);
     }
@@ -138,6 +156,19 @@ internal static class Png16Reader
         private uint _crc;
 
         public override int Read(Span<byte> buffer)
+        {
+            // What is wrong with the chunks is said here, so that Inflate does not take it for damaged data.
+            try
+            {
+                return ReadData(buffer);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException)
+            {
+                throw Damaged(ex.Message, ex);
+            }
+        }
+
+        private int ReadData(Span<byte> buffer)
         {
             if (buffer.IsEmpty) return 0;
             while (_left == 0)

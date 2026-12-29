@@ -177,12 +177,13 @@ public sealed class LibRawImageDecoder : IImageDecoder
 
         var samples = new ushort[sampleCount];
         // In parts: the bytes of a large image are more than one span holds.
-        for (int start = 0; start < sampleCount; start += SamplesPerRead)
+        for (int start = 0; start < sampleCount;)
         {
             Span<ushort> part = samples.AsSpan(start, Math.Min(SamplesPerRead, sampleCount - start));
             stream.ReadExactly(MemoryMarshal.AsBytes(part));
             // A PPM holds the high byte first.
             if (BitConverter.IsLittleEndian) BinaryPrimitives.ReverseEndianness(part, part);
+            start += part.Length; // ends at the count; a step of a full part could pass int.MaxValue
         }
         return new DecodedImage(width, height, samples);
     }
