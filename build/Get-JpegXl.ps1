@@ -59,7 +59,7 @@ $submodules = @(
 git -C $vendorDir submodule update --init --depth 1 -- $submodules
 if ($LASTEXITCODE -ne 0) { throw "libjxl submodule update failed with exit code $LASTEXITCODE" }
 
-if ($Force -and (Test-Path $buildDir)) {
+if (Test-Path $buildDir) {
     Remove-Item $buildDir -Recurse -Force
 }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null

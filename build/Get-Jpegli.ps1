@@ -89,7 +89,7 @@ git -C $vendorDir submodule update --init --depth 1 -- $submodules
 if ($LASTEXITCODE -ne 0) { throw "jpegli submodule update failed with exit code $LASTEXITCODE" }
 
 # 3. Configure and build just the cjpegli target, Release, statically linked.
-if ($Force -and (Test-Path $buildDir)) { Remove-Item $buildDir -Recurse -Force }
+if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
 $cmakeArgs = @(
     "-DCMAKE_BUILD_TYPE=Release",
     "-DBUILD_TESTING=OFF",

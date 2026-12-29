@@ -121,7 +121,7 @@ $vendorDir = Join-Path $repoRoot "build\vendor\libavif"
 Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 $buildDir = Join-Path $vendorDir "build"
-if ($Force -and (Test-Path $buildDir)) { Remove-Item $buildDir -Recurse -Force }
+if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 
 $cmakeArgs = @(
