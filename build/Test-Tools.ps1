@@ -17,6 +17,8 @@
          and only libraries that every system has come from outside the tool's
          folder. The machine that built the tools may have more than a user's.
       5. avif holds no libde265, and heif holds no x265, aom or kvazaar.
+      6. No two files directly in a tool's folder have the same content: a
+         library is there once, under the name the loader asks for.
 
     Prints one line per failure and the number of failures. Exit code 1 when
     there is a failure, otherwise 0.
@@ -209,6 +211,13 @@ foreach ($tool in $tools) {
         foreach ($word in $tool.Unwanted) {
             if ($file.Name -like "*$word*") { Add-Failure $codec "holds $($file.Name)" }
         }
+    }
+
+    # 6. The same file under several names.
+    $seen = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $dir -File | Sort-Object Name) {
+        $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+        if ($seen.ContainsKey($hash)) { Add-Failure $codec "$($file.Name) is a copy of $($seen[$hash])" } else { $seen[$hash] = $file.Name }
     }
 }
 

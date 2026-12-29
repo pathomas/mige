@@ -159,9 +159,32 @@ function Clear-InstallDir {
     }
 }
 
-# Copies every shared library in or below the given folders into InstallDir. A
-# symbolic link (libaom.so.3) is copied as a file under its own name, which is
-# the name the loader asks for.
+# The name under which the loader asks for a shared library, which the library
+# records itself: the SONAME on Linux, the install name on macOS. The name of
+# the file when it records none, and on Windows.
+function Get-LibraryName {
+    param([Parameter(Mandatory)][string]$Path)
+
+    $rid = Get-MigeRid
+    if ($rid.StartsWith("linux-")) {
+        $lines = @(readelf -d $Path)
+        if ($LASTEXITCODE -ne 0) { throw "readelf -d failed for $Path" }
+        foreach ($line in $lines) {
+            if ($line -match '\(SONAME\).*\[(.+)\]') { return $Matches[1] }
+        }
+    } elseif ($rid.StartsWith("osx-")) {
+        # The first line is the path of the file itself.
+        $lines = @(otool -D $Path)
+        if ($LASTEXITCODE -ne 0) { throw "otool -D failed for $Path" }
+        if ($lines.Count -gt 1) { return Split-Path -Leaf $lines[-1].Trim() }
+    }
+    return Split-Path -Leaf $Path
+}
+
+# Copies every shared library in or below the given folders into InstallDir,
+# once each. Outside Windows a build leaves a library under several names, one
+# file and symbolic links to it (libaom.so, libaom.so.3, libaom.so.3.15.0); only
+# the name the loader asks for is kept, as a file.
 function Copy-SharedLibraries {
     param(
         [Parameter(Mandatory)][string[]]$From,
@@ -174,7 +197,15 @@ function Copy-SharedLibraries {
         # -Force: libtool builds into .libs, which counts as hidden.
         Get-ChildItem -LiteralPath $directory -Recurse -File -Force |
             Where-Object { $_.Name -match $pattern } |
-            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $InstallDir $_.Name) -Force }
+            ForEach-Object {
+                $name = Get-LibraryName -Path $_.FullName
+                $target = Join-Path $InstallDir $name
+                # The link of that name wins: it leads to the newest build when
+                # an older one is still there.
+                if ($_.Name -ceq $name -or -not (Test-Path -LiteralPath $target)) {
+                    Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+                }
+            }
     }
 }
 
