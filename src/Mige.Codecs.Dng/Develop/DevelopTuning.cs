@@ -114,6 +114,9 @@ public sealed class DevelopTuning
             + " a refit up to 600 (M10) went to about 598 and gained 0.0196 mean dE on the tone files, below the 0.02 rule, so 299 stays."),
         new("Local.ToneEpsilon", 0.114, 0.0001, 0.2,
             "Guided filter regulariser (a luma variance) of the local Highlights/Shadows base; larger smooths more edges. Fitted (M9)."),
+        new("Local.ToneEdgeWeight", 0, 0, 1,
+            "How much less the local Highlights/Shadows base smooths a window whose variance is above the image's mean, and more"
+            + " one below it: the exponent of that ratio, which divides Local.ToneEpsilon. 0 is off. Not fitted."),
         new("Grade.TintStrength", 0.15, 0, 0.5, "How far a colour-grade saturation of 100 tints, in gamma units. Not fitted."),
         new("Grade.LumStrength", 0.15, 0, 0.5, "Luma change of a colour-grade luminance of 100. Not fitted."),
         new("Grade.BalanceShift", 0.6, 0, 1, "How far a balance of 100 moves the shadow to highlight split. Not fitted."),

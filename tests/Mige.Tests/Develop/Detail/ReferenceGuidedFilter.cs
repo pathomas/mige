@@ -33,6 +33,44 @@ internal static class ReferenceGuidedFilter
         return a;
     }
 
+    /// <summary>The same plain form of <c>GuidedFilter.ApplyWeighted</c>.</summary>
+    public static float[] ApplyWeighted(float[] plane, int width, int height, int radius, float epsilon, double edgeWeight)
+    {
+        if (radius == 0 || plane.Length == 0) return (float[])plane.Clone();
+        radius = Math.Min(radius, Math.Max(width, height));
+
+        float[] mean = Box(plane, width, height, radius);
+        float[] corr = Box(Product(plane, plane), width, height, radius);
+        var variance = new double[plane.Length];
+        double total = 0;
+        for (int y = 0; y < height; y++)
+        {
+            double row = 0;
+            for (int n = y * width; n < (y + 1) * width; n++)
+            {
+                variance[n] = Math.Max(0, corr[n] - (double)mean[n] * mean[n]);
+                row += variance[n];
+            }
+
+            total += row;
+        }
+
+        double meanVariance = total / plane.Length;
+        float[] a = new float[plane.Length], b = new float[plane.Length];
+        for (int n = 0; n < a.Length; n++)
+        {
+            double weighted = meanVariance == 0 ? 0 : variance[n] * Math.Pow(variance[n] / meanVariance, edgeWeight);
+            double slope = weighted / (weighted + epsilon);
+            a[n] = (float)slope;
+            b[n] = (float)(mean[n] - slope * mean[n]);
+        }
+
+        a = Box(a, width, height, radius);
+        b = Box(b, width, height, radius);
+        for (int n = 0; n < a.Length; n++) a[n] = a[n] * plane[n] + b[n];
+        return a;
+    }
+
     private static float[] Product(float[] x, float[] y)
     {
         var result = new float[x.Length];

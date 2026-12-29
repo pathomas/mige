@@ -138,6 +138,11 @@ public class GuidedFilterTests
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => GuidedFilter.Apply(four, four, 2, 2, 1, eps));
         }
+
+        foreach (double weight in new[] { -0.1, double.NaN, double.PositiveInfinity })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => GuidedFilter.ApplyWeighted(four, 2, 2, 1, 0.01f, weight));
+        }
     }
 
     // In place, a shared array would be overwritten while it is still needed.

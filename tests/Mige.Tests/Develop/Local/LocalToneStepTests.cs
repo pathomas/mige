@@ -123,4 +123,145 @@ public sealed class LocalToneStepTests
         Assert.InRange(local, Math.Floor(global) - 1, Math.Ceiling(global) + 1);
         Assert.True(local > 64);
     }
+
+    // The base's coefficients at the values the halo was measured with, so that a refit does not move these tests.
+    private static DevelopTuning EdgeWeight(double weight) => Blend(1).With("Local.ToneEdgeWeight", weight)
+        .With("Local.ToneRadius", 299).With("Local.ToneEpsilon", 0.114)
+        .With("Tone.ShadowsStrength", 0.113).With("Tone.ShadowsEnd", 0.874)
+        .With("Tone.HighlightsStrength", 0.0598).With("Tone.HighlightsStart", 0.861);
+
+    private static LocalToneStep Shadows(double weight) =>
+        LocalToneStep.TryCreate(TestImages.Settings("""crs:Shadows2012="+100" """), EdgeWeight(weight))!;
+
+    // The halo in the dark region of DarkDetailAtAnEdge, as docs/develop-baseline-2026-12.md measures it: the lift per
+    // column (the mean over the 64 middle rows and one sine period) less the lift far from the edge. Peak is its
+    // largest value, Reach the distance from the edge within which it is 1 code or more.
+    private static (double Peak, int Reach) Halo(LocalToneStep step)
+    {
+        const int far = 60;
+        var image = DarkDetailAtAnEdge();
+        var lifted = step.Apply(image, _ => { });
+        double Lift(int column)
+        {
+            double sum = 0;
+            for (int y = Size / 2 - 32; y < Size / 2 + 32; y++)
+            {
+                for (int x = column - 3; x < column + 3; x++)
+                {
+                    int n = (y * Size + x) * 3;
+                    sum += lifted.Pixels[n] - image.Pixels[n];
+                }
+            }
+
+            return sum / (64 * 6);
+        }
+
+        double farLift = Lift(far), peak = 0;
+        int reach = 0;
+        for (int x = Edge - 3; x > far; x--)
+        {
+            double excess = Lift(x) - farLift;
+            peak = Math.Max(peak, excess);
+            if (excess >= 1) reach = Edge - x;
+        }
+
+        return (peak, reach);
+    }
+
+    [Fact]
+    public void The_edge_weight_is_0_by_default_and_0_changes_no_bit()
+    {
+        var settings = TestImages.Settings("""crs:Shadows2012="+100" crs:Highlights2012="-50" """);
+        var image = DarkDetailAtAnEdge();
+
+        Assert.Equal(0, DevelopTuning.Defaults["Local.ToneEdgeWeight"]);
+        float[] expected = LocalToneStep.TryCreate(settings, Blend(1))!.LumaChange(image);
+        float[] zero = LocalToneStep.TryCreate(settings, Blend(1).With("Local.ToneEdgeWeight", 0))!.LumaChange(image);
+        Assert.Equal(expected, zero);
+    }
+
+    [Fact]
+    public void An_edge_weight_halves_the_halo_beside_a_bright_edge()
+    {
+        var before = Halo(Shadows(0));
+        var after = Halo(Shadows(1));
+
+        Assert.InRange(before.Peak, 13, 16); // the halo is there without the weight
+        Assert.True(after.Peak <= 7, $"peak {before.Peak:0.00} -> {after.Peak:0.00}");
+        Assert.True(after.Reach <= 32, $"reach {before.Reach} -> {after.Reach}");
+    }
+
+    [Fact]
+    public void An_edge_weight_keeps_the_detail()
+    {
+        var image = DarkDetailAtAnEdge();
+
+        double before = WindowStats(image).DetailStd;
+        double after = WindowStats(Shadows(1).Apply(image, _ => { })).DetailStd;
+
+        Assert.True(Math.Abs(after / before - 1) <= 0.1, $"detail std {before:0.000} -> {after:0.000}");
+    }
+
+    // The other side of the edge: a bright 0.95 beside a dark 0.3 is darkened too little near the edge.
+    [Fact]
+    public void An_edge_weight_shrinks_the_halo_of_negative_highlights_beside_a_dark_object()
+    {
+        var pixels = new byte[Size * Size * 3];
+        for (int n = 0; n < Size * Size; n++) pixels.AsSpan(n * 3, 3).Fill((byte)(n % Size < Edge ? 77 : 242));
+        var image = new DecodedImage(Size, Size, pixels);
+        // The missing darkening, in codes, summed over the bright side of the middle row.
+        double Missing(double weight)
+        {
+            float[] change = LocalToneStep.TryCreate(TestImages.Settings("""crs:Highlights2012="-100" """),
+                EdgeWeight(weight))!.LumaChange(image);
+            var bright = change.AsSpan(Size / 2 * Size + Edge, Size - Edge);
+            double far = bright[^60], sum = 0;
+            Assert.True(far < -0.02, $"darkening {far}");
+            foreach (float v in bright) sum += Math.Abs(v - far) * 255;
+            return sum;
+        }
+
+        double before = Missing(0), after = Missing(1);
+
+        Assert.True(after <= before / 2, $"missing darkening {before:0} -> {after:0} codes");
+    }
+
+    [Fact]
+    public void An_edge_weight_leaves_flat_regions_to_the_global_curve()
+    {
+        // A whole flat image (mean variance 0), and a flat region far from the edge of another image.
+        var flat = TestImages.Solid(50, 40, 64, 64, 64);
+        var half = TestImages.Checker(Size, Size, Edge, 64, 200);
+        double global = ToneSliders.Build(TestImages.Settings("""crs:Shadows2012="+100" """), EdgeWeight(1))!(64 / 255.0)
+            - 64 / 255.0;
+
+        Assert.All(Shadows(1).LumaChange(flat), v => Assert.Equal(global, v, 1e-3));
+        Assert.Equal(global, Shadows(1).LumaChange(half)[50 * Size + 50], 1e-3);
+    }
+
+    [Theory]
+    [InlineData(1, 1), InlineData(2, 3), InlineData(300, 1), InlineData(1, 300)]
+    public void An_edge_weight_takes_tiny_and_thin_images(int width, int height)
+    {
+        float[] change = Shadows(1).LumaChange(TestImages.Noise(width, height, 100, 40, seed: 3));
+
+        Assert.All(change, v => Assert.InRange(v, 0, 0.114));
+    }
+
+    [Fact]
+    public void An_edge_weight_gives_the_same_at_16_bits()
+    {
+        var image = DarkDetailAtAnEdge();
+
+        float[] at8 = Shadows(1).LumaChange(image), at16 = Shadows(1).LumaChange(TestImages.Widen(image));
+        var output8 = Shadows(1).Apply(image, _ => { });
+        var output16 = Shadows(1).Apply(TestImages.Widen(image), _ => { });
+
+        Assert.Equal(16, output16.BitDepth);
+        for (int n = 0; n < at8.Length; n++) Assert.Equal(at8[n], at16[n], 1e-5);
+        for (int n = 0; n < output8.Pixels.Length; n++)
+        {
+            Assert.True(Math.Abs(output8.Pixels[n] - output16.Pixels16[n] / 257.0) <= 0.51, $"sample {n}");
+        }
+    }
 }
