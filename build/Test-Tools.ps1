@@ -13,8 +13,9 @@
       3. Started with no arguments from a new empty folder, with PATH cut to the
          system folders and no library path variables, it prints something and
          does not fail to load a shared library.
-      4. Linux and macOS: no library is missing or taken from the build tree
-         (macOS: nor from Homebrew or /usr/local).
+      4. Linux and macOS: no library is missing or taken from the build tree,
+         and only libraries that every system has come from outside the tool's
+         folder. The machine that built the tools may have more than a user's.
       5. avif holds no libde265, and heif holds no x265, aom or kvazaar.
 
     Prints one line per failure and the number of failures. Exit code 1 when
@@ -162,6 +163,8 @@ foreach ($tool in $tools) {
 
     # 4. Where the libraries come from.
     if (-not $IsWindows) {
+        # What a clean Linux has: the C and C++ runtime and the loader.
+        $systemLibrary = '^(linux-vdso|ld-linux[^.]*|libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s)\.so(\.|$)'
         $bareEnv = @("-u", "LD_LIBRARY_PATH", "-u", "DYLD_LIBRARY_PATH", "-u", "DYLD_FALLBACK_LIBRARY_PATH")
         $binaries = @($exe | Where-Object { Test-Path -LiteralPath $_ }) +
             @(Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '\.(dylib|so(\.\d+)*)$' } | ForEach-Object FullName)
@@ -170,15 +173,33 @@ foreach ($tool in $tools) {
                 # The first line is the path of the file itself.
                 $links = @(& env @bareEnv otool -L $binary 2>&1 | Select-Object -Skip 1 | ForEach-Object { "$_".Trim() })
                 if ($LASTEXITCODE -ne 0) { Add-Failure $codec "otool -L failed for $binary" }
-                $bad = 'not found|build/vendor|/opt/homebrew|/usr/local'
+                # The id a library gives itself is listed among its links.
+                $ownId = "$(& otool -D $binary 2>&1 | Select-Object -Skip 1 | Select-Object -Last 1)".Trim()
+                $outside = @(foreach ($link in $links) {
+                    if ($link -notmatch '^(.+) \(compatibility version') { continue }
+                    $library = $Matches[1]
+                    if ($library -cne $ownId -and
+                        $library -cnotmatch '^(/usr/lib/|/System/Library/|@rpath/|@loader_path/|@executable_path/)') { $library }
+                })
             } else {
                 # Its exit code is 1 for a static executable, which is fine.
                 $links = @(& env @bareEnv ldd $binary 2>&1 | ForEach-Object { "$_".Trim() })
                 if ($LASTEXITCODE -eq 127) { Add-Failure $codec "ldd was not found" }
-                $bad = 'not found|build/vendor'
+                $realDir = "$(& readlink -f $dir)"
+                $outside = @(foreach ($link in $links) {
+                    # "name => path (0x...)", or "path (0x...)" for the loader.
+                    if ($link -notmatch '^(.+?)( => (.+))? \(0x[0-9a-f]+\)$') { continue }
+                    $library = Split-Path -Leaf $Matches[1]
+                    $path = if ($Matches[3]) { $Matches[3] } else { $Matches[1] }
+                    if ($library -cmatch $systemLibrary) { continue }
+                    if (-not "$(& readlink -f $path)".StartsWith("$realDir/", [StringComparison]::Ordinal)) { $library }
+                })
             }
-            foreach ($link in $links | Where-Object { $_ -match $bad }) {
+            foreach ($link in $links | Where-Object { $_ -match 'not found|build/vendor' }) {
                 Add-Failure $codec "$(Split-Path -Leaf $binary) links to: $link"
+            }
+            foreach ($library in $outside) {
+                Add-Failure $codec "$(Split-Path -Leaf $binary) takes $library from the system"
             }
         }
     }
