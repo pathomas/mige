@@ -1,0 +1,220 @@
+name: publish
+
+# Builds self-contained mige CLI binaries for win-x64, linux-x64 and osx-arm64,
+# packages each with the five codec tools into an archive, checks the unpacked
+# archive, and attaches the archives, the source of the bundled LGPL libraries
+# and SHA256SUMS to a GitHub Release. Triggered by pushing a version tag
+# (v*.*.*) or manually via workflow_dispatch, which makes a draft.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: >
+          Version label to use for the release/archive names when run
+          manually (e.g. "v0.10.0-rc1"). Ignored on tag-triggered runs, which
+          use the pushed tag name instead.
+        required: false
+        default: "dev"
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build-tools:
+    uses: ./.github/workflows/build-tools.yml
+
+  # ── publish mige per RID, package it with the tools into an archive ───────
+  publish:
+    needs: build-tools
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            exe: mige.exe
+          - os: ubuntu-24.04
+            rid: linux-x64
+            exe: mige
+          - os: macos-latest
+            rid: osx-arm64
+            exe: mige
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            label="${GITHUB_REF_NAME}"
+          else
+            label="${{ inputs.version }}"
+          fi
+          echo "version=$label" >> "$GITHUB_OUTPUT"
+
+          # Assembly/package versions must be valid SemVer; strip the tag's
+          # leading "v" and wrap non-SemVer labels (e.g. "dev") into a
+          # 0.0.0-<label> prerelease version.
+          v="${label#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            v="0.0.0-${v//[^0-9A-Za-z.-]/-}"
+          fi
+          echo "semver=$v" >> "$GITHUB_OUTPUT"
+
+      # Not AOT and not trimmed: ILGPU, the GPU backend, works under neither.
+      - name: Publish mige (${{ matrix.rid }})
+        shell: bash
+        env:
+          SEMVER: ${{ steps.version.outputs.semver }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/Mige.Cli/Mige.Cli.csproj -c Release -r ${{ matrix.rid }} --self-contained "-p:Version=$SEMVER" -o publish
+          if [ ! -f "publish/${{ matrix.exe }}" ]; then echo "${{ matrix.exe }} not found in the publish output" >&2; exit 1; fi
+
+      - name: Download tools (${{ matrix.rid }})
+        uses: actions/download-artifact@v4
+        with:
+          name: tools-${{ matrix.rid }}
+          path: tools-native
+
+      - name: Place tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p publish/tools
+          tar -xf tools-native/tools-${{ matrix.rid }}.tar -C publish/tools
+
+      - name: Package archive (${{ matrix.rid }})
+        id: package
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="mige-$VERSION-${{ matrix.rid }}"
+          mkdir -p dist
+
+          if [ "${{ matrix.rid }}" = "win-x64" ]; then
+            archive="dist/${name}.zip"
+            (cd publish && 7z a -tzip "$OLDPWD/$archive" .) > /dev/null
+          else
+            archive="dist/${name}.tar.gz"
+            tar -czf "$archive" -C publish .
+          fi
+
+          ls -lh "$archive"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+
+      # Outside the checkout: mige looks for a tools folder in its own folder
+      # and in every folder above it.
+      - name: Unpack archive
+        shell: bash
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unpacked"
+          if [ "${{ matrix.rid }}" = "win-x64" ]; then
+            7z x "-o$RUNNER_TEMP/unpacked" "$ARCHIVE" > /dev/null
+          else
+            tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/unpacked"
+          fi
+
+      - name: Smoke-run the unpacked archive
+        shell: bash
+        env:
+          SEMVER: ${{ steps.version.outputs.semver }}
+        run: pwsh build/Test-Release.ps1 -AppDir "$RUNNER_TEMP/unpacked" -ExpectedVersion "$SEMVER"
+
+      - name: Upload archive artifact (${{ matrix.rid }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: mige-${{ matrix.rid }}
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+
+  # ── create the GitHub Release and attach all per-RID archives ─────────────
+  # Runs only when every archive and the tool sources were made.
+  release:
+    needs: [build-tools, publish]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download mige archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mige-*
+          path: dist
+          merge-multiple: true
+
+      - name: Download tool sources
+        uses: actions/download-artifact@v4
+        with:
+          name: tool-sources
+          path: tool-sources
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            label="${GITHUB_REF_NAME}"
+          else
+            label="${{ inputs.version }}"
+          fi
+          echo "version=$label" >> "$GITHUB_OUTPUT"
+
+          # Assembly/package versions must be valid SemVer; strip the tag's
+          # leading "v" and wrap non-SemVer labels (e.g. "dev") into a
+          # 0.0.0-<label> prerelease version.
+          v="${label#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            v="0.0.0-${v//[^0-9A-Za-z.-]/-}"
+          fi
+          echo "semver=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Place tool sources
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mv tool-sources/third-party-sources.tar.gz "dist/mige-$VERSION-third-party-sources.tar.gz"
+
+      - name: Write SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum mige-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('manual-{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('Manual build {0}', github.run_number) }}
+          draft: ${{ github.event_name == 'workflow_dispatch' }}
+          # SemVer prerelease tags (e.g. v0.2.0-rc1) must not become "Latest".
+          prerelease: ${{ github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-') }}
+          # GitHub's "What's Changed" list of PRs since the previous tag.
+          generate_release_notes: true
+          files: dist/*
+          fail_on_unmatched_files: true
