@@ -103,7 +103,7 @@ Mige.Codecs.Common     — IImageDecoder for jpg/png/webp/bmp/gif + IImageEncode
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
-Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--gpu <mode>]`
+Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--all-images] [--gpu <mode>]`
 ```
 
 ### `Mige.Core`
@@ -628,7 +628,8 @@ the second image, the images before it stay, and the error says how many.
   error and nothing written, when one of its numbered names exists or belongs to
   another file of the batch (compared without case). The others are converted.
   So a second run of the same batch fails for the files with several images
-  until the numbered files are moved.
+  until the numbered files are moved. The `-m` of a taken name comes before the
+  number: when `p.jpg` exists, `p.heic` gives `p-m-1.jpg` and `p-m-2.jpg`.
 - `benchmark` does not take the option.
 
 `mige benchmark` converts each input to every built-in format, one conversion

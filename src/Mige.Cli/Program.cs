@@ -762,6 +762,7 @@ internal static class Program
         Console.Error.WriteLine("With --all-images, a file fails, with nothing written, when one of its");
         Console.Error.WriteLine("numbered names exists or belongs to another file of the batch. So a second");
         Console.Error.WriteLine("run fails for files with several images until the numbered files are moved.");
+        Console.Error.WriteLine("The '-m' comes before the number: if p.jpg exists, p.heic gives p-m-1.jpg, ...");
         Console.Error.WriteLine();
         Console.Error.WriteLine("benchmark mode: converts each <input> (literal file or wildcard, one or");
         Console.Error.WriteLine("more) to every built-in output format, one conversion at a time (no");

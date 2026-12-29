@@ -75,7 +75,7 @@ public sealed class ProgramRunTests : IDisposable
         }
     }
 
-    /// <summary>Decodes any file, which holds as many images as its first byte says.</summary>
+    /// <summary>Decodes any file, which holds as many images as its first byte says. The first sample of each is its number.</summary>
     private sealed class Several : IMultiImageDecoder
     {
         public string Name => "Several";
@@ -86,7 +86,7 @@ public sealed class ProgramRunTests : IDisposable
         public int DecodeAll(Stream stream, DecodeContext context, Action<int, int, DecodedImage> onImage)
         {
             int count = stream.ReadByte();
-            for (int i = 1; i <= count; i++) onImage(i, count, context.BitDepth == 16 ? new(1, 1, new ushort[3]) : new(1, 1, new byte[3]));
+            for (int i = 1; i <= count; i++) onImage(i, count, context.BitDepth == 16 ? new(1, 1, new ushort[] { (ushort)i, 0, 0 }) : new(1, 1, [(byte)i, 0, 0]));
             return count;
         }
     }
@@ -107,6 +107,15 @@ public sealed class ProgramRunTests : IDisposable
         public int MaxBitDepth => maxBitDepth;
         public bool CanEncode(string f) => f.Equals(format, StringComparison.OrdinalIgnoreCase);
         public byte[] Encode(DecodedImage image, EncodeOptions options) => [(byte)image.BitDepth];
+    }
+
+    /// <summary>Cannot encode an image whose first sample is 2, so the second image of a file.</summary>
+    private sealed class RefusingEncoder : IImageEncoder
+    {
+        public string Name => "refusing";
+        public bool CanEncode(string f) => f == "refusing";
+        public byte[] Encode(DecodedImage image, EncodeOptions options) =>
+            image.Pixels[0] == 2 ? throw new IOException("bad luck") : [image.Pixels[0]];
     }
 
     /// <summary>A stand-in for the GPU.</summary>
@@ -572,6 +581,33 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Equal([1], File.ReadAllBytes(At("a-1.png")));
         Assert.StartsWith($"error: a.src: '{At("a-1.png")}' already exists", Assert.Single(Lines("error:")));
         Assert.Equal(["a-1-m.png", "a-1.png", "a.src"], Files());
+    }
+
+    [Fact]
+    public async Task In_a_batch_the_m_of_a_taken_name_comes_before_the_number()
+    {
+        UseSeveral(("p.src", 2));
+        File.WriteAllText(At("p.png"), "mine");
+
+        Assert.Equal(0, await Run(At("*.src"), "--format", "png", "--all-images"));
+
+        Assert.Equal("mine", File.ReadAllText(At("p.png")));
+        Assert.Equal(["p-m-1.png", "p-m-2.png", "p.png", "p.src"], Files());
+    }
+
+    [Fact]
+    public async Task A_batch_input_that_fails_part_way_is_one_failure()
+    {
+        _encoders.Register(new RefusingEncoder());
+        UseSeveral(("a.src", 2), ("b.src", 1), ("c.src", 1));
+
+        Assert.Equal(1, await Run(At("*.src"), "--format", "refusing", "--all-images"));
+
+        Assert.Equal(["error: a.src: Image 2 of 2 could not be converted, and only the 1 before it was written: bad luck"], Lines("error:"));
+        Assert.Empty(Lines("note:"));
+        Assert.Contains("converted 2/3 file(s)", _stdout.ToString());
+        Assert.Contains(", 1 failed", _stdout.ToString());
+        Assert.Equal(["a-1.refusing", "a.src", "b.refusing", "b.src", "c.refusing", "c.src"], Files());
     }
 
     [Fact]
