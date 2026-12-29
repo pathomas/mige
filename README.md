@@ -51,8 +51,9 @@ Requirements:
   and so does mige itself to read JPEG XL compressed DNGs.
 - **Linux x64 with glibc 2.39 or later** (the archive is built on Ubuntu
   24.04), with the fontconfig and ICU libraries, which desktop distributions
-  usually have. JPEG XL compressed DNGs also need the system's libjxl 0.11 and
-  Brotli libraries, because the archive holds only part of libjxl.
+  usually have. JPEG XL compressed DNGs also need libjxl 0.11 and Brotli
+  installed on the system, because the archive holds only part of libjxl.
+  Ubuntu 24.04 packages an older libjxl, so such DNGs do not decode there.
 - **macOS 14 or later on Apple silicon.** macOS quarantines a downloaded
   archive; remove the mark from the unpacked folder with
   `xattr -dr com.apple.quarantine <folder>`. JPEG XL compressed DNGs may not
@@ -466,7 +467,8 @@ Run `build\Get-JpegXl.ps1` to fetch libjxl at the ref pinned in
 the executable, its shared libraries, `VERSION.txt` and the licence texts to
 `tools\jpegxl\<rid>\`; later runs are a no-op while both the tool and
 `VERSION.txt` are there. This is opt-in because it requires `git`, `cmake` on
-PATH and a C++ toolchain, and takes several minutes:
+PATH and a C++ toolchain (on Windows without vcpkg, `ninja` on PATH too), and
+takes several minutes:
 
 ```powershell
 build\Get-JpegXl.ps1

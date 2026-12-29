@@ -354,7 +354,7 @@ copyleft dependency.
 ## Release
 
 A tag `v*.*.*` starts `.github/workflows/publish.yml`; a manual run of it makes
-a draft. It calls `build-tools.yml`, which builds the five tools for
+a draft prerelease. It calls `build-tools.yml`, which builds the five tools for
 `win-x64`, `linux-x64` and `osx-arm64` and checks them with
 `build\Test-Tools.ps1`. It then publishes mige self-contained (no AOT, no
 trimming), puts the tools in, checks the unpacked archive with

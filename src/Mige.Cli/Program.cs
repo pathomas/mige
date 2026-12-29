@@ -758,10 +758,11 @@ internal static class Program
         Console.Error.WriteLine("own subfolder holding one output file per format.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("built-in decoders: dng, tif/tiff (DNG-flavored), " +
-            "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu on PATH), " +
-            "heic/heif/hif (needs heif-dec on PATH)");
+            "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu), " +
+            "heic/heif/hif (needs heif-dec)");
         Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, tif/tiff (uncompressed), " +
-            "jpegli (needs cjpegli on PATH), avif (needs avifenc on PATH), " +
-            "jxl (needs cjxl on PATH)");
+            "jpegli (needs cjpegli), avif (needs avifenc), " +
+            "jxl (needs cjxl)");
+        Console.Error.WriteLine("a release carries these tools; else they are looked for on PATH");
     }
 }
