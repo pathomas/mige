@@ -1963,3 +1963,35 @@ unbuffered read: `sha256sum < file` against
   about 1 code when share × |exposure| > 1.
 - Every develop render with a negative exposure pays one extra Stage 3 copy.
 - `ContrastStrength` has not converged: a later refit with more passes.
+
+## M23: ContrastStrength (kept)
+
+Measured 2026-12-29, from a frozen Release build of commit 394f27d. The full-size
+baseline (`--tone-report`) gives the documented 4.5744 over 243 files, 5.3401 for
+the 168 files with tone sliders.
+
+The sweep, with Part D's selection (115 files, `--proxy 4`, the other
+coefficients at their defaults):
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\sweep-contrast --group-contains Contrast2012 --sdr-only --exclude-setting LensProfileEnable --proxy 4 --memory-budget 16 --sweep Tone.ContrastStrength=0.4:2:0.2
+```
+
+| ContrastStrength | Mean `MeanDeltaE` |
+|---:|---:|
+| 0.4 | 4.3941 |
+| 0.6 | 4.3887 |
+| 0.642 (the default) | 4.3879 |
+| 0.8 | 4.3877 |
+| 1.0 | 4.3906 |
+| 1.2 | 4.3978 |
+| 1.4 | 4.4090 |
+| 1.6 | 4.4249 |
+| 1.8 | 4.4448 |
+| 2.0 | 4.4696 |
+
+The optimum is inside the range, between 0.6 and 1.0, and the default is within
+0.001 of it. The rise over Part D's passes was a drift along a flat valley: the
+objective hardly depends on this value alone. No value can bring the 0.02 that the
+acceptance rule asks for, so **0.642 stays**, and no separate fit was run. The
+coefficient takes part in the refit of the local step, where the others move.
