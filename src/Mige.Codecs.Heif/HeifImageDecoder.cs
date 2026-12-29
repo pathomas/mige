@@ -11,8 +11,9 @@ namespace Mige.Codecs.Heif;
 /// <c>heif-dec</c> sample tool.
 /// </summary>
 /// <remarks>
-/// mige does not build or bundle libheif. This decoder shells out to a
-/// <c>heif-dec</c> binary that must already be built/installed — see
+/// The repo holds no libheif source or binary. This decoder shells out to a
+/// <c>heif-dec</c> program: the one a release archive carries, or one built or
+/// installed separately — see
 /// <see cref="HeifDecLocator"/> for how it's located, and
 /// <c>build\Get-Heif.ps1</c> for how to build one. The input file (or a
 /// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by

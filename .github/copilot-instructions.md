@@ -305,15 +305,17 @@ each native-backed codec project follows this exact pattern (see
    `BeforeTargets="Build"` target that runs `build\Get-<Codec>.ps1` only
    when `-p:Fetch<Codec>=true` is passed.
 4. **`build\Get-<Codec>.ps1`** — the one supported way to obtain the tool.
-   Idempotent (no-ops if the binary already exists; `-Force` rebuilds).
-   Clones the upstream repo into `build\vendor\<codec>` (git-ignored), builds
-   it (via vcpkg for dependencies + a direct CMake/MSBuild/autotools build of
+   Idempotent (no-ops only when both the tool and the `VERSION.txt` beside it
+   are there; `-Force` rebuilds). Fetches the upstream repo, at the ref pinned
+   in `build\tool-versions.psd1`, into `build\vendor\` (git-ignored), builds
+   it (via the vendored, pinned vcpkg for dependencies + a direct CMake/MSBuild/autotools build of
    the actual tool — **vcpkg's own ports for these libraries frequently
    don't build the CLI apps you need**, e.g. neither `libheif` nor `libavif`
    vcpkg ports pass the flag that builds `heif-dec`/`avifenc`, so those must
    be built directly against vcpkg-supplied dependency libraries instead of
    through vcpkg's port), and copies the resulting binary + dependent shared
-   libraries to `tools\<codec>\<rid>\` (git-ignored — see `.gitignore`).
+   libraries, `VERSION.txt` and the licence texts to `tools\<codec>\<rid>\`
+   (git-ignored — see `.gitignore`). The helpers are in `build\ToolBuild.ps1`.
 
 `ExternalTool.Run` gives each run a time limit (10 minutes, or
 `MIGE_TOOL_TIMEOUT` seconds) and kills the tool and its process tree at it or
@@ -348,6 +350,25 @@ you'd need to link and prefer the permissive path (mirroring how
 — is entirely BSD/MIT/ISC/IJG/zlib-licensed) or make the same
 decode-only/encode-only tradeoff HEIC made if there's no way around a
 copyleft dependency.
+
+## Release
+
+A tag `v*.*.*` starts `.github/workflows/publish.yml`; a manual run of it makes
+a draft. It calls `build-tools.yml`, which builds the five tools for
+`win-x64`, `linux-x64` and `osx-arm64` and checks them with
+`build\Test-Tools.ps1`. It then publishes mige self-contained (no AOT, no
+trimming), puts the tools in, checks the unpacked archive with
+`build\Test-Release.ps1`, and attaches the three archives, the source of the
+LGPL libraries (`build\Get-ToolSources.ps1`) and `SHA256SUMS` to a GitHub
+Release. A tag with `-` in it is a prerelease.
+
+`build\tool-versions.psd1` pins every source the scripts fetch: bump a tool by
+changing it. `LibDe265` must match the overlay port in `build\vcpkg-overlay`.
+`THIRD-PARTY-NOTICES.md` repeats the refs and the package versions by hand, so
+change it in the same commit, also for a package bump.
+
+The archives do not carry the Visual C++ runtime; the README lists it as a
+Windows requirement.
 
 ## Key conventions
 

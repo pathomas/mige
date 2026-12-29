@@ -4,10 +4,9 @@ namespace Mige.Codecs.Jpegli;
 
 /// <summary>
 /// Locates the <c>cjpegli</c> executable built from
-/// <see href="https://github.com/google/jpegli">google/jpegli</see>. mige
-/// never bundles or builds jpegli itself — it only shells out to a binary
-/// the caller has already built/installed, the same way the rest of the
-/// codec projects only ever reference sibling codec libraries read-only.
+/// <see href="https://github.com/google/jpegli">google/jpegli</see>.
+/// The repo holds no jpegli source or binary; a release archive carries
+/// <c>cjpegli</c> as a separate program, which mige only shells out to.
 /// </summary>
 public static class CjpegliLocator
 {

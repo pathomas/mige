@@ -11,8 +11,9 @@ namespace Mige.Codecs.LibRaw;
 /// RAW formats and writes a demosaiced, color-rendered PPM/TIFF image.
 /// </summary>
 /// <remarks>
-/// mige does not build or bundle LibRaw. This decoder shells out to a
-/// <c>dcraw_emu</c> binary that must already be built/installed — see
+/// The repo holds no LibRaw source or binary. This decoder shells out to a
+/// <c>dcraw_emu</c> program: the one a release archive carries, or one built or
+/// installed separately — see
 /// <see cref="DcrawEmuLocator"/> for how it's located. The input RAW file (or a
 /// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by <c>dcraw_emu -w -Z &lt;out.ppm&gt;</c>
 /// (camera white balance, default sRGB/gamma rendering, 8-bit output), and the

@@ -11,8 +11,9 @@ namespace Mige.Codecs.Avif;
 /// encoder. Claims the <c>"avif"</c> output format token.
 /// </summary>
 /// <remarks>
-/// mige does not build or bundle libavif. This encoder shells out to an
-/// <c>avifenc</c> binary that must already be built/installed — see
+/// The repo holds no libavif source or binary. This encoder shells out to an
+/// <c>avifenc</c> program: the one a release archive carries, or one built or
+/// installed separately — see
 /// <see cref="AvifEncLocator"/> for how it's located. <c>avifenc</c> doesn't
 /// accept raw PPM input, so the <see cref="DecodedImage"/> is first encoded
 /// to a temporary PNG (via <see cref="PngImageEncoder"/>, one of avifenc's

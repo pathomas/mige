@@ -4,12 +4,9 @@ namespace Mige.Codecs.Heif;
 
 /// <summary>
 /// Locates the <c>heif-dec</c> executable built from
-/// <see href="https://github.com/strukturag/libheif">libheif</see>. mige
-/// never bundles or builds libheif itself — it only shells out to a binary
-/// the caller has already built/installed, the same way
-/// <c>Mige.Codecs.Jpegli</c>'s <c>CjpegliLocator</c> resolves <c>cjpegli</c>
-/// and <c>Mige.Codecs.LibRaw</c>'s <c>DcrawEmuLocator</c> resolves
-/// <c>dcraw_emu</c>.
+/// <see href="https://github.com/strukturag/libheif">libheif</see>.
+/// The repo holds no libheif source or binary; a release archive carries
+/// <c>heif-dec</c> as a separate program, which mige only shells out to.
 /// </summary>
 public static class HeifDecLocator
 {

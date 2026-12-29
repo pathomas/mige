@@ -205,6 +205,22 @@ items), which the 266-file reference set does not have.
   Release command is in `.github/copilot-instructions.md`.
 - [ ] Track the known dngSharp gaps Mige inherits: [#29](https://github.com/pathomas/mige/issues/29)
 
+## 6. Distribution
+
+GitHub Releases carry one archive per platform. These later steps each point at
+those archives; none has a GitHub issue yet.
+
+- [ ] Package managers: an own Scoop bucket, an own Homebrew tap, a winget
+  portable manifest, and `dotnet tool` on nuget.org through trusted publishing.
+  winget needs a local test that mige finds `tools` when started through its
+  link.
+- [ ] Linux packages: `.deb` and `.rpm` with nfpm, and an AUR `mige-bin`.
+- [ ] Code signing: Windows (SignPath, Artifact Signing or Certum), and
+  Developer ID with notarization on macOS. Which of these is open or worth its
+  price is not decided.
+- [ ] Installers and repositories, if users ask: Inno Setup or WiX, a macOS
+  `.pkg`, an apt repository, homebrew-core.
+
 ## Not planned
 
 Lens profile correction, `PerspectiveUpright`/Transform, masks, healing and

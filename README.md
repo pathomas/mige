@@ -22,6 +22,75 @@ point of the architecture below is that more decoders and encoders can be
 added later — other RAW formats, JPEG XL, more PNG codecs, etc. —
 without touching the core or the CLI.
 
+## Install
+
+A release at [github.com/pathomas/mige/releases](https://github.com/pathomas/mige/releases)
+has one archive per platform. It holds mige, the .NET runtime (nothing to
+install for .NET) and the five codec tools. Download the one for your
+platform, unpack it into a folder of its own, and run `mige` from there:
+
+| Platform | Archive |
+|---|---|
+| Windows x64 | `mige-<tag>-win-x64.zip` |
+| Linux x64 | `mige-<tag>-linux-x64.tar.gz` |
+| macOS on Apple silicon | `mige-<tag>-osx-arm64.tar.gz` |
+
+```bash
+mkdir mige
+tar -xzf mige-<tag>-linux-x64.tar.gz -C mige
+mige/mige photo.dng out.jpg
+```
+
+`mige --version` prints the version. `SHA256SUMS` in the release lists the
+checksum of each file.
+
+Requirements:
+
+- **Windows x64.** The [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe)
+  is not in the archive. `heif-dec`, `avifenc`, `cjxl` and `dcraw_emu` need it,
+  and so does mige itself to read JPEG XL compressed DNGs.
+- **Linux x64 with glibc 2.39 or later** (the archive is built on Ubuntu
+  24.04), with the fontconfig and ICU libraries, which desktop distributions
+  usually have. JPEG XL compressed DNGs also need the system's libjxl 0.11 and
+  Brotli libraries, because the archive holds only part of libjxl.
+- **macOS 14 or later on Apple silicon.** macOS quarantines a downloaded
+  archive; remove the mark from the unpacked folder with
+  `xattr -dr com.apple.quarantine <folder>`. JPEG XL compressed DNGs may not
+  decode: the libjxl in the archive needs a newer macOS and libraries that are
+  not in it.
+
+### The bundled tools
+
+| Folder | Tool | Used for |
+|---|---|---|
+| `tools/heif/<rid>/` | `heif-dec` | reading HEIC/HEIF |
+| `tools/libraw/<rid>/` | `dcraw_emu` | reading camera RAW files other than DNG |
+| `tools/avif/<rid>/` | `avifenc` | writing AVIF |
+| `tools/jpegxl/<rid>/` | `cjxl` | writing JPEG XL |
+| `tools/jpegli/<rid>/` | `cjpegli` | writing `jpegli` JPEG |
+
+`<rid>` is `win-x64`, `linux-x64` or `osx-arm64`. They are separate programs
+with their own licences. Each folder has the licence texts in `licenses/` and,
+in `VERSION.txt`, the sources it was built from.
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), also in the archive, lists
+all third-party components; the source of the LGPL libraries (libheif,
+libde265, LibRaw) is in the release as
+`mige-<tag>-third-party-sources.tar.gz`.
+
+mige looks for each tool in this order, and uses the first it finds:
+
+1. a path set by a host program (`<Tool>Locator.ExplicitPath`);
+2. the environment variable `MIGE_HEIF_DEC_PATH`, `MIGE_DCRAW_EMU_PATH`,
+   `MIGE_AVIFENC_PATH`, `MIGE_CJXL_PATH` or `MIGE_CJPEGLI_PATH`;
+3. `tools/<codec>/<rid>/` beside `mige`;
+4. `PATH`;
+5. `tools/<codec>/<rid>/` in a folder above `mige` (the repo root, for a build
+   from source).
+
+So a release uses its own tools even when others are on `PATH`; set the
+variable to use another one. A path set by 1 or 2 that does not exist is an
+error.
+
 ## Architecture
 
 ```
@@ -131,11 +200,14 @@ decoders never compete for the same file. It decodes via
 `dcraw` emulator that reads hundreds of RAW formats and demosaics/renders them
 to sRGB.
 
-mige doesn't build or bundle LibRaw in-repo — see **"Getting LibRaw"** below
-for how a `dcraw_emu` binary is fetched/built, and where
+The repo holds no LibRaw source or binary; a release archive carries
+`dcraw_emu` as a separate program. See **"Getting LibRaw"** below for how it is
+built from source, and where
 `DcrawEmuLocator.Resolve()` looks for it (an explicit override, the
-`MIGE_DCRAW_EMU_PATH` environment variable, `PATH`, then
-`tools\libraw\<rid>\` at the repo root). The input RAW file is
+`MIGE_DCRAW_EMU_PATH` environment variable, `tools\libraw\<rid>\` beside
+the application, `PATH`, then `tools\libraw\<rid>\` in a folder above
+it; see **Install**).
+The input RAW file is
 decoded via `dcraw_emu -w -Z <out.ppm>` (a temp copy of it when the input is a
 stream or its path is not plain ASCII; camera white balance,
 default sRGB rendering, 8-bit output), and the resulting binary PPM (P6) is
@@ -152,21 +224,25 @@ if you redistribute a built `dcraw_emu`/`libraw` binary.
 
 ```powershell
 build\Get-LibRaw.ps1            # first run: fetch + build (a couple minutes)
-build\Get-LibRaw.ps1            # later runs: no-op, dcraw_emu already present
-build\Get-LibRaw.ps1 -Force     # re-fetch + rebuild from scratch
+build\Get-LibRaw.ps1            # later runs: no-op, dcraw_emu already installed
+build\Get-LibRaw.ps1 -Force     # fetch and build again
 ```
 
-It shallow-clones `LibRaw/LibRaw` (a single self-contained repo — no git
-submodules needed) into `build\vendor\libraw` (git-ignored). LibRaw ships no
+A script is a no-op only when both the tool and the `VERSION.txt` beside it
+are there. It fetches `LibRaw/LibRaw` (a single self-contained repo — no git
+submodules needed) at the ref pinned in `build\tool-versions.psd1` into
+`build\vendor\libraw` (git-ignored). LibRaw ships no
 CMake build upstream (support for it was dropped in 2014), so on Windows this
 builds the official `LibRaw.sln`/`buildfiles\dcraw_emu.vcxproj` directly with
 MSBuild from the newest installed Visual Studio (auto-discovered with
 `vswhere`), overriding the solution's pinned `PlatformToolset`/Windows SDK
 version to whatever's actually installed; on Linux/macOS it uses LibRaw's
-official autotools build (`autoreconf && ./configure --enable-examples &&
-make`). Either way, only the `dcraw_emu` sample tool (and the `libraw` shared
+official autotools build (`autoreconf`, `configure --enable-examples` without
+the optional libraries, `make`) and sets the tool to load `libraw` from its own
+folder. Either way, only the `dcraw_emu` sample tool (and the `libraw` shared
 library it links against) is built — not the dozen other samples in the repo
-— and both are copied to `tools\libraw\<rid>\` (also git-ignored), one of the
+— and both are copied, with `VERSION.txt` and the licence texts, to
+`tools\libraw\<rid>\` (also git-ignored), one of the
 locations `DcrawEmuLocator` searches automatically, so no PATH/env var setup
 is required afterwards.
 
@@ -181,7 +257,8 @@ dotnet build src\Mige.Codecs.LibRaw -p:FetchLibRaw=true
 
 Requires `git`, and — on Windows — Visual Studio with the "Desktop
 development with C++" workload; on Linux/macOS, `autoconf`/`automake`/
-`libtool` and a C++ compiler.
+`libtool`, `make` and a C++ compiler, plus `patchelf` on Linux and the Xcode
+command line tools on macOS.
 
 ### `Mige.Codecs.Heif`
 
@@ -216,11 +293,14 @@ planned unless that licensing calculus changes. HEIC *decoding* only needs
 libde265 (dual-licensed LGPL-3.0-or-commercial), which is what this codec
 actually builds and links.
 
-mige doesn't build or bundle libheif in-repo — see **"Getting HEIC/HEIF
-support"** below for how a `heif-dec` binary is fetched/built, and where
+The repo holds no libheif source or binary; a release archive carries
+`heif-dec` as a separate program. See **"Getting HEIC/HEIF support"** below for
+how it is built from source, and where
 `HeifDecLocator.Resolve()` looks for it (an explicit override, the
-`MIGE_HEIF_DEC_PATH` environment variable, `PATH`, then `tools\heif\<rid>\`
-at the repo root). Decoding fails with a clear
+`MIGE_HEIF_DEC_PATH` environment variable, `tools\heif\<rid>\` beside
+the application, `PATH`, then `tools\heif\<rid>\` in a folder above
+it; see **Install**).
+Decoding fails with a clear
 `HeifNotAvailableException`/`MigeConversionException` if `heif-dec` can't be
 found or exits non-zero.
 
@@ -230,27 +310,30 @@ found or exits non-zero.
 
 ```powershell
 build\Get-Heif.ps1            # first run: fetch + build (several minutes)
-build\Get-Heif.ps1            # later runs: no-op, heif-dec already present
-build\Get-Heif.ps1 -Force     # re-fetch + rebuild from scratch
+build\Get-Heif.ps1            # later runs: no-op, heif-dec already installed
+build\Get-Heif.ps1 -Force     # fetch and build again
 ```
 
 Unlike jpegli/LibRaw, libheif's own dependency (the HEVC decoder) doesn't
 have a trivial single-repo build, so this script uses
 [vcpkg](https://github.com/microsoft/vcpkg) to build just that piece: it
-vendors + bootstraps vcpkg into `build\vendor\vcpkg` (git-ignored, unless a
-system `vcpkg` is already on `PATH`), then `vcpkg install`s only `libde265`
-(the HEVC decoder) and `libpng` (so `heif-dec` can write PNG) into a
-repo-local install root (`build\vendor\vcpkg-installed\`, git-ignored) —
+vendors + bootstraps vcpkg, at the ref pinned in `build\tool-versions.psd1`,
+into `build\vendor\vcpkg` (git-ignored; a `vcpkg` on `PATH` is not used),
+then `vcpkg install`s only `libde265`
+(the HEVC decoder) and `libpng` (so `heif-dec` can write PNG) as shared
+libraries into a repo-local install root of this codec's own
+(`build\vendor\vcpkg-installed\heif\`, git-ignored) —
 deliberately **not** vcpkg's own `libheif` port, since that port is built
 with `WITH_EXAMPLES=OFF` (no `heif-dec`) and defaults to pulling in x265. It
-then shallow-clones `strukturag/libheif` into `build\vendor\libheif`
+then fetches `strukturag/libheif` at its pinned ref into `build\vendor\libheif`
 (git-ignored) and configures/builds it directly with CMake against that
 vcpkg install tree, with `WITH_LIBDE265=ON` / `WITH_X265=OFF` and every other
 optional codec plugin (AV1, AVC, JPEG 2000, VVC, ...) explicitly off — mige
 only needs HEIC decoding, and turning the rest off keeps the build fast and
 deterministic. Only the `heif-dec` target is built (not `heif-enc`/
 `heif-info`/the GUI tools), and it — plus its dependent
-`libheif`/`libde265`/`libpng`/`zlib` shared libraries — is copied to
+`libheif`/`libde265`/`libpng`/`zlib` shared libraries — is copied, with
+`VERSION.txt` and the licence texts, to
 `tools\heif\<rid>\` (also git-ignored), one of the locations `HeifDecLocator`
 searches automatically, so no PATH/env var setup is required afterwards.
 
@@ -313,11 +396,13 @@ Google's [jpegli](https://github.com/google/jpegli) encoder, which is
 libjpeg62 ABI-compatible but generally yields smaller files at equal
 perceptual quality than a standard libjpeg encode.
 
-mige doesn't build or bundle jpegli in-repo — see **"Getting jpegli"** below
-for how a `cjpegli` binary is fetched/built, and where
+The repo holds no jpegli source or binary; a release archive carries `cjpegli`
+as a separate program. See **"Getting jpegli"** below for how it is built from
+source, and where
 `CjpegliLocator.Resolve()` looks for it (an explicit override, the
-`MIGE_CJPEGLI_PATH` environment variable, `PATH`, then
-`tools\jpegli\<rid>\` at the repo root).
+`MIGE_CJPEGLI_PATH` environment variable, `tools\jpegli\<rid>\` beside
+the application, `PATH`, then `tools\jpegli\<rid>\` in a folder above
+it; see **Install**).
 `DecodedImage`'s RGB24 buffer is written to a temporary PPM (P6) file — one
 of `cjpegli`'s supported inputs — `cjpegli --quality=<N>` is run on it, and
 the resulting JPEG bytes are read back and the temp files cleaned up.
@@ -330,19 +415,19 @@ be found or exits non-zero.
 
 ```powershell
 build\Get-Jpegli.ps1            # first run: fetch + build (a few minutes)
-build\Get-Jpegli.ps1            # later runs: no-op, cjpegli already present
-build\Get-Jpegli.ps1 -Force     # re-fetch + rebuild from scratch
+build\Get-Jpegli.ps1            # later runs: no-op, cjpegli already installed
+build\Get-Jpegli.ps1 -Force     # fetch and build again
 ```
 
-It shallow-clones `google/jpegli` (plus just the `highway`, `lcms`, `skcms`
+It fetches `google/jpegli` at the ref pinned in `build\tool-versions.psd1` (plus just the `highway`, `lcms`, `skcms`
 and `libjpeg-turbo` git submodules its CMake build needs — not the full
 `googletest`/`testdata` submodules, which are test-only) into
 `build\vendor\jpegli` (git-ignored), configures a Release, statically-linked,
 tools-only build (no GIF/PNG/WebP/OpenEXR/tests/benchmarks/devtools — mige
 only needs PPM in, JPEG out), builds just the `cjpegli` target via CMake +
-Ninja using the MSVC toolchain VS2022 already provides (auto-discovered with
-`vswhere`, no separate CMake/Ninja install needed), and copies the resulting
-binary to `tools\jpegli\<rid>\cjpegli.exe` (also git-ignored) — one of the
+Ninja (on Windows with the MSVC toolchain, CMake and Ninja of the newest Visual
+Studio, found with `vswhere`), and copies the resulting binary, `VERSION.txt`
+and the licence texts to `tools\jpegli\<rid>\` (also git-ignored) — one of the
 locations `CjpegliLocator` searches automatically, so no PATH/env var setup
 is required afterwards.
 
@@ -355,7 +440,7 @@ running the script directly:
 dotnet build src\Mige.Codecs.Jpegli -p:FetchJpegli=true
 ```
 
-Requires `git`, `cmake`, and — on Windows — Visual Studio 2022 with the
+Requires `git`, `cmake` on PATH, and — on Windows — Visual Studio with the
 "Desktop development with C++" workload.
 
 ### `Mige.Codecs.JpegXl`
@@ -370,12 +455,18 @@ resulting JXL bytes are read back and the temp files cleaned up;
 `EncodeOptions.Quality` maps to cjxl's 1–100 quality scale, where 100 is
 lossless.
 
-mige doesn't build or bundle libjxl in-repo — `CjxlLocator.Resolve()` checks
-an explicit override, `MIGE_CJXL_PATH`, `PATH`, then
-`tools\jpegxl\<rid>\`. Run `build\Get-JpegXl.ps1` to shallow-clone libjxl,
-fetch its required submodules, build `cjxl`, and copy the executable plus
-runtime libraries to that directory. This is opt-in because it requires a
-C++ toolchain and takes several minutes:
+The repo holds no libjxl source or binary; a release archive carries `cjxl` as
+a separate program.
+`CjxlLocator.Resolve()` looks for it (an explicit override, the
+`MIGE_CJXL_PATH` environment variable, `tools\jpegxl\<rid>\` beside
+the application, `PATH`, then `tools\jpegxl\<rid>\` in a folder above
+it; see **Install**).
+Run `build\Get-JpegXl.ps1` to fetch libjxl at the ref pinned in
+`build\tool-versions.psd1` and its required submodules, build `cjxl`, and copy
+the executable, its shared libraries, `VERSION.txt` and the licence texts to
+`tools\jpegxl\<rid>\`; later runs are a no-op while both the tool and
+`VERSION.txt` are there. This is opt-in because it requires `git`, `cmake` on
+PATH and a C++ toolchain, and takes several minutes:
 
 ```powershell
 build\Get-JpegXl.ps1
@@ -398,11 +489,14 @@ RGB to YUV conversion rounds, at 8 bits too), and the resulting AVIF bytes are
 read back and the temp files cleaned up. For a 16-bit image the PNG has 16 bits
 and `--depth 12` is added, 12 being the most AVIF holds.
 
-mige doesn't build or bundle libavif in-repo — see **"Getting AVIF
-support"** below for how an `avifenc` binary is fetched/built, and where
+The repo holds no libavif source or binary; a release archive carries
+`avifenc` as a separate program. See **"Getting AVIF support"** below for how it
+is built from source, and where
 `AvifEncLocator.Resolve()` looks for it (an explicit override, the
-`MIGE_AVIFENC_PATH` environment variable, `PATH`, then `tools\avif\<rid>\`
-at the repo root). Encoding fails with a clear
+`MIGE_AVIFENC_PATH` environment variable, `tools\avif\<rid>\` beside
+the application, `PATH`, then `tools\avif\<rid>\` in a folder above
+it; see **Install**).
+Encoding fails with a clear
 `AvifNotAvailableException`/`MigeConversionException` if `avifenc` can't be
 found or exits non-zero.
 
@@ -417,27 +511,30 @@ encode-capable codec, not decode-only.
 
 ```powershell
 build\Get-Avif.ps1            # first run: fetch + build (several minutes)
-build\Get-Avif.ps1            # later runs: no-op, avifenc already present
-build\Get-Avif.ps1 -Force     # re-fetch + rebuild from scratch
+build\Get-Avif.ps1            # later runs: no-op, avifenc already installed
+build\Get-Avif.ps1 -Force     # fetch and build again
 ```
 
 Like HEIC, libavif's own AV1 codec backend doesn't have a trivial
 single-repo build, so this script uses [vcpkg](https://github.com/microsoft/vcpkg)
-to build it: it vendors + bootstraps vcpkg into `build\vendor\vcpkg`
-(git-ignored, unless a system `vcpkg` is already on `PATH`), then
+to build it: it vendors + bootstraps vcpkg, at the ref pinned in
+`build\tool-versions.psd1`, into `build\vendor\vcpkg` (git-ignored; a `vcpkg`
+on `PATH` is not used), then
 `vcpkg install`s `aom` (the AV1 encoder/decoder), `libyuv` (RGB↔YUV
 conversion; pulls in `libjpeg-turbo` transitively), and `libpng` (so
-`avifenc` can read the PNG mige hands it) into a repo-local install root
-(`build\vendor\vcpkg-installed\`, git-ignored) — deliberately **not**
+`avifenc` can read the PNG mige hands it) as shared libraries into a
+repo-local install root of this codec's own
+(`build\vendor\vcpkg-installed\avif\`, git-ignored) — deliberately **not**
 vcpkg's own `libavif` port, since that port never passes
 `-DAVIF_BUILD_APPS=ON` (so it never builds `avifenc`/`avifdec`). It then
-shallow-clones `AOMediaCodec/libavif` into `build\vendor\libavif`
+fetches `AOMediaCodec/libavif` at its pinned ref into `build\vendor\libavif`
 (git-ignored) and configures/builds it directly with CMake against that
 vcpkg install tree, with `-DAVIF_BUILD_APPS=ON` and `-DAVIF_CODEC_AOM=SYSTEM`
-(all other AV1 codec backends left off). Both `avifenc` and `avifdec` end up
-built (mige only wires up `avifenc`/encoding today), and — plus the
+(all other AV1 codec backends left off). Only the `avifenc` target is built,
+and it — plus the
 dependent `libavif`/`aom`/`libyuv`/`libjpeg-turbo`/`libpng`/`zlib` shared
-libraries — are copied to `tools\avif\<rid>\` (also git-ignored), one of the
+libraries — is copied, with `VERSION.txt` and the licence texts, to
+`tools\avif\<rid>\` (also git-ignored), one of the
 locations `AvifEncLocator` searches automatically, so no PATH/env var setup
 is required afterwards.
 
@@ -477,6 +574,7 @@ mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]
      [--gpu <mode>] [render options]
 mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]
      [--gpu <mode>] [render options]
+mige --version
 ```
 
 Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/

@@ -4,10 +4,9 @@ namespace Mige.Codecs.LibRaw;
 
 /// <summary>
 /// Locates the <c>dcraw_emu</c> executable built from
-/// <see href="https://www.libraw.org/">LibRaw</see>. mige never bundles or
-/// builds LibRaw itself — it only shells out to a binary the caller has
-/// already built/installed, the same way <c>Mige.Codecs.Jpegli</c>'s
-/// <c>CjpegliLocator</c> resolves <c>cjpegli</c>.
+/// <see href="https://www.libraw.org/">LibRaw</see>.
+/// The repo holds no LibRaw source or binary; a release archive carries
+/// <c>dcraw_emu</c> as a separate program, which mige only shells out to.
 /// </summary>
 public static class DcrawEmuLocator
 {

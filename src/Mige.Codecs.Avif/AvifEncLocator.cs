@@ -5,9 +5,8 @@ namespace Mige.Codecs.Avif;
 /// <summary>
 /// Locates the <c>avifenc</c> executable built from
 /// <see href="https://github.com/AOMediaCodec/libavif">AOMediaCodec/libavif</see>.
-/// mige never bundles or builds libavif itself — it only shells out to a
-/// binary the caller has already built/installed, the same way
-/// <c>CjpegliLocator</c>/<c>HeifDecLocator</c> work for the other codecs.
+/// The repo holds no libavif source or binary; a release archive carries
+/// <c>avifenc</c> as a separate program, which mige only shells out to.
 /// </summary>
 public static class AvifEncLocator
 {
