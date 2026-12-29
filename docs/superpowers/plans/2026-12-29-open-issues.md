@@ -147,11 +147,11 @@ existing files and batch mode.
 **Interfaces:**
 - Produces: `Get-LibraryName -Path <file>` in `ToolBuild.ps1`, returning the name the loader asks for: on Linux the SONAME (`readelf -d`), on macOS the last part of the install name (`otool -D`), and the file's own name when it has neither.
 
-- [ ] **Step 1: Write the failing check.** `Test-Tools.ps1` check 6, on every system: no two files directly in a tool's folder have the same SHA-256. Failure text: `<name> is a copy of <other name>`. Add it to the script's description.
-- [ ] **Step 2: Run it** in WSL on `~/mige-m19/tools`. Expected: failures in avif, heif, jpegxl and libraw: 13, 9, 12 and 2 copies, 36 in all.
-- [ ] **Step 3: Implement.** Outside Windows `Copy-SharedLibraries` copies each library once, under `Get-LibraryName`. Windows is unchanged.
-- [ ] **Step 4: Verify.** Rebuild the four tools in WSL with `-Force`, one at a time. `Test-Tools.ps1`: 0 failures in WSL and, without a rebuild, on Windows. Report the size before (88 MB of libraries) and after (about 30 MB expected).
-- [ ] **Step 5: Commit.**
+- [x] **Step 1: Write the failing check.** `Test-Tools.ps1` check 6, on every system: no two files directly in a tool's folder have the same SHA-256. Failure text: `<name> is a copy of <other name>`. Add it to the script's description.
+- [x] **Step 2: Run it** in WSL on `~/mige-m19/tools`. Expected: failures in avif, heif, jpegxl and libraw: 13, 9, 12 and 2 copies, 36 in all.
+- [x] **Step 3: Implement.** Outside Windows `Copy-SharedLibraries` copies each library once, under `Get-LibraryName`. Windows is unchanged.
+- [x] **Step 4: Verify.** Rebuild the four tools in WSL with `-Force`, one at a time. `Test-Tools.ps1`: 0 failures in WSL and, without a rebuild, on Windows. Report the size before (88 MB of libraries) and after (about 30 MB expected).
+- [x] **Step 5: Commit.**
 
 ### Task 2: A clear error for a repo path with a space (R3)
 
@@ -160,27 +160,27 @@ existing files and batch mode.
 
 LibRaw's autotools build does not support such a path, so the scripts refuse it instead of quoting their way around it.
 
-- [ ] **Step 1: Implement** `Assert-BuildPath -RepoRoot <path>`: outside Windows it throws `The path of the repository has a space (<path>); the native builds do not work there.` when the path has whitespace. Each script calls it after the check for an installed tool and before it fetches anything.
-- [ ] **Step 2: Verify** in WSL from a copy of the repo in `~/m20 space/`: each script ends with that message and creates no `build/vendor`. From `~/mige-m19` each is still a no-op. Delete the copy.
-- [ ] **Step 3: Commit.**
+- [x] **Step 1: Implement** `Assert-BuildPath -RepoRoot <path>`: outside Windows it throws `The path of the repository has a space (<path>); the native builds do not work there.` when the path has whitespace. Each script calls it after the check for an installed tool and before it fetches anything.
+- [x] **Step 2: Verify** in WSL from a copy of the repo in `~/m20 space/`: each script ends with that message and creates no `build/vendor`. From `~/mige-m19` each is still a no-op. Delete the copy.
+- [x] **Step 3: Commit.**
 
 ### Task 3: `-p:Fetch<Codec>=true` outside Windows (R4)
 
 **Files:**
 - Modify: `Directory.Build.props`, the five codec `.csproj` files, `README.md`
 
-- [ ] **Step 1: Implement.** A property `PowerShellCommand` in `Directory.Build.props`: `powershell` on Windows, otherwise `pwsh`. The five `Exec` commands use it, with `/` in the script path and `-ExecutionPolicy Bypass` on Windows only.
-- [ ] **Step 2: Verify.** `dotnet build src/Mige.Codecs.LibRaw -p:FetchLibRaw=true` prints "already present" on Windows and in WSL (`~/mige-m19`). README: PowerShell 7 is needed for this outside Windows.
-- [ ] **Step 3: Commit.**
+- [x] **Step 1: Implement.** A property `PowerShellCommand` in `Directory.Build.props`: `powershell` on Windows, otherwise `pwsh`. The five `Exec` commands use it, with `/` in the script path and `-ExecutionPolicy Bypass` on Windows only.
+- [x] **Step 2: Verify.** `dotnet build src/Mige.Codecs.LibRaw -p:FetchLibRaw=true` prints "already present" on Windows and in WSL (`~/mige-m19`). README: PowerShell 7 is needed for this outside Windows.
+- [x] **Step 3: Commit.**
 
 ### Task 4: Current versions of the actions (R2)
 
 **Files:**
 - Modify: `.github/workflows/build.yml`, `build-tools.yml`, `publish.yml`
 
-- [ ] **Step 1: Change** to `checkout@v7`, `setup-dotnet@v6`, `cache@v6`, `upload-artifact@v7`, `download-artifact@v8`, `softprops/action-gh-release@v3`. Read the release notes of every major version in between and write into the commit message what applies. Known so far: `download-artifact` v5 changes the path of single downloads *by ID* (mige downloads by name and pattern), and v8 fails on a hash mismatch, which is wanted.
-- [ ] **Step 2: Check** that all three files parse as YAML (WSL has `python3` with `yaml`) and that no `@v4` or `@v2` is left.
-- [ ] **Step 3: Commit.** Task 8 proves it on GitHub.
+- [x] **Step 1: Change** to `checkout@v7`, `setup-dotnet@v6`, `cache@v6`, `upload-artifact@v7`, `download-artifact@v8`, `softprops/action-gh-release@v3`. Read the release notes of every major version in between and write into the commit message what applies. Known so far: `download-artifact` v5 changes the path of single downloads *by ID* (mige downloads by name and pattern), and v8 fails on a hash mismatch, which is wanted.
+- [x] **Step 2: Check** that all three files parse as YAML (WSL has `python3` with `yaml`) and that no `@v4` or `@v2` is left.
+- [x] **Step 3: Commit.** Task 8 proves it on GitHub.
 
 ### Task 5: Small gaps in tests and scripts (R5, R6)
 
@@ -188,11 +188,11 @@ LibRaw's autotools build does not support such a path, so the scripts refuse it 
 - Modify: `build/Add-VcRuntime.ps1`
 - Test: `tests/Mige.Tests/Codecs/ToolLocatorTests.cs`
 
-- [ ] **Step 1: Write the test.** `Path_WinsOverFolderAbove` (five cases): the tool is in `<base>/tools/<codec>/<rid>/` and on `PATH`, the base folder given is `<base>/app`; expect the one on `PATH`.
-- [ ] **Step 2: Run it.** It passes at once, because it pins existing behaviour. Swap the two steps in one locator, see it fail, and undo that.
-- [ ] **Step 3: Implement.** `Add-VcRuntime.ps1` also searches `Microsoft.VC*.OpenMP`, and a DLL in neither folder throws `<name>, needed in <folder>, is not in the redistributable folder <path>.`
-- [ ] **Step 4: Verify.** The full suite passes. The script still copies the same 13 DLLs into a fresh publish folder, and `Test-Release.ps1` reports 0 failures.
-- [ ] **Step 5: Commit.**
+- [x] **Step 1: Write the test.** `Path_WinsOverFolderAbove` (five cases): the tool is in `<base>/tools/<codec>/<rid>/` and on `PATH`, the base folder given is `<base>/app`; expect the one on `PATH`.
+- [x] **Step 2: Run it.** It passes at once, because it pins existing behaviour. Swap the two steps in one locator, see it fail, and undo that.
+- [x] **Step 3: Implement.** `Add-VcRuntime.ps1` also searches `Microsoft.VC*.OpenMP`, and a DLL in neither folder throws `<name>, needed in <folder>, is not in the redistributable folder <path>.`
+- [x] **Step 4: Verify.** The full suite passes. The script still copies the same 13 DLLs into a fresh publish folder, and `Test-Release.ps1` reports 0 failures.
+- [x] **Step 5: Commit.**
 
 ### Task 6: Notices that cannot go stale, and stale text (R7, R8)
 
@@ -200,18 +200,18 @@ LibRaw's autotools build does not support such a path, so the scripts refuse it 
 - Create: `tests/Mige.Tests/ThirdPartyNoticesTests.cs`
 - Modify: `README.md`, `.github/copilot-instructions.md`, `build/Get-ToolSources.ps1`
 
-- [ ] **Step 1: Write the tests.** `Names_every_pinned_ref`: each `Ref` in `build/tool-versions.psd1` occurs in `THIRD-PARTY-NOTICES.md`. `Names_every_shipped_package_version`: for `SkiaSharp`, `DngSharp.Dng.Sdk` and `DngSharp.Dng.Sdk.Gpu`, the version in `Directory.Packages.props` occurs in the notices on a line with that name. ILGPU comes with dngSharp's GPU package and is not in that file, so its version stays unchecked.
-- [ ] **Step 2: Run them.** They should pass. Then change one ref in the notices, see the test fail, and undo it.
-- [ ] **Step 3: Fix the text.** README: 31 golden samples in both places, with the wider limit of `24_synthetic_triple_illuminant`. Instructions: jpegli takes CMake and Ninja from Visual Studio. The README in the sources archive names the `build` folder of the release's tag.
-- [ ] **Step 4: Run the full suite and commit.**
+- [x] **Step 1: Write the tests.** `Names_every_pinned_ref`: each `Ref` in `build/tool-versions.psd1` occurs in `THIRD-PARTY-NOTICES.md`. `Names_every_shipped_package_version`: for `SkiaSharp`, `DngSharp.Dng.Sdk` and `DngSharp.Dng.Sdk.Gpu`, the version in `Directory.Packages.props` occurs in the notices on a line with that name. ILGPU comes with dngSharp's GPU package and is not in that file, so its version stays unchecked.
+- [x] **Step 2: Run them.** They should pass. Then change one ref in the notices, see the test fail, and undo it.
+- [x] **Step 3: Fix the text.** README: 31 golden samples in both places, with the wider limit of `24_synthetic_triple_illuminant`. Instructions: jpegli takes CMake and Ninja from Visual Studio. The README in the sources archive names the `build` folder of the release's tag.
+- [x] **Step 4: Run the full suite and commit.**
 
 ### Task 7: The libjxl report for dngSharp (J1)
 
 **Files:**
 - Create: `docs/upstream/2026-12-29-dngsharp-libjxl-packages.md`
 
-- [ ] **Step 1: Write the report** in the form of `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`. Facts, from `DngSharp.Dng.Sdk` 0.2.3: the Linux `libjxl.so` needs `libjxl_cms.so.0.11`, `libbrotlidec.so.1` and `libbrotlienc.so.1`, which are not in the package, and glibc 2.43; the macOS `libjxl.dylib` is built for macOS 26 and needs files that are not in the package. Windows is complete. Proposal: build on `ubuntu-24.04` and with `MACOSX_DEPLOYMENT_TARGET`, ship all libraries with a run path to their own folder, as `build/ToolBuild.ps1` does.
-- [ ] **Step 2: Commit. Ask the user** before posting it at pathomas/dngSharp.
+- [x] **Step 1: Write the report** in the form of `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`. Facts, from `DngSharp.Dng.Sdk` 0.2.3: the Linux `libjxl.so` needs `libjxl_cms.so.0.11`, `libbrotlidec.so.1` and `libbrotlienc.so.1`, which are not in the package, and glibc 2.43; the macOS `libjxl.dylib` is built for macOS 26 and needs files that are not in the package. Windows is complete. Proposal: build on `ubuntu-24.04` and with `MACOSX_DEPLOYMENT_TARGET`, ship all libraries with a run path to their own folder, as `build/ToolBuild.ps1` does.
+- [x] **Step 2: Commit. Ask the user** before posting it at pathomas/dngSharp.
 
 ### Task 8: Draft run
 

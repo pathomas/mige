@@ -217,9 +217,8 @@ those archives; none has a GitHub issue yet.
   its `libjxl.so` needs `libjxl_cms`, Brotli and glibc 2.43, on macOS it is
   built for macOS 26. Take a corrected package when there is one, and remove
   the limit from the README. Found from the library lists, not from a render.
-- [ ] Update the GitHub actions in the workflows: `checkout@v4`,
-  `setup-dotnet@v4`, `cache@v4`, the artifact actions and `action-gh-release@v2`
-  target Node.js 20, which GitHub has deprecated and now replaces with 24.
+  The report for dngSharp is written, not posted:
+  `docs/upstream/2026-12-29-dngsharp-libjxl-packages.md`.
 - [ ] Package managers: an own Scoop bucket, an own Homebrew tap, a winget
   portable manifest, and `dotnet tool` on nuget.org through trusted publishing.
   winget needs a local test that mige finds `tools` when started through its
@@ -258,6 +257,10 @@ ignore").
 - **Release archives (M19):** a `v*.*.*` tag publishes self-contained archives
   for Windows x64, Linux x64 and macOS on Apple silicon with the five codec
   tools. First draft run on 2026-12-29: all jobs passed.
+- **Release polish (M20):** each Linux and macOS library once instead of under
+  up to four names (29.9 instead of 88.0 MB on Linux), GitHub actions on
+  Node.js 24, a test for the third-party notices, clearer build errors. Not yet
+  proven by a draft run.
 
 | Camera Raw setting (`crs:`) | Where it plugs in | GPU | Status |
 |---|---|---|---|
