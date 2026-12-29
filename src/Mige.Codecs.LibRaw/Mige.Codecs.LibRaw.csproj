@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <Target Name="GetLibRaw" BeforeTargets="Build" Condition="'$(FetchLibRaw)' == 'true'">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)build\Get-LibRaw.ps1&quot;" />
+    <Exec Command="$(PowerShellFile) &quot;$(RepoRoot)build/Get-LibRaw.ps1&quot;" />
   </Target>
 
 </Project>

@@ -336,7 +336,10 @@ build\Get-JpegXl.ps1     # cjxl      (libjxl, JPEG XL encoder)
 Each takes several minutes on first run (native build from source) and is a
 no-op on rerun unless `-Force` is passed. All of them require `git`, and on
 Windows a Visual Studio C++ workload (CMake/Ninja are resolved via `vcpkg
-fetch cmake`/`vcpkg fetch ninja` rather than relying on a system install —
+fetch cmake`/`vcpkg fetch ninja` rather than relying on a system install,
+but `Get-Jpegli.ps1` uses the ones of Visual Studio, `Get-JpegXl.ps1` takes both
+from `PATH` when no vcpkg is there yet, and these two always want a `cmake` on
+`PATH` —
 see any `Get-*.ps1` for the exact `vswhere`/`vcvars64.bat` dance used to pin
 the newest installed MSVC toolset).
 

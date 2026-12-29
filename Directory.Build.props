@@ -13,6 +13,10 @@
     <!-- Version defaults. Release builds override this with -p:Version=<semver>. -->
     <VersionPrefix>0.0.0</VersionPrefix>
     <VersionSuffix>dev</VersionSuffix>
+
+    <!-- How the opt-in Fetch<Codec> targets start a build/Get-*.ps1 script. -->
+    <PowerShellFile Condition="'$(OS)' == 'Windows_NT'">powershell -NoProfile -ExecutionPolicy Bypass -File</PowerShellFile>
+    <PowerShellFile Condition="'$(OS)' != 'Windows_NT'">pwsh -NoProfile -File</PowerShellFile>
   </PropertyGroup>
 
 </Project>

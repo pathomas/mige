@@ -155,8 +155,9 @@ the Orientation tag or its XMP fallback).
 
 When 16 bits are asked for, the post-render steps work on 16-bit samples too.
 
-Output matches native `dng_validate` within 1 code (8-bit) on all 14 DNG SDK
-sample files, on both CPU and GPU. As in native, a file with an HDR profile
+Output matches native `dng_validate` within 1 code (8-bit) on the 31 golden
+samples (14 DNG SDK sample files, 17 synthetic), on both CPU and GPU, except
+`24_synthetic_triple_illuminant` (within 4). As in native, a file with an HDR profile
 renders to linear light clipped to 0–1.
 
 dngSharp's warnings (a transparency or semantic mask it had to skip) and
@@ -254,6 +255,8 @@ script directly:
 ```powershell
 dotnet build src\Mige.Codecs.LibRaw -p:FetchLibRaw=true
 ```
+
+On Linux and macOS this needs PowerShell 7 (`pwsh`), as the script itself does.
 
 Requires `git`, and — on Windows — Visual Studio with the "Desktop
 development with C++" workload; on Linux/macOS, `autoconf`/`automake`/
@@ -1003,9 +1006,9 @@ needed to add a new format.
 - ✅ DNG decode (LinearRaw / RGB / Bayer CFA via bilinear demosaic — whatever
   dngSharp's `DngRenderer` supports) → JPEG, PNG, WebP, TIFF, AVIF, JPEG XL,
   with optional GPU colour rendering.
-- Validated against native `dng_validate` renders of the DNG SDK sample files
-  (dngSharp's `tests/golden/*/rendered.tif`): within 1 code on all 14, CPU
-  and GPU.
+- Validated against native `dng_validate` renders of the 31 golden samples
+  (dngSharp's `tests/golden/*/rendered.tif`): within 1 code, CPU and GPU,
+  except one synthetic sample (within 4).
 - xUnit tests in `tests\Mige.Tests` cover the golden DNG renders, GPU/CPU
   parity, decoder failure behaviour and CLI option parsing (see **Tests**).
 

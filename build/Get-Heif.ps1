@@ -100,6 +100,7 @@ if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "heif-dec already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
+Assert-BuildPath -RepoRoot $repoRoot
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "'git' is required to fetch/build libheif but was not found on PATH."

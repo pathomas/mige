@@ -57,12 +57,12 @@ jobs:
       # The oldest macOS the tools run on. No effect on the other systems.
       MACOSX_DEPLOYMENT_TARGET: "14.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # No restore-keys: a partial match would bring tools of other versions.
       - name: Cache tools (${{ matrix.rid }})
         id: cache-tools
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             tools/avif
@@ -125,7 +125,7 @@ jobs:
         run: tar -cf tools-${{ matrix.rid }}.tar -C tools avif heif jpegli jpegxl libraw
 
       - name: Upload tools artifact (${{ matrix.rid }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tools-${{ matrix.rid }}
           path: tools-${{ matrix.rid }}.tar
@@ -136,14 +136,14 @@ jobs:
   tool-sources:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pack tool sources
         shell: pwsh
         run: ./build/Get-ToolSources.ps1 -OutFile third-party-sources.tar.gz
 
       - name: Upload tool sources artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tool-sources
           path: third-party-sources.tar.gz

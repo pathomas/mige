@@ -73,7 +73,7 @@ public static class GoldenData
     private static string RequireRoot() =>
         Root ?? throw new InvalidOperationException(MissingMessage);
 
-    private static string? FindRepoRoot()
+    internal static string? FindRepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
