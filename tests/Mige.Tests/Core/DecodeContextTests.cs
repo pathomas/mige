@@ -23,6 +23,13 @@ public class DecodeContextTests
     }
 
     [Fact]
+    public void The_wanted_space_is_sRGB_by_default_and_null_means_that_of_the_source()
+    {
+        Assert.Equal(RgbColorSpace.Srgb, new DecodeContext().ColorSpace);
+        Assert.Null(new DecodeContext("a.jpg", 16, null).ColorSpace);
+    }
+
+    [Fact]
     public void Converter_passes_the_full_source_path()
     {
         string dir = Directory.CreateTempSubdirectory().FullName, input = Path.Combine(dir, "a.rec");

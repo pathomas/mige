@@ -35,8 +35,8 @@ public class DecodedImageTests
     [Fact]
     public void ToString_works_at_both_depths()
     {
-        Assert.Equal("DecodedImage { Width = 1, Height = 1, BitDepth = 8 }", new DecodedImage(1, 1, Bytes).ToString());
-        Assert.Equal("DecodedImage { Width = 1, Height = 1, BitDepth = 16 }", new DecodedImage(1, 1, Words).ToString());
+        Assert.Equal("DecodedImage { Width = 1, Height = 1, BitDepth = 8, ColorSpace = Srgb }", new DecodedImage(1, 1, Bytes).ToString());
+        Assert.Equal("DecodedImage { Width = 1, Height = 1, BitDepth = 16, ColorSpace = Srgb }", new DecodedImage(1, 1, Words).ToString());
     }
 
     [Fact]
@@ -56,6 +56,28 @@ public class DecodedImageTests
         Assert.Same(Words, (sixteen with { Width = 2 }).Pixels16);
         Assert.Equal(new DecodedImage(1, 1, Bytes), sixteen with { Pixels = Bytes });
         Assert.Equal(sixteen, new DecodedImage(1, 1, Bytes) with { Pixels16 = Words });
+    }
+
+    [Fact]
+    public void Colour_space_is_sRGB_by_default_and_part_of_equality_and_ToString()
+    {
+        var image = new DecodedImage(1, 1, Bytes);
+        Assert.Equal(RgbColorSpace.Srgb, image.ColorSpace);
+        Assert.Equal(RgbColorSpace.Srgb, new DecodedImage(1, 1, Words).ColorSpace);
+
+        DecodedImage p3 = image with { ColorSpace = RgbColorSpace.DisplayP3 };
+        Assert.Same(Bytes, p3.Pixels);
+        Assert.NotEqual(image, p3);
+        Assert.Equal(p3, new DecodedImage(1, 1, Bytes) { ColorSpace = RgbColorSpace.DisplayP3 });
+        Assert.Equal("DecodedImage { Width = 1, Height = 1, BitDepth = 8, ColorSpace = DisplayP3 }", p3.ToString());
+    }
+
+    [Fact]
+    public void With_keeps_the_colour_space()
+    {
+        var p3 = new DecodedImage(1, 1, Bytes) { ColorSpace = RgbColorSpace.DisplayP3 };
+        Assert.Equal(RgbColorSpace.DisplayP3, (p3 with { Width = 2 }).ColorSpace);
+        Assert.Equal(RgbColorSpace.DisplayP3, (p3 with { Pixels16 = Words }).ColorSpace);
     }
 
     [Fact]

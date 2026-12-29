@@ -12,4 +12,8 @@ namespace Mige.Core;
 /// cannot meet it returns an 8-bit image, not one padded to 16. At 8 the image
 /// must be 8-bit.
 /// </param>
-public sealed record DecodeContext(string? SourcePath = null, int BitDepth = 8);
+/// <param name="ColorSpace">
+/// The colour space wanted, or null for the space of the source.
+/// <see cref="DecodedImage.ColorSpace"/> says which one the image has.
+/// </param>
+public sealed record DecodeContext(string? SourcePath = null, int BitDepth = 8, RgbColorSpace? ColorSpace = RgbColorSpace.Srgb);

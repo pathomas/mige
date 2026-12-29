@@ -11,7 +11,7 @@ namespace Mige.Core;
 /// <see cref="Pixels16"/> holds the samples; reading the other one throws, so
 /// code that knows only 8 bits fails instead of losing precision silently.
 /// Deconstructing reads <see cref="Pixels"/>, so it throws at 16 bits too. Two
-/// images are equal when their size is and they hold the same array instance.
+/// images are equal when their size and colour space are and they hold the same array instance.
 /// </remarks>
 /// <param name="Width">Image width in pixels.</param>
 /// <param name="Height">Image height in pixels.</param>
@@ -33,6 +33,9 @@ public sealed record DecodedImage(int Width, int Height, byte[] Pixels)
 
     /// <summary>Bits per sample: 8 or 16.</summary>
     public int BitDepth => _pixels16 is null ? 8 : 16;
+
+    /// <summary>The colour space of the samples; sRGB unless a decoder says otherwise.</summary>
+    public RgbColorSpace ColorSpace { get; init; } = RgbColorSpace.Srgb;
 
     /// <summary>The samples of an 8-bit image. Setting it (<c>with</c>) makes the image 8-bit.</summary>
     /// <exception cref="InvalidOperationException">The image is 16-bit: use <see cref="Pixels16"/>.</exception>
@@ -75,5 +78,5 @@ public sealed record DecodedImage(int Width, int Height, byte[] Pixels)
     }
 
     // By hand: the generated one reads both Pixels and Pixels16, and one of them always throws.
-    public override string ToString() => $"DecodedImage {{ Width = {Width}, Height = {Height}, BitDepth = {BitDepth} }}";
+    public override string ToString() => $"DecodedImage {{ Width = {Width}, Height = {Height}, BitDepth = {BitDepth}, ColorSpace = {ColorSpace} }}";
 }
