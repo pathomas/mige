@@ -12,6 +12,10 @@
       4. mige converts build\smoke\linear-raw.dng to PNG, JPEG (jpegli), AVIF
          and JPEG XL, and each output starts with the bytes of its format.
 
+      5. Windows: the folder of mige and the folder of each tool hold every
+         Visual C++ runtime DLL that their files need. A machine with Visual
+         Studio has them in System32, so checks 2 to 4 cannot show this.
+
     dcraw_emu and heif-dec are covered by check 2 only: there is no RAW or HEIC
     input here.
 
@@ -34,6 +38,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
 
 $AppDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AppDir)
 $mige = Join-Path $AppDir $(if ($IsWindows) { "mige.exe" } else { "mige" })
@@ -142,6 +148,16 @@ try {
             $hex = [System.Convert]::ToHexString([System.IO.File]::ReadAllBytes($out))
             if ($hex -notmatch $conversion.Start) {
                 Add-Failure $conversion.Name "output starts with $($hex.Substring(0, [Math]::Min(24, $hex.Length))); $($run.Problem)"
+            }
+        }
+    }
+
+    # 5. The Visual C++ runtime.
+    if ($IsWindows) {
+        $folders = @($AppDir) + @(Get-ChildItem -Path (Join-Path $AppDir "tools" "*" "win-x64") -Directory | ForEach-Object FullName)
+        foreach ($folder in $folders | Where-Object { Test-Path -LiteralPath $_ }) {
+            foreach ($name in Get-MissingVcRuntime -Directory $folder) {
+                Add-Failure "runtime" "$name is not in $folder"
             }
         }
     }

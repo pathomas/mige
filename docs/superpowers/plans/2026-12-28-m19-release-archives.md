@@ -39,6 +39,9 @@
 10. **Linux tools are built on `ubuntu-22.04`** (glibc 2.35), so the archive runs on older systems than the runner's newest image. If the label is gone, use `ubuntu-24.04` and write glibc 2.39 in the README.
 11. **No NuGet and no nuget.org job.** mige publishes no package; those dngSharp jobs have no counterpart.
 
+12. **The Visual C++ runtime ships in the Windows archive** (user, 2026-12-28): `build/Add-VcRuntime.ps1` copies the DLLs each folder needs, `Test-Release.ps1` checks them.
+13. **v0.1.0 ships with the JPEG XL limit** on Linux and macOS stated in the README (user, 2026-12-28); the fix is a TODO item.
+
 ## Global constraints
 
 - `H:\git\dngSharp` is read only: never write there, never run `git checkout` there.

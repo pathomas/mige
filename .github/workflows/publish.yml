@@ -101,6 +101,12 @@ jobs:
           mkdir -p publish/tools
           tar -xf tools-native/tools-${{ matrix.rid }}.tar -C publish/tools
 
+      # Not every PC has it; the runner does, so nothing else would notice.
+      - name: Add the Visual C++ runtime
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: ./build/Add-VcRuntime.ps1 -AppDir publish
+
       - name: Package archive (${{ matrix.rid }})
         id: package
         shell: bash

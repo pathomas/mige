@@ -96,6 +96,13 @@ On Windows, Microsoft lists `coreclr.dll` and
 rather than MIT (see
 <https://github.com/dotnet/core/blob/main/license-information-windows.md>).
 
+The Windows archive also holds DLLs of the Microsoft Visual C++ runtime
+(`vcruntime140*.dll`, `msvcp140*.dll`), beside `mige.exe` and beside the tools
+that need them. They are unmodified files from the redistributable folder of
+Visual Studio, under the
+[Microsoft Software License Terms](https://visualstudio.microsoft.com/license-terms/)
+of Visual Studio.
+
 ### In DngSharp.Dng.Sdk
 
 As listed in `licenses/DngSharp.Dng.Sdk/THIRD-PARTY-NOTICES.md`, which

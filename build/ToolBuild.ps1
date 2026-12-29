@@ -178,6 +178,23 @@ function Copy-SharedLibraries {
     }
 }
 
+# The Visual C++ runtime DLLs that the executables and DLLs directly in a folder
+# name, and that are not in it. Windows only looks beside the program that is
+# started and in the system folders, so each folder needs its own copy.
+function Get-MissingVcRuntime {
+    param([Parameter(Mandatory)][string]$Directory)
+
+    Get-ChildItem -LiteralPath $Directory -File |
+        Where-Object { $_.Extension -in ".exe", ".dll" } |
+        ForEach-Object {
+            # An import table holds the names as plain ASCII.
+            $text = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($_.FullName))
+            [regex]::Matches($text, '(?i)\b(vcruntime|msvcp|concrt|vccorlib|vcomp)140[a-z0-9_]*\.dll').Value
+        } |
+        Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique |
+        Where-Object { -not (Test-Path -LiteralPath (Join-Path $Directory $_)) }
+}
+
 # The share/<port> folders of a vcpkg install tree that hold a copyright file.
 function Get-VcpkgPortDirs {
     param([Parameter(Mandatory)][string]$TripletDir)

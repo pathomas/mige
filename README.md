@@ -46,9 +46,8 @@ checksum of each file.
 
 Requirements:
 
-- **Windows x64.** The [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-  is not in the archive. `heif-dec`, `avifenc`, `cjxl` and `dcraw_emu` need it,
-  and so does mige itself to read JPEG XL compressed DNGs.
+- **Windows x64.** Nothing to install: the archive also holds the Visual C++
+  runtime DLLs that mige and the tools need.
 - **Linux x64 with glibc 2.39 or later** (the archive is built on Ubuntu
   24.04), with the fontconfig and ICU libraries, which desktop distributions
   usually have. JPEG XL compressed DNGs also need libjxl 0.11 and Brotli

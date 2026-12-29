@@ -357,7 +357,8 @@ A tag `v*.*.*` starts `.github/workflows/publish.yml`; a manual run of it makes
 a draft prerelease. It calls `build-tools.yml`, which builds the five tools for
 `win-x64`, `linux-x64` and `osx-arm64` and checks them with
 `build\Test-Tools.ps1`. It then publishes mige self-contained (no AOT, no
-trimming), puts the tools in, checks the unpacked archive with
+trimming), puts the tools in (on Windows also the Visual C++ runtime DLLs that
+each folder needs, `build\Add-VcRuntime.ps1`), checks the unpacked archive with
 `build\Test-Release.ps1`, and attaches the three archives, the source of the
 LGPL libraries (`build\Get-ToolSources.ps1`) and `SHA256SUMS` to a GitHub
 Release. A tag with `-` in it is a prerelease.
@@ -367,8 +368,8 @@ changing it. `LibDe265` must match the overlay port in `build\vcpkg-overlay`.
 `THIRD-PARTY-NOTICES.md` repeats the refs and the package versions by hand, so
 change it in the same commit, also for a package bump.
 
-The archives do not carry the Visual C++ runtime; the README lists it as a
-Windows requirement.
+The runtime DLLs come from the Visual Studio of the machine that publishes, so a
+runtime fix reaches users with the next release.
 
 ## Key conventions
 

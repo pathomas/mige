@@ -210,6 +210,11 @@ items), which the 266-file reference set does not have.
 GitHub Releases carry one archive per platform. These later steps each point at
 those archives; none has a GitHub issue yet.
 
+- [ ] JPEG XL compressed DNGs in the Linux and macOS archives. dngSharp's
+  package (`DngSharp.Dng.Sdk` 0.2.3) holds only part of libjxl there: on Linux
+  its `libjxl.so` needs `libjxl_cms`, Brotli and glibc 2.43, on macOS it is
+  built for macOS 26. Take a corrected package when there is one, and remove
+  the limit from the README. Found from the library lists, not from a render.
 - [ ] Package managers: an own Scoop bucket, an own Homebrew tap, a winget
   portable manifest, and `dotnet tool` on nuget.org through trusted publishing.
   winget needs a local test that mige finds `tools` when started through its
