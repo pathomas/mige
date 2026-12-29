@@ -8,6 +8,8 @@ over the reference set (ΔE2000, mean over the compared files) is in
 
 Open items are GitHub issues (https://github.com/pathomas/mige/issues), which
 hold their text; they are linked here, most valuable first within each section.
+The order to do them in, with the findings that have no issue yet, is in
+`docs/superpowers/plans/2026-12-29-open-issues.md`.
 What is done is summarised at the end; git history and the milestone plans hold the
 detail.
 
