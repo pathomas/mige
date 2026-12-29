@@ -4,35 +4,31 @@
     Fetches and builds libjxl's cjxl encoder for Mige.Codecs.JpegXl.
 
 .DESCRIPTION
-    Clones libjxl into build\vendor\libjxl, fetches the required submodules,
+    Checks out libjxl into build\vendor\libjxl, fetches the required submodules,
     builds the cjxl command-line tool, and copies cjxl plus its runtime
     libraries to tools\jpegxl\<rid>\. The native build is opt-in because it
     requires git, CMake, and a C++ toolchain.
 
 .PARAMETER Ref
-    libjxl git ref. Defaults to the stable 0.11.2 release.
+    libjxl git ref. Defaults to the LibJxl ref in build\tool-versions.psd1.
 
 .PARAMETER Force
     Reconfigure and rebuild even when cjxl already exists.
 #>
 [CmdletBinding()]
 param(
-    [string]$Ref = "v0.11.2",
+    [string]$Ref = "",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-function Get-Rid {
-    if ($IsWindows -or $null -eq $IsWindows) {
-        return "win-" + $(if ([Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" })
-    }
-    if ($IsMacOS) { return "osx-" + [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant() }
-    return "linux-" + [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
-}
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
+$source = Get-ToolVersion -Name LibJxl
+if (-not $Ref) { $Ref = $source.Ref }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$rid = Get-Rid
+$rid = Get-MigeRid
 $vendorDir = Join-Path $repoRoot "build\vendor\libjxl"
 $buildDir = Join-Path $vendorDir "build"
 $installDir = Join-Path $repoRoot "tools\jpegxl\$rid"
@@ -50,15 +46,7 @@ foreach ($tool in @("git", "cmake")) {
     }
 }
 
-if (Test-Path (Join-Path $vendorDir ".git")) {
-    Write-Host "Updating existing libjxl checkout at $vendorDir ..."
-    git -C $vendorDir fetch --depth 1 origin $Ref
-    git -C $vendorDir checkout -q FETCH_HEAD
-} else {
-    Write-Host "Cloning libjxl@$Ref into $vendorDir ..."
-    New-Item -ItemType Directory -Path (Split-Path -Parent $vendorDir) -Force | Out-Null
-    git clone --depth 1 --branch $Ref https://github.com/libjxl/libjxl.git $vendorDir
-}
+Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 Write-Host "Fetching required libjxl submodules ..."
 $submodules = @(

@@ -10,7 +10,7 @@
     the one supported way to obtain a `cjpegli` binary for local development
     or CI:
 
-      1. Shallow-clones (or updates) google/jpegli into build\vendor\jpegli
+      1. Shallow-fetches (or updates) google/jpegli into build\vendor\jpegli
          (git-ignored — see .gitignore), plus just the git submodules jpegli's
          CMake build needs (highway, lcms, skcms; sjpeg is explicitly disabled
          below so its submodule isn't required).
@@ -23,7 +23,8 @@
          Mige.Codecs.Jpegli's CjpegliLocator searches automatically.
 
 .PARAMETER Ref
-    git ref (branch/tag/commit) of google/jpegli to build. Defaults to "main".
+    git ref (branch/tag/commit) of google/jpegli to build. Defaults to the
+    Jpegli ref in build\tool-versions.psd1.
 
 .PARAMETER Force
     Re-clone/reconfigure/rebuild even if a cjpegli binary already exists.
@@ -38,27 +39,20 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Ref = "main",
+    [string]$Ref = "",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-function Get-Rid {
-    if ($IsWindows -or $null -eq $IsWindows) {
-        $arch = if ([System.Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" }
-        return "win-$arch"
-    } elseif ($IsMacOS) {
-        return "osx-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    } else {
-        return "linux-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    }
-}
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
+$source = Get-ToolVersion -Name Jpegli
+if (-not $Ref) { $Ref = $source.Ref }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $vendorDir = Join-Path $repoRoot "build\vendor\jpegli"
 $buildDir = Join-Path $vendorDir "build"
-$rid = Get-Rid
+$rid = Get-MigeRid
 $installDir = Join-Path $repoRoot "tools\jpegli\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "cjpegli.exe" } else { "cjpegli" }
 $installedExe = Join-Path $installDir $exeName
@@ -74,16 +68,8 @@ foreach ($tool in @("git", "cmake")) {
     }
 }
 
-# 1. Clone or update google/jpegli.
-if (Test-Path (Join-Path $vendorDir ".git")) {
-    Write-Host "Updating existing jpegli checkout at $vendorDir ..."
-    git -C $vendorDir fetch --depth 1 origin $Ref
-    git -C $vendorDir checkout -q FETCH_HEAD
-} else {
-    Write-Host "Cloning google/jpegli@$Ref into $vendorDir ..."
-    New-Item -ItemType Directory -Path (Split-Path -Parent $vendorDir) -Force | Out-Null
-    git clone --depth 1 --branch $Ref https://github.com/google/jpegli.git $vendorDir
-}
+# 1. Check out google/jpegli.
+Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 # 2. Fetch just the submodules the CMake build actually needs for a
 #    tools-only (cjpegli/djpegli), no-extra-formats build: highway (SIMD),

@@ -10,7 +10,7 @@
     the one supported way to obtain a `dcraw_emu` binary for local development
     or CI:
 
-      1. Shallow-clones (or updates) LibRaw/LibRaw into build\vendor\libraw
+      1. Shallow-fetches (or updates) LibRaw/LibRaw into build\vendor\libraw
          (git-ignored — see .gitignore). LibRaw is a single self-contained
          repo with no required git submodules for a basic build.
       2. Builds only the `dcraw_emu` sample tool (and the `libraw` shared
@@ -28,7 +28,8 @@
          Mige.Codecs.LibRaw's DcrawEmuLocator searches automatically.
 
 .PARAMETER Ref
-    git ref (branch/tag/commit) of LibRaw/LibRaw to build. Defaults to "master".
+    git ref (branch/tag/commit) of LibRaw/LibRaw to build. Defaults to the
+    LibRaw ref in build\tool-versions.psd1.
 
 .PARAMETER Force
     Re-clone/reconfigure/rebuild even if a dcraw_emu binary already exists.
@@ -43,26 +44,19 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Ref = "master",
+    [string]$Ref = "",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-function Get-Rid {
-    if ($IsWindows -or $null -eq $IsWindows) {
-        $arch = if ([System.Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" }
-        return "win-$arch"
-    } elseif ($IsMacOS) {
-        return "osx-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    } else {
-        return "linux-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    }
-}
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
+$source = Get-ToolVersion -Name LibRaw
+if (-not $Ref) { $Ref = $source.Ref }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $vendorDir = Join-Path $repoRoot "build\vendor\libraw"
-$rid = Get-Rid
+$rid = Get-MigeRid
 $installDir = Join-Path $repoRoot "tools\libraw\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "dcraw_emu.exe" } else { "dcraw_emu" }
 $installedExe = Join-Path $installDir $exeName
@@ -76,16 +70,8 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "'git' is required to fetch LibRaw but was not found on PATH."
 }
 
-# 1. Clone or update LibRaw/LibRaw.
-if (Test-Path (Join-Path $vendorDir ".git")) {
-    Write-Host "Updating existing LibRaw checkout at $vendorDir ..."
-    git -C $vendorDir fetch --depth 1 origin $Ref
-    git -C $vendorDir checkout -q FETCH_HEAD
-} else {
-    Write-Host "Cloning LibRaw/LibRaw@$Ref into $vendorDir ..."
-    New-Item -ItemType Directory -Path (Split-Path -Parent $vendorDir) -Force | Out-Null
-    git clone --depth 1 --branch $Ref https://github.com/LibRaw/LibRaw.git $vendorDir
-}
+# 1. Check out LibRaw/LibRaw.
+Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 

@@ -10,9 +10,9 @@
     is the one supported way to obtain a `heif-dec` binary for local
     development or CI:
 
-      1. Vendors a shallow clone of microsoft/vcpkg into
-         build\vendor\vcpkg (git-ignored) and bootstraps it, unless a system
-         vcpkg is already on PATH.
+      1. Vendors a shallow checkout of microsoft/vcpkg, at the ref pinned in
+         build\tool-versions.psd1, into build\vendor\vcpkg (git-ignored)
+         and bootstraps it. A vcpkg on PATH is not used.
       2. Uses that vcpkg (classic mode, not a manifest) to build only
          `libde265` (the HEVC decoder HEIC needs) and `libpng` (so
          `heif-dec` can write its decoded output as PNG) into a local,
@@ -27,7 +27,7 @@
          vcpkg's own libde265 port for a missing `#include <algorithm>` in
          upstream v1.1.1 that fails to compile against some MSVC/STL
          combinations.
-      3. Shallow-clones (or updates) strukturag/libheif into
+      3. Shallow-fetches (or updates) strukturag/libheif into
          build\vendor\libheif (git-ignored) and configures/builds it
          directly with CMake, using the vcpkg install tree above as the
          toolchain file's dependency root:
@@ -60,7 +60,7 @@
 
 .PARAMETER Ref
     git ref (branch/tag/commit) of strukturag/libheif to build. Defaults to
-    "master".
+    the LibHeif ref in build\tool-versions.psd1.
 
 .PARAMETER Force
     Re-clone/reconfigure/rebuild even if a heif-dec binary already exists.
@@ -77,25 +77,18 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Ref = "master",
+    [string]$Ref = "",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-function Get-Rid {
-    if ($IsWindows -or $null -eq $IsWindows) {
-        $arch = if ([System.Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" }
-        return "win-$arch"
-    } elseif ($IsMacOS) {
-        return "osx-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    } else {
-        return "linux-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    }
-}
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
+$source = Get-ToolVersion -Name LibHeif
+if (-not $Ref) { $Ref = $source.Ref }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$rid = Get-Rid
+$rid = Get-MigeRid
 $installDir = Join-Path $repoRoot "tools\heif\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "heif-dec.exe" } else { "heif-dec" }
 $installedExe = Join-Path $installDir $exeName
@@ -114,62 +107,27 @@ if (-not $rid.StartsWith("win-") -and -not (Get-Command cmake -ErrorAction Silen
 
 $vcpkgTriplet = if ($rid.StartsWith("win-")) { "x64-windows" } elseif ($rid.StartsWith("osx-")) { "x64-osx" } else { "x64-linux" }
 
-# --- 1. Bootstrap vcpkg (vendored, unless already on PATH). ---
-$systemVcpkg = Get-Command vcpkg -ErrorAction SilentlyContinue
-if ($systemVcpkg) {
-    Write-Host "Using vcpkg already on PATH: $($systemVcpkg.Source)"
-    $vcpkgExe = $systemVcpkg.Source
-    $vcpkgToolchain = Join-Path (Split-Path -Parent $vcpkgExe) "scripts\buildsystems\vcpkg.cmake"
-} else {
-    $vcpkgDir = Join-Path $repoRoot "build\vendor\vcpkg"
-    if (Test-Path (Join-Path $vcpkgDir ".git")) {
-        Write-Host "Updating existing vcpkg checkout at $vcpkgDir ..."
-        git -C $vcpkgDir fetch --depth 1 origin master
-        git -C $vcpkgDir checkout -q FETCH_HEAD
-    } else {
-        Write-Host "Cloning microsoft/vcpkg into $vcpkgDir ..."
-        New-Item -ItemType Directory -Path (Split-Path -Parent $vcpkgDir) -Force | Out-Null
-        git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgDir
-    }
-
-    $vcpkgExe = Join-Path $vcpkgDir $(if ($rid.StartsWith("win-")) { "vcpkg.exe" } else { "vcpkg" })
-    if (-not (Test-Path $vcpkgExe) -or $Force) {
-        Write-Host "Bootstrapping vcpkg ..."
-        $bootstrap = Join-Path $vcpkgDir $(if ($rid.StartsWith("win-")) { "bootstrap-vcpkg.bat" } else { "bootstrap-vcpkg.sh" })
-        & $bootstrap -disableMetrics
-        if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed with exit code $LASTEXITCODE" }
-    }
-    $vcpkgToolchain = Join-Path $vcpkgDir "scripts\buildsystems\vcpkg.cmake"
-}
-
-if (-not (Test-Path $vcpkgToolchain)) { throw "vcpkg toolchain file not found at $vcpkgToolchain" }
+# --- 1. Bootstrap the pinned, vendored vcpkg. ---
+$vcpkg = Get-PinnedVcpkg -RepoRoot $repoRoot -Force:$Force
 
 # --- 2. Use vcpkg (classic mode) to build only libde265 + libpng. ---
 $vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed"
 $overlayPorts = Join-Path $repoRoot "build\vcpkg-overlay"
 Write-Host "Installing libde265 + libpng via vcpkg ($vcpkgTriplet) ..."
-& $vcpkgExe install "libde265:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
+& $vcpkg.Exe install "libde265:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
     "--x-install-root=$vcpkgInstallRoot" "--overlay-ports=$overlayPorts" --disable-metrics
 if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
 
-# --- 3. Clone (or update) strukturag/libheif and build heif-dec directly. ---
+# --- 3. Check out strukturag/libheif and build heif-dec directly. ---
 $vendorDir = Join-Path $repoRoot "build\vendor\libheif"
-if (Test-Path (Join-Path $vendorDir ".git")) {
-    Write-Host "Updating existing libheif checkout at $vendorDir ..."
-    git -C $vendorDir fetch --depth 1 origin $Ref
-    git -C $vendorDir checkout -q FETCH_HEAD
-} else {
-    Write-Host "Cloning strukturag/libheif@$Ref into $vendorDir ..."
-    New-Item -ItemType Directory -Path (Split-Path -Parent $vendorDir) -Force | Out-Null
-    git clone --depth 1 --branch $Ref https://github.com/strukturag/libheif.git $vendorDir
-}
+Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 $buildDir = Join-Path $vendorDir "build"
 if ($Force -and (Test-Path $buildDir)) { Remove-Item $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 
 $cmakeArgs = @(
-    "-DCMAKE_TOOLCHAIN_FILE=$vcpkgToolchain", "-DVCPKG_TARGET_TRIPLET=$vcpkgTriplet",
+    "-DCMAKE_TOOLCHAIN_FILE=$($vcpkg.Toolchain)", "-DVCPKG_TARGET_TRIPLET=$vcpkgTriplet",
     "-DVCPKG_INSTALLED_DIR=$vcpkgInstallRoot",
     "-DCMAKE_BUILD_TYPE=Release",
     "-DBUILD_TESTING=OFF", "-DBUILD_SHARED_LIBS=ON",
@@ -210,8 +168,8 @@ if ($rid.StartsWith("win-")) {
     $vcvars = Join-Path $vsInstall "VC\Auxiliary\Build\vcvars64.bat"
     if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
 
-    $cmakeExe = (& $vcpkgExe fetch cmake | Select-Object -Last 1).Trim()
-    $ninjaExe = (& $vcpkgExe fetch ninja | Select-Object -Last 1).Trim()
+    $cmakeExe = (& $vcpkg.Exe fetch cmake | Select-Object -Last 1).Trim()
+    $ninjaExe = (& $vcpkg.Exe fetch ninja | Select-Object -Last 1).Trim()
     if (-not (Test-Path $cmakeExe)) { throw "vcpkg fetch cmake did not resolve to an existing file: '$cmakeExe'" }
     if (-not (Test-Path $ninjaExe)) { throw "vcpkg fetch ninja did not resolve to an existing file: '$ninjaExe'" }
     $ninjaDir = Split-Path -Parent $ninjaExe
