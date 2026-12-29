@@ -45,6 +45,8 @@ try {
     $entries = @()
     $readme = @(
         "Source of the LGPL libraries in the mige release archives.",
+        "The scripts that build them are in the folder 'build' of the mige repository",
+        "(https://github.com/pathomas/mige), at the tag of the release.",
         ""
     )
     foreach ($library in @(
