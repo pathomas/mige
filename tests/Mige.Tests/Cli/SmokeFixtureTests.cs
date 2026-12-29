@@ -8,8 +8,7 @@ public class SmokeFixtureTests
     [Fact]
     public void SmokeFixture_IsTheSyntheticDng()
     {
-        // Unchecked on purpose: the later values wrap around.
-        ushort[] samples = [.. Enumerable.Range(0, 16 * 16 * 3).Select(i => unchecked((ushort)(i * 85)))];
+        ushort[] samples = [.. Enumerable.Range(0, 16 * 16 * 3).Select(i => (ushort)(i * 85))];
 
         Assert.Equal(SyntheticDng.LinearRaw(16, 16, samples), File.ReadAllBytes(FixturePath()));
     }
