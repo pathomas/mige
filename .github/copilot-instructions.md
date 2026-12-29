@@ -390,7 +390,10 @@ runtime fix reaches users with the next release.
 - **Bit depth**: `DecodedImage` holds 8-bit (`Pixels`) or 16-bit (`Pixels16`)
   samples, and reading the wrong one throws. `EncodeOptions.BitDepth` (8 or 16)
   reaches the decoder in `DecodeContext.BitDepth`; a decoder that cannot give 16
-  returns an 8-bit image, never a padded one, and `ImageConverter` notes it. An
+  returns an 8-bit image, never a padded one, and `ImageConverter` notes it.
+  Camera RAW gets 16 from `dcraw_emu -6`; a 16-bit PNG, also the one `heif-dec`
+  writes for a HEIC over 8 bits, is read with `SkiaImageReader.Decode`, because
+  SkiaSharp gives only 8. An
   encoder states its limit in `IImageEncoder.MaxBitDepth` (default 8); with more
   than 8 it must accept 16-bit images and reduce them itself (AVIF to 12). The
   CLI's `BitDepthOption.Check` reads that limit, so a new format needs only to

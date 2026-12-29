@@ -177,8 +177,9 @@ items), which the 266-file reference set does not have.
   byte-identical to `2e2ec24` and not slower, and GPU and CPU are within 1 code
   of 65535 on the 31 golden samples. Results, with batch time and memory:
   `docs/16-bit-output-2026-12.md`. Step g is the batch item in section 3.
-- [ ] 16-bit input from LibRaw raws: [#22](https://github.com/pathomas/mige/issues/22)
-- [ ] 16-bit PNG input, and HEIC over 8 bits: [#23](https://github.com/pathomas/mige/issues/23)
+- [x] 16-bit input from LibRaw raws: [#22](https://github.com/pathomas/mige/issues/22)
+- [x] 16-bit PNG input, and HEIC over 8 bits: [#23](https://github.com/pathomas/mige/issues/23).
+  HEIC over 8 bits is tested with a stand-in for `heif-dec` only: no real file was available.
 - [ ] HEIC with several images: `--all-images` to export them all: [#30](https://github.com/pathomas/mige/issues/30).
   Done: the main image is converted, with a note.
 - [ ] Wide gamut / HDR output: colour space on `DecodedImage`, tagged AVIF and JXL: [#3](https://github.com/pathomas/mige/issues/3)

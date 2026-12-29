@@ -271,9 +271,14 @@ and decodes via [libheif](https://github.com/strukturag/libheif)'s `heif-dec`
 sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
 (a temp copy when it is a stream or its path is not plain ASCII) →
 `heif-dec --png-compression-level 0 <in> <out.png>` → PNG bytes →
-`Mige.Codecs.Common.SkiaImageReader.DecodeToRgb24` (a small shared SkiaSharp
-helper) → RGB24 `DecodedImage`. `heif-dec` turns the image as the file says, so
-an EXIF orientation is not applied a second time.
+`Mige.Codecs.Common.SkiaImageReader.Decode` (a small shared helper) → RGB
+`DecodedImage`. `heif-dec` turns the image as the file says, so an EXIF
+orientation is not applied a second time.
+
+Of a file over 8 bits, `heif-dec` writes a 16-bit PNG, scaled to the full range.
+With `--bit-depth 16` mige keeps those samples; an 8-bit file gives an 8-bit
+image, with a note. No real HEIC over 8 bits was available, so this is tested
+with a stand-in for `heif-dec` only, not with a real file.
 
 Of a file that holds several images, the main one is converted (the one the
 file's `pitm` box names), with a note: `the file holds 2 images; converted the
@@ -631,19 +636,21 @@ each file written (8 for an 8-bit source).
 `--bit-depth 8|16` (every mode, default 8) sets the bits per channel. 16 means
 as many as the format holds, up to 16:
 
-| Format | `--bit-depth 16` writes, from a DNG, camera RAW or 16-bit PNG |
+| Format | `--bit-depth 16` writes, from a DNG, camera RAW, 16-bit PNG or HEIC over 8 bits |
 |---|---|
 | `png`, `tif`/`tiff`, `jxl` | 16 bits |
 | `avif` | 12 bits, the most it holds, with one note per run |
 | `jpg`/`jpeg`, `webp`, `jpegli` | nothing: a usage error (exit 2) before any file is decoded |
 
-- **Only DNGs, camera RAW and 16-bit PNGs give 16 bits.** Every other source
-  (JPEG, WebP, HEIC, an 8-bit PNG) is decoded to 8 bits in Mige, and so is an
-  interlaced 16-bit PNG. It is still converted, to an 8-bit file, with a note
-  that names it. Camera RAW is rendered by `dcraw_emu` (`-6`), and its high
-  bytes are the 8-bit render. Of a 16-bit PNG the samples are kept as stored:
-  alpha is dropped and a colour profile is ignored. A damaged one is an error,
-  where at 8 bits a file that is cut off still gives the part that is there.
+- **Only DNGs, camera RAW, 16-bit PNGs and HEIC files over 8 bits give 16
+  bits.** Every other source (JPEG, WebP, an 8-bit PNG or HEIC) is decoded to 8
+  bits in Mige, and so is an interlaced 16-bit PNG. It is still converted, to an
+  8-bit file, with a note that names it. Camera RAW is rendered by `dcraw_emu`
+  (`-6`), and its high bytes are the 8-bit render. Of a 16-bit PNG the samples
+  are kept as stored: alpha is dropped and a colour profile is ignored. A
+  damaged one is an error, where at 8 bits a file that is cut off still gives
+  the part that is there. A HEIC over 8 bits reaches Mige as such a PNG from
+  `heif-dec`; this is untested with real files.
 - **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
   the file, else on the CPU. On the 31 golden samples the two differ by at most
   1 code of 65535, and by up to 59 on photos with develop settings.

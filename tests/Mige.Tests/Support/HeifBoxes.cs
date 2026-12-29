@@ -7,9 +7,14 @@ namespace Mige.Tests.Support;
 
 /// <summary>
 /// An item for <see cref="HeifBoxes.File"/>. Its PNG is one pixel of the shade <paramref name="Shade"/>; with null it
-/// cannot be decoded.
+/// cannot be decoded. A <paramref name="Deep"/> one is a 16-bit PNG of the samples <see cref="Samples"/>.
 /// </summary>
-internal sealed record HeifItem(uint Id, byte? Shade, bool Hidden = false, string Type = "hvc1");
+internal sealed record HeifItem(uint Id, byte? Shade, bool Hidden = false, string Type = "hvc1", bool Deep = false)
+{
+    /// <summary>The samples of a deep item: the shade is the high byte, and the low bytes differ from it.</summary>
+    public static ushort[] Samples(byte shade) =>
+        [(ushort)(shade << 8 | 0x12), (ushort)(shade << 8 | 0x80), (ushort)(shade << 8 | 0xFE)];
+}
 
 /// <summary>How a box states its size: in 32 bits, in 64 bits, or as "to the end of the file".</summary>
 public enum BoxSize { Bits32, Bits64, ToEnd }
@@ -40,7 +45,7 @@ internal static class HeifBoxes
     // The other flag bits are set, to see that they are left alone.
     public static byte[] Infe(HeifItem item, bool wide) =>
         Box("infe", [(byte)(wide ? 3 : 2), 0, 0, (byte)(item.Hidden ? 0x81 : 0x80), .. Number(item.Id, wide), 0, 0,
-            .. Encoding.ASCII.GetBytes(item.Type + (item.Shade is { } shade ? Convert.ToBase64String(Png(shade)) : "")), 0]);
+            .. Encoding.ASCII.GetBytes(item.Type + (item.Shade is { } shade ? Convert.ToBase64String(Png(shade, item.Deep)) : "")), 0]);
 
     public static byte[] Box(string type, ReadOnlySpan<byte> content, BoxSize size = BoxSize.Bits32)
     {
@@ -53,8 +58,9 @@ internal static class HeifBoxes
         };
     }
 
-    private static byte[] Png(byte shade) =>
-        new PngImageEncoder().Encode(new DecodedImage(1, 1, [shade, shade, shade]), new EncodeOptions());
+    public static byte[] Png(byte shade, bool deep = false) => new PngImageEncoder().Encode(
+        deep ? new DecodedImage(1, 1, HeifItem.Samples(shade)) : new DecodedImage(1, 1, [shade, shade, shade]),
+        new EncodeOptions());
 
     private static byte[] Number(uint value, bool wide)
     {

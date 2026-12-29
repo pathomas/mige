@@ -20,7 +20,10 @@ namespace Mige.Codecs.Heif;
 /// <c>heif-dec --png-compression-level 0 &lt;in.heic&gt; &lt;out.png&gt;</c>
 /// (the only lossless output format <c>heif-dec</c> can write without extra
 /// codec libraries mige doesn't build), and the resulting PNG is decoded into
-/// RGB24 via <see cref="SkiaImageReader"/>.
+/// RGB via <see cref="SkiaImageReader"/>.
+///
+/// <para>Of a file over 8 bits <c>heif-dec</c> writes a 16-bit PNG, scaled to the full range, and when 16 bits are
+/// asked for those samples are kept. Every other file gives 8 bits.</para>
 ///
 /// <para>Of a file with several images, the main one (its <c>pitm</c> box) is converted, with a note: a second run
 /// decodes a temporary copy in which the others are hidden, see <see cref="HeifMainImage"/>.</para>
@@ -118,7 +121,7 @@ public sealed class HeifImageDecoder : IImageDecoder
             using var pngStream = new FileStream(outPath, FileMode.Open, FileAccess.Read);
             // heif-dec writes the pixels upright. It also copies the EXIF data, normally with the orientation reset,
             // but an orientation left in the PNG must not turn the image a second time.
-            var image = SkiaImageReader.DecodeToRgb24(pngStream, applyOrientation: false);
+            var image = SkiaImageReader.Decode(pngStream, context.BitDepth, applyOrientation: false);
             if (note is not null) _diagnostics?.Invoke(NotePrefix(context) + note);
             return image;
         }
