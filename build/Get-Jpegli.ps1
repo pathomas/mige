@@ -18,8 +18,9 @@
          statically linked (no extra runtime DLLs to distribute), with the
          optional extras (tools/tests/benchmarks/other formats) mige doesn't
          need turned off to keep the build fast and dependency-light.
-      3. Copies the resulting executable to tools\jpegli\<rid>\cjpegli(.exe)
-         at the repo root, which is one of the locations
+      3. Copies the resulting executable, VERSION.txt (the sources built in)
+         and licenses\ to tools\jpegli\<rid>\ at the repo
+         root, which is one of the locations
          Mige.Codecs.Jpegli's CjpegliLocator searches automatically.
 
 .PARAMETER Ref
@@ -78,10 +79,17 @@ Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 #    from libjpeg-turbo's templates even when not building the libjpeg.so
 #    shim itself).
 Write-Host "Fetching required submodules (highway, lcms, skcms, libjpeg-turbo) ..."
-git -C $vendorDir submodule update --init --depth 1 -- `
-    third_party/highway third_party/lcms third_party/skcms third_party/libjpeg-turbo
+$submodules = @(
+    "third_party/highway",
+    "third_party/lcms",
+    "third_party/skcms",
+    "third_party/libjpeg-turbo"
+)
+git -C $vendorDir submodule update --init --depth 1 -- $submodules
+if ($LASTEXITCODE -ne 0) { throw "jpegli submodule update failed with exit code $LASTEXITCODE" }
 
 # 3. Configure and build just the cjpegli target, Release, statically linked.
+if ($Force -and (Test-Path $buildDir)) { Remove-Item $buildDir -Recurse -Force }
 $cmakeArgs = @(
     "-DCMAKE_BUILD_TYPE=Release",
     "-DBUILD_TESTING=OFF",
@@ -97,6 +105,14 @@ $cmakeArgs = @(
     "-DJPEGLI_ENABLE_MANPAGES=OFF",
     "-DJPEGLI_ENABLE_JPEGLI_LIBJPEG=OFF"
 )
+if (-not $rid.StartsWith("win-")) {
+    # cjpegli links whatever of these the system has installed; it must not
+    # need a library that is not in its folder, and mige only gives it PPM.
+    $cmakeArgs += @(
+        "-DCMAKE_DISABLE_FIND_PACKAGE_GIF=ON", "-DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON", "-DJPEGLI_ENABLE_TCMALLOC=OFF"
+    )
+}
 
 if ($rid.StartsWith("win-")) {
     # MSVC has no CLI on PATH by default, and CMake's "Visual Studio" generator
@@ -131,14 +147,17 @@ if ($rid.StartsWith("win-")) {
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
 
     Write-Host "Building cjpegli (Release) ..."
-    cmake --build $buildDir --target cjpegli --parallel
+    cmake --build $buildDir --target cjpegli --parallel ([Environment]::ProcessorCount)
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 }
 
-# 4. Install: copy the built binary to <repoRoot>\tools\jpegli\<rid>\.
+# 4. Install: copy the built binary and its manifest to <repoRoot>\tools\jpegli\<rid>\.
 $built = Get-ChildItem -Path $buildDir -Recurse -Filter $exeName -File | Select-Object -First 1
 if (-not $built) { throw "Build succeeded but $exeName was not found under $buildDir." }
 
-New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+Clear-InstallDir -InstallDir $installDir
 Copy-Item $built.FullName $installedExe -Force
+Write-ToolManifest -InstallDir $installDir -Refs @{ Jpegli = $Ref } -Sources @{
+    Jpegli = @($vendorDir) + @($submodules | ForEach-Object { Join-Path $vendorDir $_ })
+}
 Write-Host "cjpegli installed to $installedExe"

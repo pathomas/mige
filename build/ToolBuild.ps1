@@ -97,3 +97,100 @@ function Get-PinnedVcpkg {
 
     return [pscustomobject]@{ Exe = $exe; Toolchain = $toolchain }
 }
+
+# The vcpkg triplet for a RID, with shared libraries on every system. The plain
+# Linux and macOS triplets (x64-linux, arm64-osx) are static.
+function Get-VcpkgTriplet {
+    param([Parameter(Mandatory)][string]$Rid)
+
+    switch ($Rid) {
+        "win-x64"     { return "x64-windows" }
+        "linux-x64"   { return "x64-linux-dynamic" }
+        "linux-arm64" { return "arm64-linux-dynamic" }
+        "osx-arm64"   { return "arm64-osx-dynamic" }
+        "osx-x64"     { return "x64-osx-dynamic" }
+    }
+    throw "No vcpkg triplet is known for '$Rid'."
+}
+
+# CMake arguments that make the built files look for shared libraries in their
+# own folder. None on Windows, which does so anyway.
+function Get-RunPathArguments {
+    param([Parameter(Mandatory)][string]$Rid)
+
+    if ($Rid.StartsWith("linux-")) {
+        return @("-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", '-DCMAKE_INSTALL_RPATH=$ORIGIN')
+    } elseif ($Rid.StartsWith("osx-")) {
+        return @("-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", "-DCMAKE_INSTALL_RPATH=@loader_path", "-DCMAKE_MACOSX_RPATH=ON")
+    }
+}
+
+# Makes the folder of a tool, or empties it, so that no file of an earlier build
+# stays. Call it only after the new build has succeeded.
+function Clear-InstallDir {
+    param([Parameter(Mandatory)][string]$InstallDir)
+
+    if (Test-Path -LiteralPath $InstallDir) {
+        Get-ChildItem -LiteralPath $InstallDir -Force | Remove-Item -Recurse -Force
+    } else {
+        New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+    }
+}
+
+# Copies every shared library in or below the given folders into InstallDir. A
+# symbolic link (libaom.so.3) is copied as a file under its own name, which is
+# the name the loader asks for.
+function Copy-SharedLibraries {
+    param(
+        [Parameter(Mandatory)][string[]]$From,
+        [Parameter(Mandatory)][string]$InstallDir
+    )
+
+    $rid = Get-MigeRid
+    $pattern = if ($rid.StartsWith("win-")) { '\.dll$' } elseif ($rid.StartsWith("osx-")) { '\.dylib$' } else { '\.so(\.\d+)*$' }
+    foreach ($directory in $From) {
+        # -Force: libtool builds into .libs, which counts as hidden.
+        Get-ChildItem -LiteralPath $directory -Recurse -File -Force |
+            Where-Object { $_.Name -match $pattern } |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $InstallDir $_.Name) -Force }
+    }
+}
+
+# The share/<port> folders of a vcpkg install tree that hold a copyright file.
+function Get-VcpkgPortDirs {
+    param([Parameter(Mandatory)][string]$TripletDir)
+
+    Get-ChildItem -LiteralPath (Join-Path $TripletDir "share") -Directory |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "copyright") } |
+        ForEach-Object { $_.FullName }
+}
+
+# Writes VERSION.txt, one line "<key> <url> <ref>" per source, and copies the
+# licence files at the top of each source folder to licenses/<folder name>.
+# Sources maps a key of tool-versions.psd1 to one or more folders: a checkout,
+# its submodules, or the share/<port> folders of vcpkg. Refs holds the refs
+# actually built, by key, where a script was given another than the pinned one.
+function Write-ToolManifest {
+    param(
+        [Parameter(Mandatory)][string]$InstallDir,
+        [Parameter(Mandatory)][hashtable]$Sources,
+        [hashtable]$Refs = @{}
+    )
+
+    $lines = @()
+    foreach ($key in $Sources.Keys | Sort-Object) {
+        $pin = Get-ToolVersion -Name $key
+        $ref = if ($Refs.ContainsKey($key)) { $Refs[$key] } else { $pin.Ref }
+        $lines += "$key $($pin.Url) $ref"
+
+        foreach ($directory in $Sources[$key]) {
+            $files = @(Get-ChildItem -LiteralPath $directory -File |
+                Where-Object { $_.Name -match '^(LICEN[SC]E|COPYING|COPYRIGHT|PATENTS|NOTICE|AUTHORS)' })
+            if (-not $files) { throw "No licence file found in $directory." }
+            $target = Join-Path (Join-Path $InstallDir "licenses") (Split-Path -Leaf $directory)
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            $files | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $target $_.Name) -Force }
+        }
+    }
+    [System.IO.File]::WriteAllText((Join-Path $InstallDir "VERSION.txt"), ($lines -join "`n") + "`n")
+}

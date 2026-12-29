@@ -18,10 +18,12 @@
          licensed), `libyuv` (RGB<->YUV color conversion; pulls in
          libjpeg-turbo transitively), and `libpng` (so avifenc can read the
          PNG mige hands it) into a local, repo-scoped install tree
-         (build\vendor\vcpkg-installed\<triplet>, git-ignored) via
-         `--x-install-root`. This deliberately never installs vcpkg's own
-         `libavif` port, because that port never passes
-         `-DAVIF_BUILD_APPS=ON` (so it never builds `avifenc`/`avifdec`).
+         (build\vendor\vcpkg-installed\avif\<triplet>, git-ignored) via
+         `--x-install-root`. The triplet builds shared libraries on every
+         system (x64-windows, x64-linux-dynamic, arm64-osx-dynamic, ...).
+         This deliberately never installs vcpkg's own `libavif` port, because
+         that port never passes `-DAVIF_BUILD_APPS=ON` (so it never builds
+         `avifenc`/`avifdec`).
       3. Shallow-fetches (or updates) AOMediaCodec/libavif into
          build\vendor\libavif (git-ignored) and configures/builds it
          directly with CMake, using the vcpkg install tree above as the
@@ -40,7 +42,8 @@
            to build ports, so they're guaranteed to be present and modern
            enough — no separate CMake/Ninja install is required; this avoids
            relying on whatever, possibly ancient, `cmake` is on PATH).
-      4. Copies avifenc(.exe) and its dependent DLLs/shared libraries to
+      4. Copies avifenc(.exe) and its dependent DLLs/shared libraries,
+         VERSION.txt (the sources built in) and licenses\ to
          tools\avif\<rid>\ at the repo root, which is one of the locations
          Mige.Codecs.Avif's AvifEncLocator searches automatically.
 
@@ -97,13 +100,16 @@ if (-not $rid.StartsWith("win-") -and -not (Get-Command cmake -ErrorAction Silen
     throw "'cmake' is required to build libavif on this OS but was not found on PATH."
 }
 
-$vcpkgTriplet = if ($rid.StartsWith("win-")) { "x64-windows" } elseif ($rid.StartsWith("osx-")) { "x64-osx" } else { "x64-linux" }
+$vcpkgTriplet = Get-VcpkgTriplet -Rid $rid
 
 # --- 1. Bootstrap the pinned, vendored vcpkg. ---
 $vcpkg = Get-PinnedVcpkg -RepoRoot $repoRoot -Force:$Force
 
 # --- 2. Use vcpkg (classic mode) to build aom + libyuv + libpng. ---
-$vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed"
+# An install root of its own, so that no other codec's libraries get into the
+# tool's folder.
+$vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed\avif"
+if ($Force -and (Test-Path $vcpkgInstallRoot)) { Remove-Item $vcpkgInstallRoot -Recurse -Force }
 Write-Host "Installing aom + libyuv + libpng via vcpkg ($vcpkgTriplet) ..."
 & $vcpkg.Exe install "aom:$vcpkgTriplet" "libyuv:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
     "--x-install-root=$vcpkgInstallRoot" --disable-metrics
@@ -124,7 +130,7 @@ $cmakeArgs = @(
     "-DBUILD_SHARED_LIBS=ON",
     "-DAVIF_BUILD_APPS=ON", "-DAVIF_BUILD_TESTS=OFF",
     "-DAVIF_CODEC_AOM=SYSTEM"
-)
+) + @(Get-RunPathArguments -Rid $rid)
 
 if ($rid.StartsWith("win-")) {
     # Same rationale as build\Get-Heif.ps1: the system `cmake` (if any) may
@@ -166,27 +172,23 @@ if ($rid.StartsWith("win-")) {
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
 
     Write-Host "Building avifenc (Release) ..."
-    cmake --build $buildDir --target avifenc --parallel
+    cmake --build $buildDir --target avifenc --parallel ([Environment]::ProcessorCount)
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 }
 
-New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-
 $builtExe = Get-ChildItem -Path $buildDir -Recurse -Filter $exeName -File | Select-Object -First 1
 if (-not $builtExe) { throw "Build succeeded but $exeName was not found under $buildDir." }
+
+# --- 4. Install the tool and its shared libraries (libavif + vcpkg-built aom,
+# libyuv, libpng, libjpeg-turbo and zlib). ---
+$vcpkgTripletDir = Join-Path $vcpkgInstallRoot $vcpkgTriplet
+$vcpkgLibraryDir = Join-Path $vcpkgTripletDir $(if ($rid.StartsWith("win-")) { "bin" } else { "lib" })
+Clear-InstallDir -InstallDir $installDir
 Copy-Item $builtExe.FullName $installedExe -Force
-
-# Copy dependent shared libraries (libavif + vcpkg-built aom/libyuv/libpng/
-# libjpeg-turbo/zlib) that sit alongside the binary or in vcpkg's installed
-# bin\ dir.
-$dllPattern = if ($rid.StartsWith("win-")) { "*.dll" } elseif ($rid.StartsWith("osx-")) { "*.dylib" } else { "*.so*" }
-Get-ChildItem -Path $builtExe.DirectoryName -Filter $dllPattern -File -ErrorAction SilentlyContinue |
-    ForEach-Object { Copy-Item $_.FullName (Join-Path $installDir $_.Name) -Force }
-
-$vcpkgBinDir = Join-Path $vcpkgInstallRoot "$vcpkgTriplet\bin"
-if (Test-Path $vcpkgBinDir) {
-    Get-ChildItem -Path $vcpkgBinDir -Filter $dllPattern -File -ErrorAction SilentlyContinue |
-        ForEach-Object { Copy-Item $_.FullName (Join-Path $installDir $_.Name) -Force }
+Copy-SharedLibraries -From $buildDir, $vcpkgLibraryDir -InstallDir $installDir
+Write-ToolManifest -InstallDir $installDir -Refs @{ LibAvif = $Ref } -Sources @{
+    LibAvif = $vendorDir
+    Vcpkg   = @(Get-VcpkgPortDirs -TripletDir $vcpkgTripletDir)
 }
 
 Write-Host "avifenc installed to $installedExe"

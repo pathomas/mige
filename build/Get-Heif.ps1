@@ -16,9 +16,11 @@
       2. Uses that vcpkg (classic mode, not a manifest) to build only
          `libde265` (the HEVC decoder HEIC needs) and `libpng` (so
          `heif-dec` can write its decoded output as PNG) into a local,
-         repo-scoped install tree (build\vendor\vcpkg-installed\<triplet>,
-         git-ignored) via `--x-install-root`. This deliberately never
-         installs vcpkg's own `libheif` port, because that port always
+         repo-scoped install tree
+         (build\vendor\vcpkg-installed\heif\<triplet>, git-ignored) via
+         `--x-install-root`. The triplet builds shared libraries on every
+         system (x64-windows, x64-linux-dynamic, arm64-osx-dynamic, ...).
+         This deliberately never installs vcpkg's own `libheif` port, because that port always
          builds with `WITH_EXAMPLES=OFF` (no `heif-dec`) and defaults to
          pulling in x265 (the HEVC *encoder*, GPL-2.0-or-later) — neither of
          which this decode-only codec wants. Uses `--overlay-ports` pointing
@@ -50,7 +52,8 @@
            `vcpkg fetch cmake`/`vcpkg fetch ninja` (vcpkg already needs both
            to build ports, so they're guaranteed to be present and modern
            enough — no separate CMake/Ninja install is required).
-      4. Copies heif-dec(.exe) and its dependent DLLs/shared libraries to
+      4. Copies heif-dec(.exe) and its dependent DLLs/shared libraries,
+         VERSION.txt (the sources built in) and licenses\ to
          tools\heif\<rid>\ at the repo root, which is one of the locations
          Mige.Codecs.Heif's HeifDecLocator searches automatically.
 
@@ -105,13 +108,16 @@ if (-not $rid.StartsWith("win-") -and -not (Get-Command cmake -ErrorAction Silen
     throw "'cmake' is required to build libheif on this OS but was not found on PATH."
 }
 
-$vcpkgTriplet = if ($rid.StartsWith("win-")) { "x64-windows" } elseif ($rid.StartsWith("osx-")) { "x64-osx" } else { "x64-linux" }
+$vcpkgTriplet = Get-VcpkgTriplet -Rid $rid
 
 # --- 1. Bootstrap the pinned, vendored vcpkg. ---
 $vcpkg = Get-PinnedVcpkg -RepoRoot $repoRoot -Force:$Force
 
 # --- 2. Use vcpkg (classic mode) to build only libde265 + libpng. ---
-$vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed"
+# An install root of its own, so that no other codec's libraries get into the
+# tool's folder.
+$vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed\heif"
+if ($Force -and (Test-Path $vcpkgInstallRoot)) { Remove-Item $vcpkgInstallRoot -Recurse -Force }
 $overlayPorts = Join-Path $repoRoot "build\vcpkg-overlay"
 Write-Host "Installing libde265 + libpng via vcpkg ($vcpkgTriplet) ..."
 & $vcpkg.Exe install "libde265:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
@@ -144,7 +150,15 @@ $cmakeArgs = @(
     "-DWITH_FFMPEG_DECODER=OFF", "-DWITH_VVDEC=OFF", "-DWITH_VVENC=OFF", "-DWITH_UVG266=OFF",
     "-DWITH_UNCOMPRESSED_CODEC=OFF", "-DWITH_WEBCODECS=OFF",
     "-DWITH_LIBSHARPYUV=OFF"
-)
+) + @(Get-RunPathArguments -Rid $rid)
+if (-not $rid.StartsWith("win-")) {
+    # heif-dec links whatever of these the system has installed; the tool's
+    # folder must hold every library it needs, and mige only asks it for PNG.
+    $cmakeArgs += @(
+        "-DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON", "-DCMAKE_DISABLE_FIND_PACKAGE_TIFF=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_WEBP=ON"
+    )
+}
 
 if ($rid.StartsWith("win-")) {
     # The system `cmake` (if any) may be too old to even list a "Visual
@@ -190,26 +204,24 @@ if ($rid.StartsWith("win-")) {
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
 
     Write-Host "Building heif-dec (Release) ..."
-    cmake --build $buildDir --target heif-dec --parallel
+    cmake --build $buildDir --target heif-dec --parallel ([Environment]::ProcessorCount)
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 }
 
-New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-
 $builtExe = Get-ChildItem -Path $buildDir -Recurse -Filter $exeName -File | Select-Object -First 1
 if (-not $builtExe) { throw "Build succeeded but $exeName was not found under $buildDir." }
+
+# --- 4. Install the tool and its shared libraries (libheif + vcpkg-built
+# libde265, libpng and zlib). ---
+$vcpkgTripletDir = Join-Path $vcpkgInstallRoot $vcpkgTriplet
+$vcpkgLibraryDir = Join-Path $vcpkgTripletDir $(if ($rid.StartsWith("win-")) { "bin" } else { "lib" })
+Clear-InstallDir -InstallDir $installDir
 Copy-Item $builtExe.FullName $installedExe -Force
-
-# Copy dependent shared libraries (libheif + vcpkg-built libde265/libpng/zlib)
-# that sit alongside the binary or in vcpkg's installed bin\ dir.
-$dllPattern = if ($rid.StartsWith("win-")) { "*.dll" } elseif ($rid.StartsWith("osx-")) { "*.dylib" } else { "*.so*" }
-Get-ChildItem -Path $builtExe.DirectoryName -Filter $dllPattern -File -ErrorAction SilentlyContinue |
-    ForEach-Object { Copy-Item $_.FullName (Join-Path $installDir $_.Name) -Force }
-
-$vcpkgBinDir = Join-Path $vcpkgInstallRoot "$vcpkgTriplet\bin"
-if (Test-Path $vcpkgBinDir) {
-    Get-ChildItem -Path $vcpkgBinDir -Filter $dllPattern -File -ErrorAction SilentlyContinue |
-        ForEach-Object { Copy-Item $_.FullName (Join-Path $installDir $_.Name) -Force }
+Copy-SharedLibraries -From $buildDir, $vcpkgLibraryDir -InstallDir $installDir
+Write-ToolManifest -InstallDir $installDir -Refs @{ LibHeif = $Ref } -Sources @{
+    LibHeif  = $vendorDir
+    LibDe265 = Join-Path $vcpkgTripletDir "share\libde265"
+    Vcpkg    = @(Get-VcpkgPortDirs -TripletDir $vcpkgTripletDir)
 }
 
 Write-Host "heif-dec installed to $installedExe"
