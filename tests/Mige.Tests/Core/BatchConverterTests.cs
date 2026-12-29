@@ -46,6 +46,66 @@ public sealed class BatchConverterTests : IDisposable
         }
     }
 
+    /// <summary>Holds as many images as the first byte says, and with <paramref name="pair"/> decodes two files at once.</summary>
+    private sealed class SeveralDecoder(bool pair = false) : IMultiImageDecoder
+    {
+        private readonly Barrier _pair = new(pair ? 2 : 1);
+        public string Name => "Several";
+        public bool CanDecode(string path) => true;
+        public bool CanDecode(ReadOnlySpan<byte> header) => false;
+        public DecodedImage Decode(Stream stream) => new(1, 1, new byte[3]);
+
+        public int DecodeAll(Stream stream, DecodeContext context, Action<int, int, DecodedImage> onImage)
+        {
+            int count = stream.ReadByte();
+            Assert.True(_pair.SignalAndWait(TimeSpan.FromSeconds(10)), "the other conversion did not start");
+            for (int i = 1; i <= count; i++) onImage(i, count, new(1, 1, new byte[3]));
+            return count;
+        }
+    }
+
+    private string At(string name) => Path.Combine(_dir, name);
+
+    private Task<BatchResult> ConvertAllImages(SeveralDecoder decoder, int jobs, params (string Input, byte Images, string Output)[] files)
+    {
+        foreach (var file in files) File.WriteAllBytes(At(file.Input), [file.Images]);
+        var decoders = new DecoderRegistry(); decoders.Register(decoder);
+        var encoders = new EncoderRegistry(); encoders.Register(new PngImageEncoder());
+        return new BatchConverter(decoders, encoders).ConvertBatchAsync(
+            [.. files.Select(file => new BatchWorkItem(At(file.Input), At(file.Output)))], "png",
+            maxDegreeOfParallelism: jobs, allImages: true);
+    }
+
+    private string[] Pngs() => [.. Directory.GetFiles(_dir, "*.png").Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal)];
+
+    // The item with the numbered names comes first, so the planned name is not on disk yet.
+    [Theory]
+    [InlineData("a-1.png")]
+    [InlineData("A-2.png")]
+    public async Task A_numbered_name_never_takes_the_planned_name_of_another_item(string planned)
+    {
+        var result = await ConvertAllImages(new(), 1, ("a.x", 2, "a.png"), ("b.x", 1, planned), ("c.x", 2, "c.png"));
+
+        var failure = Assert.Single(result.Failures);
+        Assert.Equal(At("a.x"), failure.Item.InputPath);
+        Assert.Contains($"-{planned[2]}.png' already exists or belongs to another file", failure.Error.Message);
+        Assert.Equal(new[] { planned, "c-1.png", "c-2.png" }, Pngs());
+    }
+
+    // Two outputs that differ only in case are one file on most systems.
+    [Fact]
+    public async Task Of_two_items_at_once_with_the_same_numbered_names_one_fails()
+    {
+        for (int round = 0; round < 20; round++)
+        {
+            var result = await ConvertAllImages(new(pair: true), 2, ("a.x", 3, "a.png"), ("b.x", 3, "A.png"));
+
+            Assert.IsType<MigeConversionException>(Assert.Single(result.Failures).Error);
+            Assert.Equal(3, Pngs().Length);
+            foreach (string png in Pngs()) File.Delete(At(png));
+        }
+    }
+
     private sealed class Recorder : IProgress<BatchProgressEvent>
     {
         public ConcurrentBag<BatchProgressEvent> Events { get; } = [];

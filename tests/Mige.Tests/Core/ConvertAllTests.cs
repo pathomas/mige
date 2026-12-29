@@ -161,7 +161,7 @@ public sealed class ConvertAllTests : IDisposable
         var error = Assert.Throws<MigeConversionException>(() =>
             ConvertAll(Several([.. Enumerable.Range(1, count).Select(i => (byte)i)]), claim: path => path != At(taken)));
 
-        Assert.Equal($"'{At(taken)}' is the output of another input of this run, so nothing was written.", error.Message);
+        Assert.Equal($"'{At(taken)}' already exists or belongs to another file of this run, so nothing was written.", error.Message);
         AssertFiles();
         Assert.Empty(_notes);
     }

@@ -131,7 +131,9 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
   `EncodeOptions.BitDepth` (8 by default, or 16) is passed to the decoder.
   Throws `MigeConversionException` with a clear message when no decoder/
   encoder is registered for a given input/output. `Convert` returns the bits
-  per channel written.
+  per channel written. `ConvertAll` converts every image of a file whose
+  decoder is an **`IMultiImageDecoder`** (HEIC), one in memory at a time, and
+  returns the paths written.
 - **Diagnostics:** `ImageConverter`, `BatchConverter` and `BenchmarkRunner`
   take an optional callback for non-fatal notes, such as a source that decodes
   to fewer bits than asked for. It must not throw, and must be thread-safe:
@@ -291,8 +293,8 @@ not counted. Another image that cannot be decoded does not matter; when it stops
 converted only its main image`. Of a file with several images, the conversion
 still fails when the main one cannot be determined or decoded, when it is only a
 thumbnail or auxiliary image of another, and when libheif refuses the file as a
-whole. There is no option yet to export all images
-([#30](https://github.com/pathomas/mige/issues/30)).
+whole. `--all-images` converts every image instead; see
+[`Mige.Cli`](#migecli).
 
 **This codec is decode-only, on purpose.** HEIC *encoding* needs the x265
 HEVC encoder (GPL-2.0-or-later); to keep mige's dependency licensing
@@ -577,12 +579,12 @@ Windows only; Mige does not wait for them on any system.) The
 ### `Mige.Cli`
 
 ```
-mige <input> <output> [--format <fmt>] [--bit-depth 8|16]
+mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--all-images]
      [--gpu auto|cuda|opencl|off] [--xmp-develop] [--exposure <stops>]
      [--recover-highlights] [--linear-negative-exposure] [--set Name=value]...
      [--look-dir <dir>]...
 mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]
-     [--gpu <mode>] [render options]
+     [--all-images] [--gpu <mode>] [render options]
 mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]
      [--gpu <mode>] [render options]
 mige --version
@@ -612,6 +614,22 @@ the CPU (25.5 to 38.1 s) and at 8.1 to 9.2 GB on the GPU (15.8 to 17.1 s). See
 `docs/batch-performance-2026-12.md` and `docs/16-bit-output-2026-12.md`.
 `--jobs` with a single file or with `benchmark` is an error, since both convert
 one at a time.
+
+`--all-images` converts every image of a HEIC that holds several, to numbered
+files in the order `heif-dec` gives them: `out.jpg` becomes `out-1.jpg`,
+`out-2.jpg`, and so on, and a note says how many were written. It does not say
+which one is the main image. A file with one image, or of another format, gives
+`out.jpg` as without the option. When `heif-dec` cannot decode every image, the
+conversion fails and writes nothing. When a later step fails, such as encoding
+the second image, the images before it stay, and the error says how many.
+
+- A single file overwrites existing files, as without the option.
+- In wildcard mode nothing is overwritten: a file fails, with the path in the
+  error and nothing written, when one of its numbered names exists or belongs to
+  another file of the batch (compared without case). The others are converted.
+  So a second run of the same batch fails for the files with several images
+  until the numbered files are moved.
+- `benchmark` does not take the option.
 
 `mige benchmark` converts each input to every built-in format, one conversion
 at a time, and prints the size and the whole conversion time (decode, render,

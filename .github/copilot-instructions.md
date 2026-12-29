@@ -293,6 +293,9 @@ each native-backed codec project follows this exact pattern (see
    without writing any, a second run
    on a temporary copy, with every item but the `pitm` one hidden
    (`HeifMainImage`), gives the main image; never guess which numbered file it is.
+   For `--all-images`, `DecodeAll` (`IMultiImageDecoder`) reads the numbered files
+   of the one run, in number order, and fails before the first image when any is
+   missing or not decoded.
 2. **`<Tool>Locator`** — a static resolver with a fixed lookup order:
    explicit override property → a `MIGE_<TOOL>_PATH` environment variable →
    `tools\<codec>\<rid>\<tool>(.exe)` beside the application (the copy a
@@ -399,6 +402,12 @@ runtime fix reaches users with the next release.
   CLI's `BitDepthOption.Check` reads that limit, so a new format needs only to
   be registered in `Program.RegisterBuiltIns` and listed in
   `Program.BuiltInFormats`.
+- **All images**: a decoder of a format that can hold several images also
+  implements `IMultiImageDecoder`, and gives them one at a time.
+  `ImageConverter.ConvertAll` writes them to `<name>-1.<ext>`, `<name>-2.<ext>`, ...
+  A single file overwrites; `BatchConverter` never does: it claims every input and
+  planned output first, and an item whose numbered name exists or is claimed
+  (compared without case) fails with nothing written.
 - **CLI options** that change how files are converted are tested through
   `Program.RunAsync` with fake codecs (`ProgramRunTests`), so a parsed value that
   never reaches the converter fails a test.

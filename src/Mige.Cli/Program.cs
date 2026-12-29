@@ -16,8 +16,8 @@ namespace Mige.Cli;
 
 /// <summary>
 /// mige — Multi-Image Converter. Usage:
-/// <c>mige &lt;input&gt; &lt;output&gt; [--format &lt;fmt&gt;] [--bit-depth 8|16]</c> for a single file, or
-/// <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt; [--jobs &lt;n&gt;] [--bit-depth 8|16]</c> to batch-convert
+/// <c>mige &lt;input&gt; &lt;output&gt; [--format &lt;fmt&gt;] [--bit-depth 8|16] [--all-images]</c> for a single file, or
+/// <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt; [--jobs &lt;n&gt;] [--bit-depth 8|16] [--all-images]</c> to batch-convert
 /// every file matching a wildcard.
 /// </summary>
 internal static class Program
@@ -90,9 +90,13 @@ internal static class Program
             return 2;
         }
 
+        bool allImages = args.Contains("--all-images");
+        args = [.. args.Where(arg => arg != "--all-images")];
+
         if (args.Length > 0 && string.Equals(args[0], "benchmark", StringComparison.OrdinalIgnoreCase))
         {
-            if (JobsOption.ModeError(jobs, args[0]) is { } benchmarkError)
+            string? allImagesError = allImages ? "--all-images does not apply to benchmark" : null;
+            if ((JobsOption.ModeError(jobs, args[0]) ?? allImagesError) is { } benchmarkError)
             {
                 Console.Error.WriteLine($"error: {benchmarkError}");
                 PrintUsage();
@@ -127,13 +131,14 @@ internal static class Program
 
         var options = new EncodeOptions(BitDepth: bitDepth);
         return IsWildcard(input)
-            ? await RunBatchAsync(input, output, format, options, jobs ?? JobsOption.Default, new BatchConverter(decoders, encoders))
-            : RunSingle(input, output, format, options, new ImageConverter(decoders, encoders));
+            ? await RunBatchAsync(input, output, format, options, jobs ?? JobsOption.Default, allImages, new BatchConverter(decoders, encoders))
+            : RunSingle(input, output, format, options, allImages, new ImageConverter(decoders, encoders));
     }
 
     internal static bool IsWildcard(string input) => input.Contains('*') || input.Contains('?');
 
-    private static int RunSingle(string input, string? output, string? format, EncodeOptions options, ImageConverter converter)
+    private static int RunSingle(
+        string input, string? output, string? format, EncodeOptions options, bool allImages, ImageConverter converter)
     {
         if (output is null)
         {
@@ -150,8 +155,10 @@ internal static class Program
 
         try
         {
-            converter.Convert(input, output, format, options, WriteNote);
-            Console.WriteLine($"wrote {output}");
+            IReadOnlyList<string> written = [output];
+            if (allImages) written = converter.ConvertAll(input, output, format, options, WriteNote);
+            else converter.Convert(input, output, format, options, WriteNote);
+            foreach (string path in written) Console.WriteLine($"wrote {path}");
             return 0;
         }
         catch (MigeConversionException ex)
@@ -190,7 +197,8 @@ internal static class Program
     }
 
     private static async Task<int> RunBatchAsync(
-        string inputGlob, string? outputDirectory, string? format, EncodeOptions options, int jobs, BatchConverter batchConverter)
+        string inputGlob, string? outputDirectory, string? format, EncodeOptions options, int jobs, bool allImages,
+        BatchConverter batchConverter)
     {
         if (string.IsNullOrEmpty(format))
         {
@@ -233,7 +241,7 @@ internal static class Program
         int highestCompleted = 0;
         var progress = new SynchronousProgress<BatchProgressEvent>(e => ReportProgress(e, stopwatch, ref highestCompleted));
         BatchResult result = await batchConverter.ConvertBatchAsync(
-            items, format, options, maxDegreeOfParallelism: jobs, progress, diagnostics: WriteNote);
+            items, format, options, maxDegreeOfParallelism: jobs, progress, diagnostics: WriteNote, allImages: allImages);
 
         stopwatch.Stop();
         lock (ConsoleLock)
@@ -691,10 +699,10 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine();
-        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--gpu <mode>]");
-        Console.Error.WriteLine("            [render options]");
-        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]");
+        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--all-images]");
         Console.Error.WriteLine("            [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]");
+        Console.Error.WriteLine("            [--all-images] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]");
         Console.Error.WriteLine("            [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige --version");
@@ -715,6 +723,10 @@ internal static class Program
         Console.Error.WriteLine("                   tiff and jxl, and at most 12 bits in avif; other formats are");
         Console.Error.WriteLine("                   an error (benchmark writes them at 8).");
         Console.Error.WriteLine("                   Sources that decode to 8 bits give 8-bit files, with a note.");
+        Console.Error.WriteLine("  --all-images     convert every image of a HEIC that holds several, to numbered");
+        Console.Error.WriteLine("                   files: out.jpg gives out-1.jpg, out-2.jpg, ... Without it, only");
+        Console.Error.WriteLine("                   the main image is converted. A file with one image keeps the");
+        Console.Error.WriteLine("                   name. Not for benchmark.");
         Console.Error.WriteLine("  --gpu <mode>     where DNG colour rendering runs: auto (default; CUDA,");
         Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
         Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");
@@ -747,6 +759,9 @@ internal static class Program
         Console.Error.WriteLine("their source. Existing files are never overwritten: if the output name is");
         Console.Error.WriteLine("already taken (on disk or by another file in the batch), an '-m' suffix is");
         Console.Error.WriteLine("inserted (e.g. photo.tif -> photo-m.tif, then photo-m2.tif, ...).");
+        Console.Error.WriteLine("With --all-images, a file fails, with nothing written, when one of its");
+        Console.Error.WriteLine("numbered names exists or belongs to another file of the batch. So a second");
+        Console.Error.WriteLine("run fails for files with several images until the numbered files are moved.");
         Console.Error.WriteLine();
         Console.Error.WriteLine("benchmark mode: converts each <input> (literal file or wildcard, one or");
         Console.Error.WriteLine("more) to every built-in output format, one conversion at a time (no");

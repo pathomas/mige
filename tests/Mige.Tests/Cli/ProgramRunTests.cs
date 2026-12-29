@@ -75,6 +75,22 @@ public sealed class ProgramRunTests : IDisposable
         }
     }
 
+    /// <summary>Decodes any file, which holds as many images as its first byte says.</summary>
+    private sealed class Several : IMultiImageDecoder
+    {
+        public string Name => "Several";
+        public bool CanDecode(string path) => true;
+        public bool CanDecode(ReadOnlySpan<byte> header) => false;
+        public DecodedImage Decode(Stream stream) => new(1, 1, new byte[3]);
+
+        public int DecodeAll(Stream stream, DecodeContext context, Action<int, int, DecodedImage> onImage)
+        {
+            int count = stream.ReadByte();
+            for (int i = 1; i <= count; i++) onImage(i, count, context.BitDepth == 16 ? new(1, 1, new ushort[3]) : new(1, 1, new byte[3]));
+            return count;
+        }
+    }
+
     private sealed class Failing(Exception failure) : IImageDecoder
     {
         public string Name => "Failing";
@@ -474,6 +490,100 @@ public sealed class ProgramRunTests : IDisposable
         // Two of the four formats hold more than 8 bits; the timed renders are all at the depth asked for.
         const int timed = 1 + RenderBenchmark.Repeats;
         Assert.Equal(sixteen ? (2, 2 + timed) : (4 + timed, 0), (device.Renders, device.Renders16));
+    }
+
+    /// <summary>Registers <see cref="Several"/> and writes an input for each name, with that many images.</summary>
+    private void UseSeveral(params (string Name, byte Images)[] inputs)
+    {
+        _decoders.Register(new Several());
+        foreach (var (name, images) in inputs) File.WriteAllBytes(At(name), [images]);
+    }
+
+    private string[] Files() => [.. Directory.GetFiles(_dir).Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal)];
+
+    [Theory]
+    [InlineData(8, "IN", "OUT", "--all-images")]
+    [InlineData(8, "--all-images", "IN", "OUT")]
+    [InlineData(8, "--all-images", "IN", "OUT", "--all-images")]
+    [InlineData(16, "IN", "--all-images", "OUT", "--bit-depth", "16")]
+    public async Task All_images_of_a_single_file_are_written(int depth, params string[] args)
+    {
+        UseSeveral(("a.src", 2));
+        File.WriteAllText(At("out-1.png"), "an existing file is overwritten");
+
+        Assert.Equal(0, await Run([.. args.Select(arg => arg switch { "IN" => At("a.src"), "OUT" => At("out.png"), _ => arg })]));
+
+        Assert.Equal($"wrote {At("out-1.png")}{Environment.NewLine}wrote {At("out-2.png")}{Environment.NewLine}", _stdout.ToString());
+        Assert.Equal($"note: a.src: 2 images written{Environment.NewLine}", _stderr.ToString());
+        Assert.Equal(["a.src", "out-1.png", "out-2.png"], Files());
+        Assert.Equal([(byte)depth], File.ReadAllBytes(At("out-1.png")));
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1, "--all-images")]
+    public async Task One_image_is_written_without_the_option_or_when_there_is_only_one(byte images, params string[] option)
+    {
+        UseSeveral(("a.src", images));
+
+        Assert.Equal(0, await Run([At("a.src"), At("out.png"), .. option]));
+
+        Assert.Equal($"wrote {At("out.png")}{Environment.NewLine}", _stdout.ToString());
+        Assert.Empty(_stderr.ToString());
+        Assert.Equal(["a.src", "out.png"], Files());
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("3")]
+    public async Task A_batch_writes_all_images_but_never_over_another_output(string jobs)
+    {
+        UseSeveral(("a.src", 2), ("a-1.src", 1), ("b.src", 2));
+
+        Assert.Equal(1, await Run(At("*.src"), "--format", "png", "--all-images", "--jobs", jobs));
+
+        Assert.Equal([$"error: a.src: '{At("a-1.png")}' already exists or belongs to another file of this run, so nothing was written."],
+            Lines("error:"));
+        Assert.Equal(["note: b.src: 2 images written"], Lines("note:"));
+        Assert.Contains("converted 2/3 file(s)", _stdout.ToString());
+        Assert.Equal(["a-1.png", "a-1.src", "a.src", "b-1.png", "b-2.png", "b.src"], Files());
+    }
+
+    [Fact]
+    public async Task A_batch_of_all_images_keeps_existing_files()
+    {
+        UseSeveral(("a.src", 2), ("b.src", 2));
+        File.WriteAllText(At("a-1.png"), "mine");
+
+        Assert.Equal(1, await Run(At("*.src"), "--format", "png", "--all-images"));
+
+        Assert.Equal("mine", File.ReadAllText(At("a-1.png")));
+        Assert.StartsWith($"error: a.src: '{At("a-1.png")}' already exists", Assert.Single(Lines("error:")));
+        Assert.Equal(["a-1.png", "a.src", "b-1.png", "b-2.png", "b.src"], Files());
+    }
+
+    [Fact]
+    public async Task A_batch_of_all_images_keeps_its_inputs()
+    {
+        UseSeveral(("a.src", 2), ("a-1.png", 1));
+
+        Assert.Equal(1, await Run(At("*.*"), "--format", "png", "--all-images"));
+
+        Assert.Equal([1], File.ReadAllBytes(At("a-1.png")));
+        Assert.StartsWith($"error: a.src: '{At("a-1.png")}' already exists", Assert.Single(Lines("error:")));
+        Assert.Equal(["a-1-m.png", "a-1.png", "a.src"], Files());
+    }
+
+    [Fact]
+    public async Task All_images_in_a_benchmark_is_a_usage_error()
+    {
+        UseSeveral(("a.src", 2));
+
+        Assert.Equal(2, await Run("benchmark", At("a.src"), "--output-dir", At("bench"), "--all-images"));
+
+        Assert.Equal(["error: --all-images does not apply to benchmark"], Lines("error:"));
+        Assert.NotEmpty(Lines("usage:"));
+        Assert.False(Directory.Exists(At("bench")));
     }
 
     [Fact]

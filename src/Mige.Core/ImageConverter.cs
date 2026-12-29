@@ -72,13 +72,13 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// <param name="options">As for <see cref="Convert"/>.</param>
     /// <param name="diagnostics">As for <see cref="Convert"/>.</param>
     /// <param name="claimOutput">
-    /// Called with every path of this input before the first is written. It returns false for one that another input of
-    /// the same run has; then nothing is written.
+    /// Called with every path of this input before the first is written. It returns false for one that must not be
+    /// written, because it exists or belongs to another file of the same run; then nothing is written.
     /// </param>
     /// <returns>The paths written, in the order of the images.</returns>
     /// <exception cref="ArgumentOutOfRangeException">As for <see cref="Convert"/>.</exception>
     /// <exception cref="MigeConversionException">
-    /// As for <see cref="Convert"/>; also when an output path belongs to another input, and for any error after the
+    /// As for <see cref="Convert"/>; also when <paramref name="claimOutput"/> refuses a path, and for any error after the
     /// first image was written: those before it stay, and the message says how many.
     /// </exception>
     public IReadOnlyList<string> ConvertAll(
@@ -154,7 +154,7 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
                 if (claimOutput?.Invoke(path) == false)
                 {
                     throw new MigeConversionException(
-                        $"'{path}' is the output of another input of this run, so nothing was written.");
+                        $"'{path}' already exists or belongs to another file of this run, so nothing was written.");
                 }
             }
         }

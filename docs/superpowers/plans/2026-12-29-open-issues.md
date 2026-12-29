@@ -48,7 +48,7 @@ of anything else.
 | #1 | Refit `Tone.ContrastStrength` | Holds: 0.642, rising in every pass. | M23 |
 | #2 | Refit local Highlights/Shadows on more files | Holds: radius 299, share 0.652. | M23 |
 | #5 (bug) | Halo of the local step near bright edges | Holds. Do it with #2: the radius drives both. | M23 |
-| #30 | HEIC with several images | Step 1 (main image) is done in M17. Left: `--all-images`. | M24 |
+| #30 | HEIC with several images | Step 1 (main image) is done in M17, `--all-images` in M24. | M24 |
 
 ### Leftovers of M19 (no issue yet)
 

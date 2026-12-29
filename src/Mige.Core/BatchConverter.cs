@@ -99,6 +99,11 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// before the progress event of their own item. It must not throw: that
     /// would record a finished item as failed.
     /// </param>
+    /// <param name="allImages">
+    /// Convert every image of a file that holds several (<see cref="ImageConverter.ConvertAll"/>), to numbered names. An
+    /// item fails, with nothing written, when a numbered name exists or is the input or output of another item, also one
+    /// that differs only in case.
+    /// </param>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was cancelled.
     /// </exception>
@@ -109,7 +114,8 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
         int maxDegreeOfParallelism = 1,
         IProgress<BatchProgressEvent>? progress = null,
         CancellationToken cancellationToken = default,
-        Action<string>? diagnostics = null)
+        Action<string>? diagnostics = null,
+        bool allImages = false)
     {
         if (items.Count == 0)
         {
@@ -125,6 +131,10 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
         channel.Writer.Complete();
 
         var converter = new ImageConverter(decoders, encoders);
+        // Every planned path first, so that no numbered name takes one.
+        var claimed = new HashSet<string>(
+            allImages ? items.SelectMany(item => new[] { item.InputPath, item.OutputPath }).Select(Path.GetFullPath) : [],
+            StringComparer.OrdinalIgnoreCase);
         int completed = 0;
         var failures = new List<(BatchWorkItem, Exception)>();
         var failuresLock = new object();
@@ -136,6 +146,15 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
 
         return new BatchResult(items.Count, failures);
 
+        bool Claim(BatchWorkItem item, string path)
+        {
+            if (path == item.OutputPath) return true;
+            lock (claimed)
+            {
+                return !Path.Exists(path) && claimed.Add(Path.GetFullPath(path));
+            }
+        }
+
         async Task WorkAsync()
         {
             await foreach (var item in channel.Reader.ReadAllAsync(cancellationToken))
@@ -144,7 +163,14 @@ public sealed class BatchConverter(DecoderRegistry decoders, EncoderRegistry enc
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    converter.Convert(item.InputPath, item.OutputPath, format, options, diagnostics);
+                    if (allImages)
+                    {
+                        converter.ConvertAll(item.InputPath, item.OutputPath, format, options, diagnostics, path => Claim(item, path));
+                    }
+                    else
+                    {
+                        converter.Convert(item.InputPath, item.OutputPath, format, options, diagnostics);
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
