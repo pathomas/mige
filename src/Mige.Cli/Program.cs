@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using Mige.Codecs.Avif;
 using Mige.Codecs.Common;
 using DngSharp.Dng.Sdk.Gpu;
@@ -67,6 +68,14 @@ internal static class Program
     internal static async Task<int> RunAsync(
         string[] args, DecoderRegistry decoders, EncoderRegistry encoders, TimeSpan? renderWarmUp = null)
     {
+        if (args is ["--version"])
+        {
+            string version = typeof(Program).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+            Console.WriteLine($"mige {version}");
+            return 0;
+        }
+
         if (!JobsOption.TryExtract(ref args, out int? jobs, out string? jobsError))
         {
             Console.Error.WriteLine($"error: {jobsError}");
@@ -688,6 +697,7 @@ internal static class Program
         Console.Error.WriteLine("            [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]");
         Console.Error.WriteLine("            [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("       mige --version");
         Console.Error.WriteLine("render options: [--xmp-develop] [--exposure <n>] [--recover-highlights]");
         Console.Error.WriteLine("       [--linear-negative-exposure] [--set <Name>=<value>]... [--look-dir <dir>]...");
         Console.Error.WriteLine();

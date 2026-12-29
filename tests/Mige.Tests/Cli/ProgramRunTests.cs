@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Cli;
 using Mige.Codecs.Avif;
@@ -128,6 +129,17 @@ public sealed class ProgramRunTests : IDisposable
     }
 
     private Task<int> Run(params string[] args) => Program.RunAsync(args, _decoders, _encoders, renderWarmUp: TimeSpan.Zero);
+
+    [Fact]
+    public async Task Version_PrintsNameAndVersion()
+    {
+        string version = typeof(Program).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+
+        Assert.Equal(0, await Run("--version"));
+        Assert.Equal($"mige {version}{Environment.NewLine}", _stdout.ToString());
+        Assert.Empty(_stderr.ToString());
+    }
 
     private static byte[] SmallDng() =>
         SyntheticDng.LinearRaw(8, 8, [.. Enumerable.Range(0, 8 * 8 * 3).Select(i => (ushort)(i * 300))]);
