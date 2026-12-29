@@ -18,6 +18,7 @@ Lightroom's HDR edits (`HDREditMode` 1, 57 files of the reference set) are a dif
 - A tagged input is converted to sRGB, colours outside sRGB clipped. An input without a profile, or with an sRGB one, keeps its exact bytes.
 - A profile that cannot be used (CMYK, a table-based one Skia does not take, an HDR one such as PQ) leaves the numbers as they are, with a note. Never silent, never a failed conversion.
 - 8 and 16 bits both. 16-bit PNG and HEIC go through mige's own matrix and curve, since Skia gives 8 bits only.
+- HEIC: mige reads the colour from the `colr` boxes of the main image itself (`HeifMainImage` already finds its properties), because the bundled `heif-dec` does not pass on a colour given only as `nclx` codes (P3, Rec.2020, PQ, HLG): its PNG had no colour chunk (measured on a hand-made 10-bit file). The ICC profile in the PNG is used when there is one and no box can be read.
 
 ### Part 2: `--color-space srgb|p3|adobergb|prophoto|rec2020|source`
 
