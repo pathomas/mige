@@ -12,7 +12,7 @@
 |---|---|---|---|
 | – | **M20 Release polish**: done (`4b1db20`, draft run 52487517493) | leftovers of M19 (R1 to R8) | – |
 | – | Tag `v0.1.0`, whenever the user wants; M20 does not block it | #38, #39 | the tag |
-| 2 | **M21 16-bit input** | #22, #23 | nothing |
+| 2 | [**M21 16-bit input**](2026-12-29-m21-16-bit-input.md) | #22, #23 | nothing |
 | 3 | **M22 Colour space and HDR output** | #3, #4, #24, N1 | approval of the design |
 | 4 | **M23 Tone refit** | #1, #2, #5 | the PC free for long runs |
 | 5 | **M24 Export all images of a HEIC** | #30 | nothing |
