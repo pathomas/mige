@@ -23,4 +23,10 @@
     <InternalsVisibleTo Include="Mige.Tests" />
   </ItemGroup>
 
+  <!-- Licence files that go into every publish folder (the release archives). -->
+  <ItemGroup>
+    <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
