@@ -321,6 +321,24 @@ public sealed class ExternalToolTests
         Assert.Null(WorkingTool.Running(Assert.Single(tool.ProcessIds)));
     }
 
+    // The stand-in keeps others out of the file while it adds its line, and a test that waits for it reads at any time.
+    [Fact]
+    public async Task Process_ids_that_are_being_written_are_waited_for()
+    {
+        using var tool = new WorkingTool("hang");
+        string path = Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") + ".ids";
+        Task<int[]> read;
+        using (var file = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)))
+        {
+            read = Task.Run(() => tool.ProcessIds);
+            await Task.Delay(200);
+            Assert.False(read.IsCompleted);
+            file.WriteLine(int.MaxValue);
+        }
+
+        Assert.Equal(int.MaxValue, Assert.Single(await read.WaitAsync(Limit)));
+    }
+
     // The system can refuse the thread that a read needs: the first, or the second while the first is under way.
     [Theory]
     [InlineData(1)]

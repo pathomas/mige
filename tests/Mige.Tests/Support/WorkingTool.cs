@@ -35,12 +35,31 @@ internal sealed class WorkingTool : IDisposable
     }
 
     /// <summary>The arguments of each run so far.</summary>
-    public string[][] Runs => File.Exists(_log) ? [.. File.ReadAllLines(_log).Select(line => line.Split('|'))] : [];
+    public string[][] Runs => [.. ReadLines(_log).Select(line => line.Split('|'))];
 
     /// <summary>The process ids of the runs of modes that hang: each tool's, then its child's.</summary>
-    public int[] ProcessIds => File.Exists(Ids) ? [.. File.ReadAllLines(Ids).Select(int.Parse)] : [];
+    public int[] ProcessIds => [.. ReadLines(Ids).Select(int.Parse)];
 
     private string Ids => _log + ".ids";
+
+    // Empty without the file. The stand-in opens it for itself alone while it adds a line, so a read then is refused.
+    private static string[] ReadLines(string path)
+    {
+        var waited = Stopwatch.StartNew();
+        while (File.Exists(path))
+        {
+            try
+            {
+                return File.ReadAllLines(path);
+            }
+            catch (IOException) when (waited.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                Thread.Sleep(5);
+            }
+        }
+
+        return [];
+    }
 
     /// <summary>The stand-in with that id, or null when it has ended.</summary>
     public static Process? Running(int id)
