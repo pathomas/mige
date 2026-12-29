@@ -1,6 +1,6 @@
 # Colour space and HDR output: design (M22)
 
-**Status:** waiting for the user's approval. Issues #3, #4, #24 and the new finding N1.
+**Status:** approved by the user on 2026-12-29 with both recommendations (sRGB by default; no real HDR output). Issues #3, #4, #24 and the new finding N1.
 
 ## What is wrong today (measured 2026-12-29)
 

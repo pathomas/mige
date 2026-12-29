@@ -11,12 +11,12 @@
 | Order | Milestone | Issues | Needs from the user |
 |---|---|---|---|
 | – | **M20 Release polish**: done (`4b1db20`, draft run 52487517493) | leftovers of M19 (R1 to R8) | – |
-| – | Tag `v0.1.0`, whenever the user wants; M20 does not block it | #38, #39 | the tag |
+| – | Tag `v0.1.0`: pushed 2026-12-29 at the user's word, with M21 and M24 in it | #38, #39 | nothing |
 | 2 | [**M21 16-bit input**](2026-12-29-m21-16-bit-input.md) | #22, #23 | nothing |
-| 3 | [**M22 Colour space and HDR output**](../specs/2026-12-29-colour-space-design.md) | #3, #4, #24, N1 | approval of the design |
+| 3 | [**M22 Colour space and HDR output**](../specs/2026-12-29-colour-space-design.md) | #3, #4, #24, N1 | nothing: approved 2026-12-29, [plan](2026-12-29-m22-colour-space.md) |
 | 4 | [**M23 Tone refit**](2026-12-29-m23-tone-refit.md) | #1, #2, #5 | the PC free for long runs |
 | 5 | [**M24 Export all images of a HEIC**](2026-12-29-m24-all-images.md) | #30 | nothing |
-| 6 | **M25 Distribution channels** | D1 to D4 | accounts, decisions on signing |
+| 6 | **M25 Distribution channels** | D1 to D4 | the user: GitHub Releases only for now (2026-12-29) |
 | – | Waiting on the user or on dngSharp | #6 to #11, #25 to #27, #29, J1 | see "Waiting" |
 
 M20 comes first because the first public release is the best time to shrink the
@@ -113,7 +113,8 @@ Accept only by the closing full-size run and the spread guard. Runs are resumabl
 `photo-2.jpg`. Needs a decoder that returns several images and a rule for
 existing files and batch mode.
 
-**M25 Distribution channels.** D1 first.
+**M25 Distribution channels.** The user decided on 2026-12-29: only the release on
+GitHub for now. The rest waits. D1 first.
 
 ---
 
