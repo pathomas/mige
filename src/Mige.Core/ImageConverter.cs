@@ -46,6 +46,137 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
         string inputPath, string outputPath, string? format = null, EncodeOptions? options = null, Action<string>? diagnostics = null)
     {
         options ??= new EncodeOptions();
+        var (decoder, encoder) = Resolve(inputPath, outputPath, format, options);
+
+        DecodedImage decoded;
+        using (var input = File.OpenRead(inputPath))
+        {
+            decoded = decoder.Decode(input, Context(inputPath, options));
+        }
+
+        Write(decoded, decoder, encoder, inputPath, outputPath, options);
+        if (decoded.BitDepth < options.BitDepth) diagnostics?.Invoke(DepthNote(inputPath));
+
+        return Math.Min(decoded.BitDepth, encoder.MaxBitDepth);
+    }
+
+    /// <summary>
+    /// Converts like <see cref="Convert"/>, but every image of a file that holds several
+    /// (<see cref="IMultiImageDecoder"/>). Their files get a number: "out.jpg" becomes "out-1.jpg", "out-2.jpg" and so
+    /// on, and a note says how many were written. A file with one image gives <paramref name="outputPath"/> itself.
+    /// Existing files are overwritten.
+    /// </summary>
+    /// <param name="inputPath">As for <see cref="Convert"/>.</param>
+    /// <param name="outputPath">The path to write to, without the number.</param>
+    /// <param name="format">As for <see cref="Convert"/>.</param>
+    /// <param name="options">As for <see cref="Convert"/>.</param>
+    /// <param name="diagnostics">As for <see cref="Convert"/>.</param>
+    /// <param name="claimOutput">
+    /// Called with every path of this input before the first is written. It returns false for one that another input of
+    /// the same run has; then nothing is written.
+    /// </param>
+    /// <returns>The paths written, in the order of the images.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">As for <see cref="Convert"/>.</exception>
+    /// <exception cref="MigeConversionException">
+    /// As for <see cref="Convert"/>; also when an output path belongs to another input, and for any error after the
+    /// first image was written: those before it stay, and the message says how many.
+    /// </exception>
+    public IReadOnlyList<string> ConvertAll(
+        string inputPath, string outputPath, string? format = null, EncodeOptions? options = null,
+        Action<string>? diagnostics = null, Func<string, bool>? claimOutput = null)
+    {
+        options ??= new EncodeOptions();
+        var (decoder, encoder) = Resolve(inputPath, outputPath, format, options);
+
+        string[] paths = [outputPath];
+        int written = 0, shallow = 0;
+        DecodedImage? only = null;
+        using (var input = File.OpenRead(inputPath))
+        {
+            var context = Context(inputPath, options);
+            if (decoder is IMultiImageDecoder several)
+            {
+                try
+                {
+                    several.DecodeAll(input, context, OnImage);
+                }
+                catch (Exception ex) when (written > 0)
+                {
+                    throw new MigeConversionException(
+                        $"Image {written + 1} of {paths.Length} could not be converted, and only the {written} before it " +
+                        $"{(written == 1 ? "was" : "were")} written: {ex.Message}", ex);
+                }
+            }
+            else
+            {
+                only = decoder.Decode(input, context);
+            }
+        }
+
+        if (only is not null)
+        {
+            Claim();
+            WriteNext(only);
+        }
+
+        if (paths.Length > 1) diagnostics?.Invoke($"{Path.GetFileName(inputPath)}: {written} images written");
+        if (shallow > 0)
+        {
+            diagnostics?.Invoke(shallow == written ? DepthNote(inputPath)
+                : $"{Path.GetFileName(inputPath)}: {shallow} of {written} images decoded at 8 bits, so their output is 8-bit");
+        }
+
+        return paths;
+
+        void OnImage(int index, int count, DecodedImage image)
+        {
+            if (count == 1)
+            {
+                only = image; // written as Convert does, once the input is closed
+                return;
+            }
+
+            if (index == 1)
+            {
+                string extension = Path.GetExtension(outputPath);
+                string stem = outputPath[..^extension.Length];
+                paths = [.. Enumerable.Range(1, count).Select(number => $"{stem}-{number}{extension}")];
+                Claim();
+            }
+
+            WriteNext(image);
+        }
+
+        void Claim()
+        {
+            foreach (string path in paths)
+            {
+                if (claimOutput?.Invoke(path) == false)
+                {
+                    throw new MigeConversionException(
+                        $"'{path}' is the output of another input of this run, so nothing was written.");
+                }
+            }
+        }
+
+        void WriteNext(DecodedImage image)
+        {
+            Write(image, decoder, encoder, inputPath, paths[written], options);
+            written++;
+            if (image.BitDepth < options.BitDepth) shallow++;
+        }
+    }
+
+    private static DecodeContext Context(string inputPath, EncodeOptions options) =>
+        new(Path.GetFullPath(inputPath), options.BitDepth);
+
+    private static string DepthNote(string inputPath) =>
+        $"{Path.GetFileName(inputPath)}: decoded at 8 bits, so the output is 8-bit";
+
+    /// <summary>Finds the decoder and the encoder, and checks all that can be checked before decoding.</summary>
+    private (IImageDecoder Decoder, IImageEncoder Encoder) Resolve(
+        string inputPath, string outputPath, string? format, EncodeOptions options)
+    {
         if (options.BitDepth is not (8 or 16))
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.BitDepth, "BitDepth must be 8 or 16.");
@@ -74,11 +205,13 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
                 $"'.{resolvedFormat}' output holds at most 8 bits per sample, not {options.BitDepth}.");
         }
 
-        DecodedImage decoded;
-        using (var input = File.OpenRead(inputPath))
-        {
-            decoded = decoder.Decode(input, new DecodeContext(Path.GetFullPath(inputPath), options.BitDepth));
-        }
+        return (decoder, encoder);
+    }
+
+    /// <summary>Checks a decoded image, encodes it and writes the file.</summary>
+    private static void Write(
+        DecodedImage decoded, IImageDecoder decoder, IImageEncoder encoder, string inputPath, string outputPath, EncodeOptions options)
+    {
         decoded.Validate();
         if (decoded.BitDepth > options.BitDepth)
         {
@@ -88,13 +221,6 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
 
         byte[] encoded = encoder.Encode(decoded, options);
         File.WriteAllBytes(outputPath, encoded);
-
-        if (decoded.BitDepth < options.BitDepth)
-        {
-            diagnostics?.Invoke($"{Path.GetFileName(inputPath)}: decoded at 8 bits, so the output is 8-bit");
-        }
-
-        return Math.Min(decoded.BitDepth, encoder.MaxBitDepth);
     }
 
     private string DescribeDecoders() =>

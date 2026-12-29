@@ -88,7 +88,7 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
         return 0;
     }
 
-    if (mode is "images" or "old-images" or "main-is-thumbnail")
+    if (mode is "images" or "old-images" or "main-is-thumbnail" or "lost-image" or "lost-image-quietly")
     {
         // As heif-dec for a file whose image items carry their PNG, in base64, as their name: one file per item that is
         // not hidden, numbered when there are several. It stops at an image it cannot decode, here one without a name.
@@ -106,8 +106,15 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
             return 1;
         }
 
+        Console.WriteLine($"File contains {images.Count} image{(images.Count > 1 ? "s" : "")}");
         for (int i = 0; i < images.Count; i++)
         {
+            if (mode.StartsWith("lost-image") && i == 1)
+            {
+                if (mode == "lost-image") Console.Error.WriteLine("could not write image");
+                continue;
+            }
+
             if (images[i] == "")
             {
                 Console.Error.WriteLine($"Could not decode image {i + 1} of {images.Count}");

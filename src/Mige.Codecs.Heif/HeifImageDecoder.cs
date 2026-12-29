@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Mige.Codecs.Common;
 using Mige.Core;
 
@@ -27,7 +28,8 @@ namespace Mige.Codecs.Heif;
 /// 8 bits.</para>
 ///
 /// <para>Of a file with several images, the main one (its <c>pitm</c> box) is converted, with a note: a second run
-/// decodes a temporary copy in which the others are hidden, see <see cref="HeifMainImage"/>.</para>
+/// decodes a temporary copy in which the others are hidden, see <see cref="HeifMainImage"/>.
+/// <see cref="DecodeAll"/> gives them all, from one run.</para>
 ///
 /// <para><b>Decode-only, by design:</b> there is no corresponding HEIC
 /// encoder in mige. HEIC encoding needs the x265 HEVC encoder
@@ -35,7 +37,7 @@ namespace Mige.Codecs.Heif;
 /// *decoder*, LGPL-3.0-or-commercial), so it can never produce HEIC output.
 /// See README.md for the full licensing rationale.</para>
 /// </remarks>
-public sealed class HeifImageDecoder : IImageDecoder
+public sealed class HeifImageDecoder : IMultiImageDecoder
 {
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -90,7 +92,7 @@ public sealed class HeifImageDecoder : IImageDecoder
         string? note = null;
         try
         {
-            if (source is null) CopyInput();
+            if (source is null) CopyInput(stream, copyPath);
             var run = RunHeifDec(heifDec, source ?? copyPath, outPath);
 
             int written = CountNumbered(outPath);
@@ -104,7 +106,7 @@ public sealed class HeifImageDecoder : IImageDecoder
                 outPath = Path.Combine(folder, "main.png");
                 try
                 {
-                    if (source is not null) CopyInput();
+                    if (source is not null) CopyInput(stream, copyPath);
                     DecodeMain(heifDec, copyPath, outPath, knownSeveral: written > 0);
                 }
                 // A second run that took too long says so itself.
@@ -119,10 +121,7 @@ public sealed class HeifImageDecoder : IImageDecoder
                 throw Failure(run);
             }
 
-            using var pngStream = new FileStream(outPath, FileMode.Open, FileAccess.Read);
-            // heif-dec writes the pixels upright. It also copies the EXIF data, normally with the orientation reset,
-            // but an orientation left in the PNG must not turn the image a second time.
-            var image = SkiaImageReader.Decode(pngStream, context.BitDepth, applyOrientation: false);
+            var image = ReadPng(outPath, context);
             if (note is not null) _diagnostics?.Invoke(NotePrefix(context) + note);
             return image;
         }
@@ -130,12 +129,61 @@ public sealed class HeifImageDecoder : IImageDecoder
         {
             TryDelete(folder);
         }
+    }
 
-        void CopyInput()
+    /// <inheritdoc/>
+    /// <remarks>Gives no notes. An image that heif-dec cannot decode is an error, before any image is given.</remarks>
+    public int DecodeAll(Stream stream, DecodeContext context, Action<int, int, DecodedImage> onImage)
+    {
+        string heifDec = HeifDecLocator.Resolve();
+
+        string? source = ExternalTool.SourceFile(stream, context.SourcePath);
+        string folder = Directory.CreateTempSubdirectory("mige-heif-").FullName;
+        string copyPath = Path.Combine(folder, "in.heic");
+        string outPath = Path.Combine(folder, "out.png");
+        try
         {
-            using var copy = new FileStream(copyPath, FileMode.Create, FileAccess.Write);
-            stream.CopyTo(copy);
+            if (source is null) CopyInput(stream, copyPath);
+            var run = RunHeifDec(heifDec, source ?? copyPath, outPath);
+
+            int numbered = CountNumbered(outPath);
+            int count = numbered > 0 ? numbered : File.Exists(outPath) ? 1 : 0;
+            // heif-dec stops at an image it cannot decode, but goes on, with exit code 0, after a file it cannot write.
+            int stated = StatedCount(run.Output) ?? count;
+            if (run.ExitCode != 0 || count == 0 || count != stated || run.Message.Contains("could not write image"))
+            {
+                throw numbered > 0 || stated > 1 ? NotAllError(run) : Failure(run);
+            }
+
+            for (int i = 1; i <= count; i++) GiveImage(numbered > 0 ? NumberedPath(outPath, i) : outPath, i, count);
+            return count;
         }
+        finally
+        {
+            TryDelete(folder);
+        }
+
+        // A method of its own, so that nothing holds the image when the next one is read.
+        void GiveImage(string path, int index, int count)
+        {
+            var image = ReadPng(path, context);
+            TryDelete(path);
+            onImage(index, count, image);
+        }
+    }
+
+    private static void CopyInput(Stream stream, string copyPath)
+    {
+        using var copy = new FileStream(copyPath, FileMode.Create, FileAccess.Write);
+        stream.CopyTo(copy);
+    }
+
+    private static DecodedImage ReadPng(string path, DecodeContext context)
+    {
+        using var pngStream = new FileStream(path, FileMode.Open, FileAccess.Read);
+        // heif-dec writes the pixels upright. It also copies the EXIF data, normally with the orientation reset,
+        // but an orientation left in the PNG must not turn the image a second time.
+        return SkiaImageReader.Decode(pngStream, context.BitDepth, applyOrientation: false);
     }
 
     // Names the file, since batch mode interleaves files.
@@ -146,9 +194,16 @@ public sealed class HeifImageDecoder : IImageDecoder
     private static int CountNumbered(string outPath)
     {
         int count = 0;
-        while (File.Exists($"{Path.ChangeExtension(outPath, null)}-{count + 1}.png")) count++;
+        while (File.Exists(NumberedPath(outPath, count + 1))) count++;
         return count;
     }
+
+    private static string NumberedPath(string outPath, int number) => $"{Path.ChangeExtension(outPath, null)}-{number}.png";
+
+    /// <summary>How many images heif-dec says the file has ("File contains 2 images"), or null without that line.</summary>
+    private static int? StatedCount(string output) =>
+        Regex.Match(output, @"File contains (\d+) image") is { Success: true } match
+            && int.TryParse(match.Groups[1].ValueSpan, out int count) ? count : null;
 
     /// <summary>Hides all images but the main one in the file <paramref name="copyPath"/>, and decodes that.</summary>
     /// <param name="knownSeveral">False to give up, without a run, when the file holds no other image.</param>
@@ -174,13 +229,18 @@ public sealed class HeifImageDecoder : IImageDecoder
             : Failure(run);
     }
 
-    private static MigeConversionException Failure((int ExitCode, string Message) run) =>
+    private static MigeConversionException Failure((int ExitCode, string Message, string Output) run) =>
         new($"heif-dec failed to decode the HEIC/HEIF file (exit code {run.ExitCode}): {run.Message}");
+
+    private static MigeConversionException NotAllError((int ExitCode, string Message, string Output) run) =>
+        new($"heif-dec could not decode every image of the HEIC/HEIF file (exit code {run.ExitCode}): "
+            + $"{run.Message.TrimEnd('.')}. Without --all-images only the main image is converted.");
 
     private static MigeConversionException MainImageError(string reason) =>
         new($"The HEIC/HEIF file holds several images, and its main one could not be converted: {reason}.");
 
-    private static (int ExitCode, string Message) RunHeifDec(string heifDecPath, string inPath, string outPath)
+    /// <summary>Runs heif-dec. The message is its error output, or its normal output when there is none.</summary>
+    private static (int ExitCode, string Message, string Output) RunHeifDec(string heifDecPath, string inPath, string outPath)
     {
         // The PNG is read once and deleted, so compressing it only takes time.
         var (exitCode, stdout, stderr) = Run(heifDecPath, [CompressionOption, "0", inPath, outPath]);
@@ -191,7 +251,7 @@ public sealed class HeifImageDecoder : IImageDecoder
             (exitCode, stdout, stderr) = Run(heifDecPath, [inPath, outPath]);
         }
 
-        return (exitCode, (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr).Trim());
+        return (exitCode, (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr).Trim(), stdout);
     }
 
     private static (int ExitCode, string Output, string Error) Run(string heifDecPath, string[] arguments)
@@ -219,11 +279,13 @@ public sealed class HeifImageDecoder : IImageDecoder
         psi.Environment[variable] = string.IsNullOrEmpty(existing) ? dir : $"{dir}{Path.PathSeparator}{existing}";
     }
 
-    private static void TryDelete(string folder)
+    /// <summary>Deletes a file, or a folder with all in it.</summary>
+    private static void TryDelete(string path)
     {
         try
         {
-            Directory.Delete(folder, recursive: true);
+            if (File.Exists(path)) File.Delete(path);
+            else Directory.Delete(path, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -335,6 +335,36 @@ public sealed class HeifMainImageTests : IDisposable
     }
 
     [HeifExampleFact]
+    public void The_real_tool_gives_every_image()
+    {
+        string first = Write("first.heic", Example(20004)), second = Write("second.heic", Example(20006));
+        var all = new List<byte[]>();
+
+        using (var stream = File.OpenRead(first))
+        {
+            Assert.Equal(2, Decoder().DecodeAll(stream, new DecodeContext(first), (_, _, image) => all.Add(image.Pixels)));
+        }
+
+        Assert.Empty(_notes);
+        Assert.Equal([Decode(first).Pixels, Decode(second).Pixels], all);
+    }
+
+    [HeifExampleFact]
+    public void The_real_tool_fails_for_every_image_when_one_is_unreadable()
+    {
+        byte[] example = Example(20004);
+        example.AsSpan(example.AsSpan().IndexOf("mdat"u8) + 4, 300_000).Clear(); // the data of the first image
+        string path = Write("bad.heic", example);
+        using var stream = File.OpenRead(path);
+
+        var error = Assert.Throws<MigeConversionException>(() =>
+            Decoder().DecodeAll(stream, new DecodeContext(path), (_, _, _) => Assert.Fail("An image was given.")));
+
+        Assert.StartsWith("heif-dec could not decode every image of the HEIC/HEIF file (exit code 1): ", error.Message);
+        Assert.EndsWith(". Without --all-images only the main image is converted.", error.Message);
+    }
+
+    [HeifExampleFact]
     public void The_real_tool_skips_an_unreadable_first_image()
     {
         byte[] example = Example(20006);
