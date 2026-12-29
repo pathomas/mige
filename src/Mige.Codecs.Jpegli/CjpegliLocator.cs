@@ -23,11 +23,17 @@ public static class CjpegliLocator
     /// <summary>
     /// Resolves the full path to the <c>cjpegli</c> executable, checking
     /// (in order) <see cref="ExplicitPath"/>, the <c>MIGE_CJPEGLI_PATH</c>
-    /// environment variable, and finally <c>PATH</c>. Throws
+    /// environment variable, <c>tools\jpegli\&lt;rid&gt;\</c> beside the
+    /// application (where a release carries it), <c>PATH</c>, and finally
+    /// <c>tools\jpegli\&lt;rid&gt;\</c> in a folder above it. Throws
     /// <see cref="JpegliNotAvailableException"/> with build/install
     /// instructions if none resolve to an existing file.
     /// </summary>
-    public static string Resolve()
+    public static string Resolve() =>
+        Resolve(AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"));
+
+    /// <summary><see cref="Resolve()"/> with the application folder and <c>PATH</c> given.</summary>
+    internal static string Resolve(string baseDirectory, string? pathVariable)
     {
         if (!string.IsNullOrWhiteSpace(ExplicitPath))
         {
@@ -45,18 +51,22 @@ public static class CjpegliLocator
         }
 
         string exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "cjpegli.exe" : "cjpegli";
-        string? onPath = FindOnPath(exeName);
+        string bundled = Path.Combine(baseDirectory, "tools", "jpegli", CurrentRid(), exeName);
+        if (File.Exists(bundled)) return bundled;
+
+        string? onPath = FindOnPath(exeName, pathVariable);
         if (onPath is not null) return onPath;
 
-        string? fromRepoTools = FindInRepoTools(exeName);
+        string? fromRepoTools = FindInRepoTools(baseDirectory, exeName);
         if (fromRepoTools is not null) return fromRepoTools;
 
         throw new JpegliNotAvailableException(
             $"Could not find a '{exeName}' executable. mige encodes 'jpegli' output by shelling out to " +
             "cjpegli from https://github.com/google/jpegli — either run build\\Get-Jpegli.ps1 (or " +
             "`dotnet build src\\Mige.Codecs.Jpegli -p:FetchJpegli=true`) to fetch and build it, or build " +
-            "it yourself (see that repo's doc/building_and_testing.md) and either put it on PATH, or " +
-            $"point mige at it via the {EnvVarName} environment variable.");
+            "it yourself (see that repo's doc/building_and_testing.md) and either put it on PATH or in " +
+            $"{Path.Combine("tools", "jpegli", CurrentRid())} beside mige, or point mige at it via the " +
+            $"{EnvVarName} environment variable.");
     }
 
     /// <summary>
@@ -66,10 +76,10 @@ public static class CjpegliLocator
     /// (works for both `dotnet run` from a project's bin\ output and the
     /// checked-out repo layout in general).
     /// </summary>
-    private static string? FindInRepoTools(string exeName)
+    private static string? FindInRepoTools(string baseDirectory, string exeName)
     {
         string rid = CurrentRid();
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        var dir = new DirectoryInfo(baseDirectory);
         for (int i = 0; dir is not null && i < 8; i++, dir = dir.Parent)
         {
             string candidate = Path.Combine(dir.FullName, "tools", "jpegli", rid, exeName);
@@ -95,9 +105,8 @@ public static class CjpegliLocator
         return $"linux-{archTag}";
     }
 
-    private static string? FindOnPath(string exeName)
+    private static string? FindOnPath(string exeName, string? pathVar)
     {
-        string? pathVar = Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathVar)) return null;
 
         foreach (string dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))

@@ -295,8 +295,10 @@ each native-backed codec project follows this exact pattern (see
    (`HeifMainImage`), gives the main image; never guess which numbered file it is.
 2. **`<Tool>Locator`** — a static resolver with a fixed lookup order:
    explicit override property → a `MIGE_<TOOL>_PATH` environment variable →
-   `PATH` → a repo-local `tools\<codec>\<rid>\<tool>(.exe)` path (found by
-   walking up from `AppContext.BaseDirectory`).
+   `tools\<codec>\<rid>\<tool>(.exe)` beside the application (the copy a
+   release carries, which wins over `PATH`) → `PATH` → a repo-local
+   `tools\<codec>\<rid>\<tool>(.exe)` path (found by walking up from
+   `AppContext.BaseDirectory`).
 3. **`<Codec>.csproj`** — `IsAotCompatible=false` (Process shell-out, no
    native interop), a `RepoRoot` MSBuild property, and an opt-in
    `Fetch<Codec>` property (default `false`) wired to a `Get<Codec>`

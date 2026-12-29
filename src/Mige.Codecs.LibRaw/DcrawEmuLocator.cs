@@ -23,12 +23,17 @@ public static class DcrawEmuLocator
     /// <summary>
     /// Resolves the full path to the <c>dcraw_emu</c> executable, checking
     /// (in order) <see cref="ExplicitPath"/>, the <c>MIGE_DCRAW_EMU_PATH</c>
-    /// environment variable, <c>PATH</c>, and finally the repo-relative
-    /// <c>tools\libraw\&lt;rid&gt;\</c> install directory produced by
-    /// <c>build\Get-LibRaw.ps1</c>. Throws <see cref="LibRawNotAvailableException"/>
+    /// environment variable, <c>tools\libraw\&lt;rid&gt;\</c> beside the
+    /// application (where a release carries it), <c>PATH</c>, and finally the
+    /// repo-relative <c>tools\libraw\&lt;rid&gt;\</c> install directory produced
+    /// by <c>build\Get-LibRaw.ps1</c>. Throws <see cref="LibRawNotAvailableException"/>
     /// with build/install instructions if none resolve to an existing file.
     /// </summary>
-    public static string Resolve()
+    public static string Resolve() =>
+        Resolve(AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"));
+
+    /// <summary><see cref="Resolve()"/> with the application folder and <c>PATH</c> given.</summary>
+    internal static string Resolve(string baseDirectory, string? pathVariable)
     {
         if (!string.IsNullOrWhiteSpace(ExplicitPath))
         {
@@ -46,18 +51,22 @@ public static class DcrawEmuLocator
         }
 
         string exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dcraw_emu.exe" : "dcraw_emu";
-        string? onPath = FindOnPath(exeName);
+        string bundled = Path.Combine(baseDirectory, "tools", "libraw", CurrentRid(), exeName);
+        if (File.Exists(bundled)) return bundled;
+
+        string? onPath = FindOnPath(exeName, pathVariable);
         if (onPath is not null) return onPath;
 
-        string? fromRepoTools = FindInRepoTools(exeName);
+        string? fromRepoTools = FindInRepoTools(baseDirectory, exeName);
         if (fromRepoTools is not null) return fromRepoTools;
 
         throw new LibRawNotAvailableException(
             $"Could not find a '{exeName}' executable. mige decodes RAW camera files by shelling out to " +
             "dcraw_emu from https://www.libraw.org/ (LibRaw) — either run build\\Get-LibRaw.ps1 (or " +
             "`dotnet build src\\Mige.Codecs.LibRaw -p:FetchLibRaw=true`) to fetch and build it, or build " +
-            "it yourself (LibRaw.sln, or autotools with --enable-examples) and either put it on PATH, or " +
-            $"point mige at it via the {EnvVarName} environment variable.");
+            "it yourself (LibRaw.sln, or autotools with --enable-examples) and either put it on PATH or in " +
+            $"{Path.Combine("tools", "libraw", CurrentRid())} beside mige, or point mige at it via the " +
+            $"{EnvVarName} environment variable.");
     }
 
     /// <summary>
@@ -67,10 +76,10 @@ public static class DcrawEmuLocator
     /// root (works for both `dotnet run` from a project's bin\ output and the
     /// checked-out repo layout in general).
     /// </summary>
-    private static string? FindInRepoTools(string exeName)
+    private static string? FindInRepoTools(string baseDirectory, string exeName)
     {
         string rid = CurrentRid();
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        var dir = new DirectoryInfo(baseDirectory);
         for (int i = 0; dir is not null && i < 8; i++, dir = dir.Parent)
         {
             string candidate = Path.Combine(dir.FullName, "tools", "libraw", rid, exeName);
@@ -96,9 +105,8 @@ public static class DcrawEmuLocator
         return $"linux-{archTag}";
     }
 
-    private static string? FindOnPath(string exeName)
+    private static string? FindOnPath(string exeName, string? pathVar)
     {
-        string? pathVar = Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathVar)) return null;
 
         foreach (string dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
