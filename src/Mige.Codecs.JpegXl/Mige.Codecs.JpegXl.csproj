@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <Target Name="GetJpegXl" BeforeTargets="Build" Condition="'$(FetchJpegXl)' == 'true'">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)build\Get-JpegXl.ps1&quot;" />
+    <Exec Command="$(PowerShellFile) &quot;$(RepoRoot)build/Get-JpegXl.ps1&quot;" />
   </Target>
 
 </Project>

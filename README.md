@@ -255,6 +255,8 @@ script directly:
 dotnet build src\Mige.Codecs.LibRaw -p:FetchLibRaw=true
 ```
 
+On Linux and macOS this needs PowerShell 7 (`pwsh`), as the script itself does.
+
 Requires `git`, and — on Windows — Visual Studio with the "Desktop
 development with C++" workload; on Linux/macOS, `autoconf`/`automake`/
 `libtool`, `make` and a C++ compiler, plus `patchelf` on Linux and the Xcode
