@@ -30,15 +30,21 @@ if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found; is Visual Studio 
 $vsInstall = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vsInstall) { throw "No Visual Studio installation with the C++ workload was found." }
 $version = (Get-Content -Raw (Join-Path $vsInstall "VC\Auxiliary\Build\Microsoft.VCRedistVersion.default.txt")).Trim()
-$redist = @(Get-Item (Join-Path $vsInstall "VC\Redist\MSVC\$version\x64\Microsoft.VC*.CRT"))
+$redistRoot = Join-Path $vsInstall "VC\Redist\MSVC\$version\x64"
+$redist = @(Get-Item (Join-Path $redistRoot "Microsoft.VC*.CRT"))
 if ($redist.Count -ne 1) { throw "Expected one x64 CRT folder of version $version in $vsInstall, found $($redist.Count)." }
+# vcomp140.dll has a folder of its own.
+$redist += @(Get-Item (Join-Path $redistRoot "Microsoft.VC*.OpenMP"))
 
 $folders = @($AppDir) + @(Get-ChildItem -Path (Join-Path $AppDir "tools\*\win-x64") -Directory | ForEach-Object FullName)
 foreach ($folder in $folders) {
     # Again after each round: a runtime DLL can need another one.
     while ($missing = @(Get-MissingVcRuntime -Directory $folder)) {
         foreach ($name in $missing) {
-            Copy-Item -LiteralPath (Join-Path $redist[0].FullName $name) -Destination (Join-Path $folder $name)
+            $source = $redist | ForEach-Object { Join-Path $_.FullName $name } | Where-Object { Test-Path -LiteralPath $_ } |
+                Select-Object -First 1
+            if (-not $source) { throw "$name, needed in $folder, is not in the redistributable folder $redistRoot." }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $folder $name)
             Write-Host "$name $version -> $folder"
         }
     }

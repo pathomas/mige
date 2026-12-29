@@ -47,6 +47,20 @@ public sealed class ToolLocatorTests : IDisposable
         Assert.Equal(onPath, Resolve(codec, _base, _onPath));
     }
 
+    [Theory]
+    [InlineData("avif", "avifenc")]
+    [InlineData("heif", "heif-dec")]
+    [InlineData("jpegxl", "cjxl")]
+    [InlineData("jpegli", "cjpegli")]
+    [InlineData("libraw", "dcraw_emu")]
+    public void Path_WinsOverFolderAbove(string codec, string tool)
+    {
+        CreateTool(Path.Combine(_base, "tools", codec, Rid()), tool);
+        string onPath = CreateTool(_onPath, tool);
+
+        Assert.Equal(onPath, Resolve(codec, Path.Combine(_base, "app"), _onPath));
+    }
+
     private static string Resolve(string codec, string baseDirectory, string? pathVariable) => codec switch
     {
         "avif" => AvifEncLocator.Resolve(baseDirectory, pathVariable),
