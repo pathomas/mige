@@ -40,6 +40,7 @@ if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "cjxl already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
+Assert-BuildPath -RepoRoot $repoRoot
 
 foreach ($tool in @("git", "cmake")) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {

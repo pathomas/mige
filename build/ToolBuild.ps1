@@ -13,6 +13,17 @@ function Get-MigeRid {
     }
 }
 
+# Refuses a repository path that the native builds cannot work in: outside
+# Windows, LibRaw's autotools build does not support a space, nor do the linker
+# arguments of the CMake builds.
+function Assert-BuildPath {
+    param([Parameter(Mandatory)][string]$RepoRoot)
+
+    if (-not (Get-MigeRid).StartsWith("win-") -and $RepoRoot -match '\s') {
+        throw "The path of the repository has a space ($RepoRoot); the native builds do not work there."
+    }
+}
+
 # The entry (Url, Ref) of tool-versions.psd1 with the given key.
 function Get-ToolVersion {
     param([Parameter(Mandatory)][string]$Name)
