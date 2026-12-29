@@ -59,4 +59,6 @@ public sealed class CommonImageDecoder : IImageDecoder
     }
 
     public DecodedImage Decode(Stream stream) => SkiaImageReader.DecodeToRgb24(stream);
+
+    public DecodedImage Decode(Stream stream, DecodeContext context) => SkiaImageReader.Decode(stream, context.BitDepth);
 }

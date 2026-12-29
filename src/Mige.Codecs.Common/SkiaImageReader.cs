@@ -13,6 +13,28 @@ namespace Mige.Codecs.Common;
 public static class SkiaImageReader
 {
     /// <summary>
+    /// Decodes like <see cref="DecodeToRgb24"/>, but gives a 16-bit image for a 16-bit PNG when
+    /// <paramref name="bitDepth"/> is 16. An interlaced one, and every other file, still gives 8 bits.
+    /// </summary>
+    /// <param name="bitDepth">The bits per sample wanted, 8 or 16.</param>
+    /// <param name="applyOrientation">As for <see cref="DecodeToRgb24"/>; a PNG is never turned.</param>
+    public static DecodedImage Decode(Stream stream, int bitDepth, bool applyOrientation = true)
+    {
+        if (bitDepth != 16) return DecodeToRgb24(stream, applyOrientation);
+
+        // The header is read twice when the file goes to Skia, so the stream must go back.
+        using MemoryStream? copy = stream.CanSeek ? null : new MemoryStream();
+        if (copy is not null)
+        {
+            stream.CopyTo(copy);
+            copy.Position = 0;
+            stream = copy;
+        }
+
+        return Png16Reader.TryDecode(stream) ?? DecodeToRgb24(stream, applyOrientation);
+    }
+
+    /// <summary>
     /// Decodes an image file from <paramref name="stream"/> (any format
     /// SkiaSharp/codecs support — PNG, JPEG, BMP, GIF, WebP, ...) into an
     /// RGB24 <see cref="DecodedImage"/>, dropping any alpha channel.

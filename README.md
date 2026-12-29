@@ -367,7 +367,8 @@ encoding fully decoupled from any one decoder library.
 Also provides `CommonImageDecoder`, an `IImageDecoder` for the same common
 raster formats as *input* — `.jpg`/`.jpeg`, `.png`, `.webp`, `.bmp`, `.gif` —
 via `SkiaImageReader.DecodeToRgb24` (the same shared helper
-`Mige.Codecs.Heif` uses internally to read `heif-dec`'s PNG output).
+`Mige.Codecs.Heif` uses internally to read `heif-dec`'s PNG output). When 16 bits
+are asked for, `Png16Reader` reads a 16-bit PNG, because SkiaSharp gives only 8.
 Deliberately does **not** claim `.tif`/`.tiff` — those stay with
 `Mige.Codecs.Dng`'s `DngImageDecoder`, preserving the existing
 decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's
@@ -630,16 +631,19 @@ each file written (8 for an 8-bit source).
 `--bit-depth 8|16` (every mode, default 8) sets the bits per channel. 16 means
 as many as the format holds, up to 16:
 
-| Format | `--bit-depth 16` writes, from a DNG or camera RAW |
+| Format | `--bit-depth 16` writes, from a DNG, camera RAW or 16-bit PNG |
 |---|---|
 | `png`, `tif`/`tiff`, `jxl` | 16 bits |
 | `avif` | 12 bits, the most it holds, with one note per run |
 | `jpg`/`jpeg`, `webp`, `jpegli` | nothing: a usage error (exit 2) before any file is decoded |
 
-- **Only DNGs and camera RAW give 16 bits.** Every other source (JPEG, PNG,
-  WebP, HEIC) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
-  converted, to an 8-bit file, with a note that names it. Camera RAW is rendered
-  by `dcraw_emu` (`-6`), and its high bytes are the 8-bit render.
+- **Only DNGs, camera RAW and 16-bit PNGs give 16 bits.** Every other source
+  (JPEG, WebP, HEIC, an 8-bit PNG) is decoded to 8 bits in Mige, and so is an
+  interlaced 16-bit PNG. It is still converted, to an 8-bit file, with a note
+  that names it. Camera RAW is rendered by `dcraw_emu` (`-6`), and its high
+  bytes are the 8-bit render. Of a 16-bit PNG the samples are kept as stored:
+  alpha is dropped and a colour profile is ignored. A damaged one is an error,
+  where at 8 bits a file that is cut off still gives the part that is there.
 - **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
   the file, else on the CPU. On the 31 golden samples the two differ by at most
   1 code of 65535, and by up to 59 on photos with develop settings.
