@@ -114,12 +114,19 @@ function Get-VcpkgTriplet {
 }
 
 # CMake arguments that make the built files look for shared libraries in their
-# own folder. None on Windows, which does so anyway.
+# own folder. None on Windows, which does so anyway. LibraryDir is the folder
+# with the libraries that a library of the build itself links to: the Linux
+# linker looks for those too, and the run path does not lead it there.
 function Get-RunPathArguments {
-    param([Parameter(Mandatory)][string]$Rid)
+    param(
+        [Parameter(Mandatory)][string]$Rid,
+        [string]$LibraryDir = ""
+    )
 
     if ($Rid.StartsWith("linux-")) {
-        return @("-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", '-DCMAKE_INSTALL_RPATH=$ORIGIN')
+        $arguments = @("-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", '-DCMAKE_INSTALL_RPATH=$ORIGIN')
+        if ($LibraryDir) { $arguments += "-DCMAKE_EXE_LINKER_FLAGS_INIT=-Wl,-rpath-link,$LibraryDir" }
+        return $arguments
     } elseif ($Rid.StartsWith("osx-")) {
         return @("-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", "-DCMAKE_INSTALL_RPATH=@loader_path", "-DCMAKE_MACOSX_RPATH=ON")
     }

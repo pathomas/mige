@@ -115,6 +115,8 @@ Write-Host "Installing aom + libyuv + libpng via vcpkg ($vcpkgTriplet) ..."
 & $vcpkg.Exe install "aom:$vcpkgTriplet" "libyuv:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
     "--x-install-root=$vcpkgInstallRoot" --disable-metrics
 if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
+$vcpkgTripletDir = Join-Path $vcpkgInstallRoot $vcpkgTriplet
+$vcpkgLibraryDir = Join-Path $vcpkgTripletDir $(if ($rid.StartsWith("win-")) { "bin" } else { "lib" })
 
 # --- 3. Check out AOMediaCodec/libavif and build avifenc directly. ---
 $vendorDir = Join-Path $repoRoot "build\vendor\libavif"
@@ -131,7 +133,7 @@ $cmakeArgs = @(
     "-DBUILD_SHARED_LIBS=ON",
     "-DAVIF_BUILD_APPS=ON", "-DAVIF_BUILD_TESTS=OFF",
     "-DAVIF_CODEC_AOM=SYSTEM"
-) + @(Get-RunPathArguments -Rid $rid)
+) + @(Get-RunPathArguments -Rid $rid -LibraryDir $vcpkgLibraryDir)
 
 if ($rid.StartsWith("win-")) {
     # Same rationale as build\Get-Heif.ps1: the system `cmake` (if any) may
@@ -182,8 +184,6 @@ if (-not $builtExe) { throw "Build succeeded but $exeName was not found under $b
 
 # --- 4. Install the tool and its shared libraries (libavif + vcpkg-built aom,
 # libyuv, libpng, libjpeg-turbo and zlib). ---
-$vcpkgTripletDir = Join-Path $vcpkgInstallRoot $vcpkgTriplet
-$vcpkgLibraryDir = Join-Path $vcpkgTripletDir $(if ($rid.StartsWith("win-")) { "bin" } else { "lib" })
 Clear-InstallDir -InstallDir $installDir
 Copy-Item $builtExe.FullName $installedExe -Force
 Copy-SharedLibraries -From $buildDir, $vcpkgLibraryDir -InstallDir $installDir

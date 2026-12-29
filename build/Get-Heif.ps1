@@ -124,6 +124,8 @@ Write-Host "Installing libde265 + libpng via vcpkg ($vcpkgTriplet) ..."
 & $vcpkg.Exe install "libde265:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
     "--x-install-root=$vcpkgInstallRoot" "--overlay-ports=$overlayPorts" --disable-metrics
 if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
+$vcpkgTripletDir = Join-Path $vcpkgInstallRoot $vcpkgTriplet
+$vcpkgLibraryDir = Join-Path $vcpkgTripletDir $(if ($rid.StartsWith("win-")) { "bin" } else { "lib" })
 
 # --- 3. Check out strukturag/libheif and build heif-dec directly. ---
 $vendorDir = Join-Path $repoRoot "build\vendor\libheif"
@@ -151,7 +153,7 @@ $cmakeArgs = @(
     "-DWITH_FFMPEG_DECODER=OFF", "-DWITH_VVDEC=OFF", "-DWITH_VVENC=OFF", "-DWITH_UVG266=OFF",
     "-DWITH_UNCOMPRESSED_CODEC=OFF", "-DWITH_WEBCODECS=OFF",
     "-DWITH_LIBSHARPYUV=OFF"
-) + @(Get-RunPathArguments -Rid $rid)
+) + @(Get-RunPathArguments -Rid $rid -LibraryDir $vcpkgLibraryDir)
 if (-not $rid.StartsWith("win-")) {
     # heif-dec links whatever of these the system has installed; the tool's
     # folder must hold every library it needs, and mige only asks it for PNG.
@@ -214,8 +216,6 @@ if (-not $builtExe) { throw "Build succeeded but $exeName was not found under $b
 
 # --- 4. Install the tool and its shared libraries (libheif + vcpkg-built
 # libde265, libpng and zlib). ---
-$vcpkgTripletDir = Join-Path $vcpkgInstallRoot $vcpkgTriplet
-$vcpkgLibraryDir = Join-Path $vcpkgTripletDir $(if ($rid.StartsWith("win-")) { "bin" } else { "lib" })
 Clear-InstallDir -InstallDir $installDir
 Copy-Item $builtExe.FullName $installedExe -Force
 Copy-SharedLibraries -From $buildDir, $vcpkgLibraryDir -InstallDir $installDir
