@@ -100,6 +100,48 @@ public sealed class LibRawBitDepthTests
         Assert.Equal("dcraw_emu produced a truncated PPM file.", error.Message);
     }
 
+    // dcraw_emu's header is numbers that Mige cannot trust: they are checked before anything is allocated.
+    [Theory]
+    [InlineData("two 1 255")]
+    [InlineData("2 1.5 255")]
+    [InlineData("2 1 many")]
+    [InlineData("99999999999 1 255")]
+    [InlineData("2 1 99999999999")]
+    [InlineData("0 1 255")]
+    [InlineData("2 0 255")]
+    [InlineData("-2 1 255")]
+    [InlineData("2 -1 65535")]
+    [InlineData("2 1 0")]
+    [InlineData("2 1 -1")]
+    [InlineData("2 1 2147483647")]
+    [InlineData("30000 30000 255")] // more samples than an array holds
+    [InlineData("2147483647 2147483647 65535")]
+    public void A_bad_header_is_an_error(string numbers)
+    {
+        using var tool = new WorkingTool();
+        byte[] ppm = [.. Encoding.ASCII.GetBytes($"P6\n{numbers}\n"), .. new byte[12]];
+
+        var error = Assert.Throws<MigeConversionException>(() => Decode(ppm, 16));
+
+        Assert.StartsWith("dcraw_emu produced ", error.Message);
+    }
+
+    // 16-bit samples are read in parts, because their bytes can be more than one span holds.
+    [Fact]
+    public void A_16_bit_image_of_several_parts_keeps_every_sample()
+    {
+        const int width = 1000, height = 701; // 2.1 million samples
+        var samples = new ushort[width * height * 3];
+        for (int i = 0; i < samples.Length; i++) samples[i] = (ushort)(i * 40503);
+        var data = new byte[samples.Length * 2];
+        for (int i = 0; i < samples.Length; i++) BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(i * 2), samples[i]);
+        using var tool = new WorkingTool();
+
+        DecodedImage image = Decode([.. Encoding.ASCII.GetBytes($"P6\n{width} {height}\n65535\n"), .. data], 16);
+
+        Assert.Equal(samples, image.Pixels16);
+    }
+
     // The real dcraw_emu on Bayer DNGs: the decoder takes them, whatever their extension says.
     [DcrawEmuTheory]
     [InlineData("16_synthetic_rgbtables_background")]

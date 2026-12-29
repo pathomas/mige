@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Mige.Core;
 
@@ -29,6 +30,8 @@ namespace Mige.Codecs.LibRaw;
 /// </remarks>
 public sealed class LibRawImageDecoder : IImageDecoder
 {
+    private const int SamplesPerRead = 1 << 20;
+
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".cr2", ".cr3", ".crw",             // Canon
@@ -142,18 +145,23 @@ public sealed class LibRawImageDecoder : IImageDecoder
             throw new MigeConversionException($"dcraw_emu produced an unexpected PPM format '{magic}' (expected P6).");
         }
 
-        int width = int.Parse(ReadToken(stream));
-        int height = int.Parse(ReadToken(stream));
-        int maxVal = int.Parse(ReadToken(stream));
+        int width = ReadNumber(stream);
+        int height = ReadNumber(stream);
+        int maxVal = ReadNumber(stream);
         bool sixteen = maxVal == 65535 && bitDepth == 16;
         if (maxVal != 255 && !sixteen)
         {
             throw new MigeConversionException(
-                $"dcraw_emu produced a {maxVal + 1}-level PPM; expected maxval 255" +
+                $"dcraw_emu produced a {maxVal + 1L}-level PPM; expected maxval 255" +
                 (bitDepth == 16 ? " or 65535." : "."));
         }
 
-        int sampleCount = checked(width * height * 3);
+        if ((long)width * height > Array.MaxLength / 3)
+        {
+            throw new MigeConversionException($"dcraw_emu produced a {width} x {height} PPM, which is too large to hold.");
+        }
+
+        int sampleCount = width * height * 3;
         // Before the samples are allocated, so that a wrong header cannot ask for more than the file holds.
         if (stream.Length - stream.Position < (long)sampleCount * (sixteen ? 2 : 1))
         {
@@ -168,10 +176,24 @@ public sealed class LibRawImageDecoder : IImageDecoder
         }
 
         var samples = new ushort[sampleCount];
-        stream.ReadExactly(MemoryMarshal.AsBytes(samples.AsSpan()));
-        // A PPM holds the high byte first.
-        if (BitConverter.IsLittleEndian) BinaryPrimitives.ReverseEndianness(samples, samples);
+        // In parts: the bytes of a large image are more than one span holds.
+        for (int start = 0; start < sampleCount; start += SamplesPerRead)
+        {
+            Span<ushort> part = samples.AsSpan(start, Math.Min(SamplesPerRead, sampleCount - start));
+            stream.ReadExactly(MemoryMarshal.AsBytes(part));
+            // A PPM holds the high byte first.
+            if (BitConverter.IsLittleEndian) BinaryPrimitives.ReverseEndianness(part, part);
+        }
         return new DecodedImage(width, height, samples);
+    }
+
+    /// <summary>Reads a header token that must be a number above 0.</summary>
+    private static int ReadNumber(Stream stream)
+    {
+        string token = ReadToken(stream);
+        return int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number > 0
+            ? number
+            : throw new MigeConversionException($"dcraw_emu produced a PPM file with '{token}' where a number above 0 belongs.");
     }
 
     /// <summary>
