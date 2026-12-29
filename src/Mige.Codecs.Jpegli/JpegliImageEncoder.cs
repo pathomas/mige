@@ -14,8 +14,9 @@ namespace Mige.Codecs.Jpegli;
 /// explicitly via <c>--format jpegli</c>.
 /// </summary>
 /// <remarks>
-/// mige does not build or bundle jpegli. This encoder shells out to a
-/// <c>cjpegli</c> binary that must already be built/installed — see
+/// The repo holds no jpegli source or binary. This encoder shells out to a
+/// <c>cjpegli</c> program: the one a release archive carries, or one built or
+/// installed separately — see
 /// <see cref="CjpegliLocator"/> for how it's located. The <see cref="DecodedImage"/>
 /// is handed to <c>cjpegli</c> as a temporary PPM (P6) file, one of cjpegli's
 /// supported input formats, and the resulting JPEG bytes are read back.

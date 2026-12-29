@@ -23,4 +23,47 @@
     <InternalsVisibleTo Include="Mige.Tests" />
   </ItemGroup>
 
+  <!-- Licence files that go into every publish folder (the release archives). -->
+  <ItemGroup>
+    <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Publish only. Adds the licence and notice files that each package (and the
+       .NET runtime pack) carries, as licenses\<package id>\, and leaves out the
+       debug symbols of SkiaSharp's native library (about 90 MB). -->
+  <Target Name="AdjustPublishedThirdPartyFiles" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb'" />
+
+      <!-- One entry for each package that has a file in the publish folder. -->
+      <_PublishedAsset Include="@(RuntimeCopyLocalItems);@(NativeCopyLocalItems);@(RuntimeTargetsCopyLocalItems)" />
+      <_LicencePackage Include="@(_PublishedAsset->'%(NuGetPackageId)')" Condition="'%(_PublishedAsset.NuGetPackageId)' != ''">
+        <LicenceFolder>%(NuGetPackageId)</LicenceFolder>
+        <PackageDirectory>$([System.IO.Path]::Combine('$(NuGetPackageRoot)', $([System.String]::new('%(NuGetPackageId)').ToLowerInvariant()), $([System.String]::new('%(NuGetPackageVersion)').ToLowerInvariant())))</PackageDirectory>
+      </_LicencePackage>
+      <!-- A self-contained publish also carries the .NET runtime. -->
+      <_LicencePackage Include="@(ResolvedRuntimePack->'%(NuGetPackageId)')" Condition="'$(SelfContained)' == 'true' And '%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'">
+        <LicenceFolder>dotnet-runtime</LicenceFolder>
+        <PackageDirectory>%(ResolvedRuntimePack.PackageDirectory)</PackageDirectory>
+      </_LicencePackage>
+      <_UniqueLicencePackage Include="@(_LicencePackage->Distinct())" />
+
+      <_LicenceFile Include="%(_UniqueLicencePackage.PackageDirectory)\LICENSE*;%(_UniqueLicencePackage.PackageDirectory)\LICENCE*;%(_UniqueLicencePackage.PackageDirectory)\THIRD-PARTY-NOTICES*;%(_UniqueLicencePackage.PackageDirectory)\NOTICE*;%(_UniqueLicencePackage.PackageDirectory)\COPYING*">
+        <PackageId>%(_UniqueLicencePackage.Identity)</PackageId>
+        <LicenceFolder>%(_UniqueLicencePackage.LicenceFolder)</LicenceFolder>
+      </_LicenceFile>
+      <_PackageWithoutLicence Include="@(_UniqueLicencePackage)" Exclude="@(_LicenceFile->'%(PackageId)')" />
+
+      <_LicenceFile>
+        <RelativePath>licenses\%(LicenceFolder)\%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </_LicenceFile>
+      <ResolvedFileToPublish Include="@(_LicenceFile)" />
+    </ItemGroup>
+
+    <Warning Condition="'@(_PackageWithoutLicence)' != ''" Text="No licence or notice file for package %(_PackageWithoutLicence.Identity) in '%(_PackageWithoutLicence.PackageDirectory)', so licenses\%(_PackageWithoutLicence.LicenceFolder)\ is not in the publish folder." />
+    <Warning Condition="'$(SelfContained)' == 'true' And '@(_UniqueLicencePackage->AnyHaveMetadataValue('LicenceFolder', 'dotnet-runtime'))' != 'true'" Text="No .NET runtime pack was found, so licenses\dotnet-runtime\ is not in the publish folder." />
+  </Target>
+
 </Project>

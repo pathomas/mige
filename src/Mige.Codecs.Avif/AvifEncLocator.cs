@@ -5,9 +5,8 @@ namespace Mige.Codecs.Avif;
 /// <summary>
 /// Locates the <c>avifenc</c> executable built from
 /// <see href="https://github.com/AOMediaCodec/libavif">AOMediaCodec/libavif</see>.
-/// mige never bundles or builds libavif itself — it only shells out to a
-/// binary the caller has already built/installed, the same way
-/// <c>CjpegliLocator</c>/<c>HeifDecLocator</c> work for the other codecs.
+/// The repo holds no libavif source or binary; a release archive carries
+/// <c>avifenc</c> as a separate program, which mige only shells out to.
 /// </summary>
 public static class AvifEncLocator
 {
@@ -23,11 +22,16 @@ public static class AvifEncLocator
     /// <summary>
     /// Resolves the full path to the <c>avifenc</c> executable, checking
     /// (in order) <see cref="ExplicitPath"/>, the <c>MIGE_AVIFENC_PATH</c>
-    /// environment variable, <c>PATH</c>, and finally
-    /// <c>tools\avif\&lt;rid&gt;\</c>. Throws <see cref="AvifNotAvailableException"/>
+    /// environment variable, <c>tools\avif\&lt;rid&gt;\</c> beside the
+    /// application (where a release carries it), <c>PATH</c>, and finally
+    /// <c>tools\avif\&lt;rid&gt;\</c> in a folder above it. Throws <see cref="AvifNotAvailableException"/>
     /// with build/install instructions if none resolve to an existing file.
     /// </summary>
-    public static string Resolve()
+    public static string Resolve() =>
+        Resolve(AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"));
+
+    /// <summary><see cref="Resolve()"/> with the application folder and <c>PATH</c> given.</summary>
+    internal static string Resolve(string baseDirectory, string? pathVariable)
     {
         if (!string.IsNullOrWhiteSpace(ExplicitPath))
         {
@@ -45,17 +49,21 @@ public static class AvifEncLocator
         }
 
         string exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "avifenc.exe" : "avifenc";
-        string? onPath = FindOnPath(exeName);
+        string bundled = Path.Combine(baseDirectory, "tools", "avif", CurrentRid(), exeName);
+        if (File.Exists(bundled)) return bundled;
+
+        string? onPath = FindOnPath(exeName, pathVariable);
         if (onPath is not null) return onPath;
 
-        string? fromRepoTools = FindInRepoTools(exeName);
+        string? fromRepoTools = FindInRepoTools(baseDirectory, exeName);
         if (fromRepoTools is not null) return fromRepoTools;
 
         throw new AvifNotAvailableException(
             $"Could not find a '{exeName}' executable. mige encodes 'avif' output by shelling out to " +
             "avifenc from https://github.com/AOMediaCodec/libavif — either run build\\Get-Avif.ps1 (or " +
             "`dotnet build src\\Mige.Codecs.Avif -p:FetchAvif=true`) to fetch and build it, or build " +
-            "it yourself and either put it on PATH, or point mige at it via the " +
+            "it yourself and either put it on PATH or in " +
+            $"{Path.Combine("tools", "avif", CurrentRid())} beside mige, or point mige at it via the " +
             $"{EnvVarName} environment variable.");
     }
 
@@ -66,10 +74,10 @@ public static class AvifEncLocator
     /// (works for both `dotnet run` from a project's bin\ output and the
     /// checked-out repo layout in general).
     /// </summary>
-    private static string? FindInRepoTools(string exeName)
+    private static string? FindInRepoTools(string baseDirectory, string exeName)
     {
         string rid = CurrentRid();
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        var dir = new DirectoryInfo(baseDirectory);
         for (int i = 0; dir is not null && i < 8; i++, dir = dir.Parent)
         {
             string candidate = Path.Combine(dir.FullName, "tools", "avif", rid, exeName);
@@ -95,9 +103,8 @@ public static class AvifEncLocator
         return $"linux-{archTag}";
     }
 
-    private static string? FindOnPath(string exeName)
+    private static string? FindOnPath(string exeName, string? pathVar)
     {
-        string? pathVar = Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathVar)) return null;
 
         foreach (string dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))

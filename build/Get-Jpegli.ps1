@@ -10,7 +10,7 @@
     the one supported way to obtain a `cjpegli` binary for local development
     or CI:
 
-      1. Shallow-clones (or updates) google/jpegli into build\vendor\jpegli
+      1. Shallow-fetches (or updates) google/jpegli into build\vendor\jpegli
          (git-ignored — see .gitignore), plus just the git submodules jpegli's
          CMake build needs (highway, lcms, skcms; sjpeg is explicitly disabled
          below so its submodule isn't required).
@@ -18,12 +18,14 @@
          statically linked (no extra runtime DLLs to distribute), with the
          optional extras (tools/tests/benchmarks/other formats) mige doesn't
          need turned off to keep the build fast and dependency-light.
-      3. Copies the resulting executable to tools\jpegli\<rid>\cjpegli(.exe)
-         at the repo root, which is one of the locations
+      3. Copies the resulting executable, VERSION.txt (the sources built in)
+         and licenses\ to tools\jpegli\<rid>\ at the repo
+         root, which is one of the locations
          Mige.Codecs.Jpegli's CjpegliLocator searches automatically.
 
 .PARAMETER Ref
-    git ref (branch/tag/commit) of google/jpegli to build. Defaults to "main".
+    git ref (branch/tag/commit) of google/jpegli to build. Defaults to the
+    Jpegli ref in build\tool-versions.psd1.
 
 .PARAMETER Force
     Re-clone/reconfigure/rebuild even if a cjpegli binary already exists.
@@ -38,32 +40,25 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Ref = "main",
+    [string]$Ref = "",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-function Get-Rid {
-    if ($IsWindows -or $null -eq $IsWindows) {
-        $arch = if ([System.Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" }
-        return "win-$arch"
-    } elseif ($IsMacOS) {
-        return "osx-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    } else {
-        return "linux-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    }
-}
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
+$source = Get-ToolVersion -Name Jpegli
+if (-not $Ref) { $Ref = $source.Ref }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $vendorDir = Join-Path $repoRoot "build\vendor\jpegli"
 $buildDir = Join-Path $vendorDir "build"
-$rid = Get-Rid
+$rid = Get-MigeRid
 $installDir = Join-Path $repoRoot "tools\jpegli\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "cjpegli.exe" } else { "cjpegli" }
 $installedExe = Join-Path $installDir $exeName
 
-if ((Test-Path $installedExe) -and -not $Force) {
+if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "cjpegli already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
@@ -74,16 +69,8 @@ foreach ($tool in @("git", "cmake")) {
     }
 }
 
-# 1. Clone or update google/jpegli.
-if (Test-Path (Join-Path $vendorDir ".git")) {
-    Write-Host "Updating existing jpegli checkout at $vendorDir ..."
-    git -C $vendorDir fetch --depth 1 origin $Ref
-    git -C $vendorDir checkout -q FETCH_HEAD
-} else {
-    Write-Host "Cloning google/jpegli@$Ref into $vendorDir ..."
-    New-Item -ItemType Directory -Path (Split-Path -Parent $vendorDir) -Force | Out-Null
-    git clone --depth 1 --branch $Ref https://github.com/google/jpegli.git $vendorDir
-}
+# 1. Check out google/jpegli.
+Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 # 2. Fetch just the submodules the CMake build actually needs for a
 #    tools-only (cjpegli/djpegli), no-extra-formats build: highway (SIMD),
@@ -92,10 +79,17 @@ if (Test-Path (Join-Path $vendorDir ".git")) {
 #    from libjpeg-turbo's templates even when not building the libjpeg.so
 #    shim itself).
 Write-Host "Fetching required submodules (highway, lcms, skcms, libjpeg-turbo) ..."
-git -C $vendorDir submodule update --init --depth 1 -- `
-    third_party/highway third_party/lcms third_party/skcms third_party/libjpeg-turbo
+$submodules = @(
+    "third_party/highway",
+    "third_party/lcms",
+    "third_party/skcms",
+    "third_party/libjpeg-turbo"
+)
+git -C $vendorDir submodule update --init --depth 1 -- $submodules
+if ($LASTEXITCODE -ne 0) { throw "jpegli submodule update failed with exit code $LASTEXITCODE" }
 
 # 3. Configure and build just the cjpegli target, Release, statically linked.
+if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
 $cmakeArgs = @(
     "-DCMAKE_BUILD_TYPE=Release",
     "-DBUILD_TESTING=OFF",
@@ -111,6 +105,14 @@ $cmakeArgs = @(
     "-DJPEGLI_ENABLE_MANPAGES=OFF",
     "-DJPEGLI_ENABLE_JPEGLI_LIBJPEG=OFF"
 )
+if (-not $rid.StartsWith("win-")) {
+    # cjpegli links whatever of these the system has installed; it must not
+    # need a library that is not in its folder, and mige only gives it PPM.
+    $cmakeArgs += @(
+        "-DCMAKE_DISABLE_FIND_PACKAGE_GIF=ON", "-DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON", "-DJPEGLI_ENABLE_TCMALLOC=OFF"
+    )
+}
 
 if ($rid.StartsWith("win-")) {
     # MSVC has no CLI on PATH by default, and CMake's "Visual Studio" generator
@@ -145,14 +147,17 @@ if ($rid.StartsWith("win-")) {
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
 
     Write-Host "Building cjpegli (Release) ..."
-    cmake --build $buildDir --target cjpegli --parallel
+    cmake --build $buildDir --target cjpegli --parallel ([Environment]::ProcessorCount)
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 }
 
-# 4. Install: copy the built binary to <repoRoot>\tools\jpegli\<rid>\.
+# 4. Install: copy the built binary and its manifest to <repoRoot>\tools\jpegli\<rid>\.
 $built = Get-ChildItem -Path $buildDir -Recurse -Filter $exeName -File | Select-Object -First 1
 if (-not $built) { throw "Build succeeded but $exeName was not found under $buildDir." }
 
-New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+Clear-InstallDir -InstallDir $installDir
 Copy-Item $built.FullName $installedExe -Force
+Write-ToolManifest -InstallDir $installDir -Refs @{ Jpegli = $Ref } -Sources @{
+    Jpegli = @($vendorDir) + @($submodules | ForEach-Object { Join-Path $vendorDir $_ })
+}
 Write-Host "cjpegli installed to $installedExe"

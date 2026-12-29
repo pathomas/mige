@@ -4,12 +4,9 @@ namespace Mige.Codecs.Heif;
 
 /// <summary>
 /// Locates the <c>heif-dec</c> executable built from
-/// <see href="https://github.com/strukturag/libheif">libheif</see>. mige
-/// never bundles or builds libheif itself — it only shells out to a binary
-/// the caller has already built/installed, the same way
-/// <c>Mige.Codecs.Jpegli</c>'s <c>CjpegliLocator</c> resolves <c>cjpegli</c>
-/// and <c>Mige.Codecs.LibRaw</c>'s <c>DcrawEmuLocator</c> resolves
-/// <c>dcraw_emu</c>.
+/// <see href="https://github.com/strukturag/libheif">libheif</see>.
+/// The repo holds no libheif source or binary; a release archive carries
+/// <c>heif-dec</c> as a separate program, which mige only shells out to.
 /// </summary>
 public static class HeifDecLocator
 {
@@ -25,12 +22,17 @@ public static class HeifDecLocator
     /// <summary>
     /// Resolves the full path to the <c>heif-dec</c> executable, checking
     /// (in order) <see cref="ExplicitPath"/>, the <c>MIGE_HEIF_DEC_PATH</c>
-    /// environment variable, <c>PATH</c>, and finally the repo-relative
-    /// <c>tools\heif\&lt;rid&gt;\</c> install directory produced by
-    /// <c>build\Get-Heif.ps1</c>. Throws <see cref="HeifNotAvailableException"/>
+    /// environment variable, <c>tools\heif\&lt;rid&gt;\</c> beside the
+    /// application (where a release carries it), <c>PATH</c>, and finally the
+    /// repo-relative <c>tools\heif\&lt;rid&gt;\</c> install directory produced
+    /// by <c>build\Get-Heif.ps1</c>. Throws <see cref="HeifNotAvailableException"/>
     /// with build/install instructions if none resolve to an existing file.
     /// </summary>
-    public static string Resolve()
+    public static string Resolve() =>
+        Resolve(AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"));
+
+    /// <summary><see cref="Resolve()"/> with the application folder and <c>PATH</c> given.</summary>
+    internal static string Resolve(string baseDirectory, string? pathVariable)
     {
         if (!string.IsNullOrWhiteSpace(ExplicitPath))
         {
@@ -48,17 +50,21 @@ public static class HeifDecLocator
         }
 
         string exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "heif-dec.exe" : "heif-dec";
-        string? onPath = FindOnPath(exeName);
+        string bundled = Path.Combine(baseDirectory, "tools", "heif", CurrentRid(), exeName);
+        if (File.Exists(bundled)) return bundled;
+
+        string? onPath = FindOnPath(exeName, pathVariable);
         if (onPath is not null) return onPath;
 
-        string? fromRepoTools = FindInRepoTools(exeName);
+        string? fromRepoTools = FindInRepoTools(baseDirectory, exeName);
         if (fromRepoTools is not null) return fromRepoTools;
 
         throw new HeifNotAvailableException(
             $"Could not find a '{exeName}' executable. mige decodes HEIC/HEIF by shelling out to " +
             "heif-dec from https://github.com/strukturag/libheif — either run build\\Get-Heif.ps1 (or " +
             "`dotnet build src\\Mige.Codecs.Heif -p:FetchHeif=true`) to fetch and build it via vcpkg, or " +
-            "build it yourself and either put it on PATH, or point mige at it via the " +
+            "build it yourself and either put it on PATH or in " +
+            $"{Path.Combine("tools", "heif", CurrentRid())} beside mige, or point mige at it via the " +
             $"{EnvVarName} environment variable.");
     }
 
@@ -69,10 +75,10 @@ public static class HeifDecLocator
     /// (works for both `dotnet run` from a project's bin\ output and the
     /// checked-out repo layout in general).
     /// </summary>
-    private static string? FindInRepoTools(string exeName)
+    private static string? FindInRepoTools(string baseDirectory, string exeName)
     {
         string rid = CurrentRid();
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        var dir = new DirectoryInfo(baseDirectory);
         for (int i = 0; dir is not null && i < 8; i++, dir = dir.Parent)
         {
             string candidate = Path.Combine(dir.FullName, "tools", "heif", rid, exeName);
@@ -98,9 +104,8 @@ public static class HeifDecLocator
         return $"linux-{archTag}";
     }
 
-    private static string? FindOnPath(string exeName)
+    private static string? FindOnPath(string exeName, string? pathVar)
     {
-        string? pathVar = Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathVar)) return null;
 
         foreach (string dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))

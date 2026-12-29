@@ -10,19 +10,21 @@
     the one supported way to obtain an `avifenc` binary for local development
     or CI:
 
-      1. Vendors a shallow clone of microsoft/vcpkg into
-         build\vendor\vcpkg (git-ignored) and bootstraps it, unless a system
-         vcpkg is already on PATH.
+      1. Vendors a shallow checkout of microsoft/vcpkg, at the ref pinned in
+         build\tool-versions.psd1, into build\vendor\vcpkg (git-ignored)
+         and bootstraps it. A vcpkg on PATH is not used.
       2. Uses that vcpkg (classic mode, not a manifest) to build `aom` (the
          AV1 codec backend — reference encoder/decoder, BSD/MIT/ISC
          licensed), `libyuv` (RGB<->YUV color conversion; pulls in
          libjpeg-turbo transitively), and `libpng` (so avifenc can read the
          PNG mige hands it) into a local, repo-scoped install tree
-         (build\vendor\vcpkg-installed\<triplet>, git-ignored) via
-         `--x-install-root`. This deliberately never installs vcpkg's own
-         `libavif` port, because that port never passes
-         `-DAVIF_BUILD_APPS=ON` (so it never builds `avifenc`/`avifdec`).
-      3. Shallow-clones (or updates) AOMediaCodec/libavif into
+         (build\vendor\vcpkg-installed\avif\<triplet>, git-ignored) via
+         `--x-install-root`. The triplet builds shared libraries on every
+         system (x64-windows, x64-linux-dynamic, arm64-osx-dynamic, ...).
+         This deliberately never installs vcpkg's own `libavif` port, because
+         that port never passes `-DAVIF_BUILD_APPS=ON` (so it never builds
+         `avifenc`/`avifdec`).
+      3. Shallow-fetches (or updates) AOMediaCodec/libavif into
          build\vendor\libavif (git-ignored) and configures/builds it
          directly with CMake, using the vcpkg install tree above as the
          toolchain file's dependency root:
@@ -40,7 +42,8 @@
            to build ports, so they're guaranteed to be present and modern
            enough — no separate CMake/Ninja install is required; this avoids
            relying on whatever, possibly ancient, `cmake` is on PATH).
-      4. Copies avifenc(.exe) and its dependent DLLs/shared libraries to
+      4. Copies avifenc(.exe) and its dependent DLLs/shared libraries,
+         VERSION.txt (the sources built in) and licenses\ to
          tools\avif\<rid>\ at the repo root, which is one of the locations
          Mige.Codecs.Avif's AvifEncLocator searches automatically.
 
@@ -52,8 +55,7 @@
 
 .PARAMETER Ref
     git ref (branch/tag/commit) of AOMediaCodec/libavif to build. Defaults to
-    "v1.4.2" (the version vcpkg's own libavif port currently pairs with the
-    aom version installed below).
+    the LibAvif ref in build\tool-versions.psd1.
 
 .PARAMETER Force
     Re-clone/reconfigure/rebuild even if an avifenc binary already exists.
@@ -70,30 +72,23 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Ref = "v1.4.2",
+    [string]$Ref = "",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-function Get-Rid {
-    if ($IsWindows -or $null -eq $IsWindows) {
-        $arch = if ([System.Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" }
-        return "win-$arch"
-    } elseif ($IsMacOS) {
-        return "osx-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    } else {
-        return "linux-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())"
-    }
-}
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
+$source = Get-ToolVersion -Name LibAvif
+if (-not $Ref) { $Ref = $source.Ref }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$rid = Get-Rid
+$rid = Get-MigeRid
 $installDir = Join-Path $repoRoot "tools\avif\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "avifenc.exe" } else { "avifenc" }
 $installedExe = Join-Path $installDir $exeName
 
-if ((Test-Path $installedExe) -and -not $Force) {
+if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "avifenc already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
@@ -105,69 +100,40 @@ if (-not $rid.StartsWith("win-") -and -not (Get-Command cmake -ErrorAction Silen
     throw "'cmake' is required to build libavif on this OS but was not found on PATH."
 }
 
-$vcpkgTriplet = if ($rid.StartsWith("win-")) { "x64-windows" } elseif ($rid.StartsWith("osx-")) { "x64-osx" } else { "x64-linux" }
+$vcpkgTriplet = Get-VcpkgTriplet -Rid $rid
 
-# --- 1. Bootstrap vcpkg (vendored, unless already on PATH). ---
-$systemVcpkg = Get-Command vcpkg -ErrorAction SilentlyContinue
-if ($systemVcpkg) {
-    Write-Host "Using vcpkg already on PATH: $($systemVcpkg.Source)"
-    $vcpkgExe = $systemVcpkg.Source
-    $vcpkgToolchain = Join-Path (Split-Path -Parent $vcpkgExe) "scripts\buildsystems\vcpkg.cmake"
-} else {
-    $vcpkgDir = Join-Path $repoRoot "build\vendor\vcpkg"
-    if (Test-Path (Join-Path $vcpkgDir ".git")) {
-        Write-Host "Updating existing vcpkg checkout at $vcpkgDir ..."
-        git -C $vcpkgDir fetch --depth 1 origin master
-        git -C $vcpkgDir checkout -q FETCH_HEAD
-    } else {
-        Write-Host "Cloning microsoft/vcpkg into $vcpkgDir ..."
-        New-Item -ItemType Directory -Path (Split-Path -Parent $vcpkgDir) -Force | Out-Null
-        git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgDir
-    }
-
-    $vcpkgExe = Join-Path $vcpkgDir $(if ($rid.StartsWith("win-")) { "vcpkg.exe" } else { "vcpkg" })
-    if (-not (Test-Path $vcpkgExe) -or $Force) {
-        Write-Host "Bootstrapping vcpkg ..."
-        $bootstrap = Join-Path $vcpkgDir $(if ($rid.StartsWith("win-")) { "bootstrap-vcpkg.bat" } else { "bootstrap-vcpkg.sh" })
-        & $bootstrap -disableMetrics
-        if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed with exit code $LASTEXITCODE" }
-    }
-    $vcpkgToolchain = Join-Path $vcpkgDir "scripts\buildsystems\vcpkg.cmake"
-}
-
-if (-not (Test-Path $vcpkgToolchain)) { throw "vcpkg toolchain file not found at $vcpkgToolchain" }
+# --- 1. Bootstrap the pinned, vendored vcpkg. ---
+$vcpkg = Get-PinnedVcpkg -RepoRoot $repoRoot -Force:$Force
 
 # --- 2. Use vcpkg (classic mode) to build aom + libyuv + libpng. ---
-$vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed"
+# An install root of its own, so that no other codec's libraries get into the
+# tool's folder. Always started empty: vcpkg does not upgrade a port that is
+# installed, and VERSION.txt would then name a vcpkg that did not build it.
+$vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed\avif"
+if (Test-Path $vcpkgInstallRoot) { Remove-Item $vcpkgInstallRoot -Recurse -Force }
 Write-Host "Installing aom + libyuv + libpng via vcpkg ($vcpkgTriplet) ..."
-& $vcpkgExe install "aom:$vcpkgTriplet" "libyuv:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
+& $vcpkg.Exe install "aom:$vcpkgTriplet" "libyuv:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
     "--x-install-root=$vcpkgInstallRoot" --disable-metrics
 if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
+$vcpkgTripletDir = Join-Path $vcpkgInstallRoot $vcpkgTriplet
+$vcpkgLibraryDir = Join-Path $vcpkgTripletDir $(if ($rid.StartsWith("win-")) { "bin" } else { "lib" })
 
-# --- 3. Clone (or update) AOMediaCodec/libavif and build avifenc directly. ---
+# --- 3. Check out AOMediaCodec/libavif and build avifenc directly. ---
 $vendorDir = Join-Path $repoRoot "build\vendor\libavif"
-if (Test-Path (Join-Path $vendorDir ".git")) {
-    Write-Host "Updating existing libavif checkout at $vendorDir ..."
-    git -C $vendorDir fetch --depth 1 origin $Ref
-    git -C $vendorDir checkout -q FETCH_HEAD
-} else {
-    Write-Host "Cloning AOMediaCodec/libavif@$Ref into $vendorDir ..."
-    New-Item -ItemType Directory -Path (Split-Path -Parent $vendorDir) -Force | Out-Null
-    git clone --depth 1 --branch $Ref https://github.com/AOMediaCodec/libavif.git $vendorDir
-}
+Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 $buildDir = Join-Path $vendorDir "build"
-if ($Force -and (Test-Path $buildDir)) { Remove-Item $buildDir -Recurse -Force }
+if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 
 $cmakeArgs = @(
-    "-DCMAKE_TOOLCHAIN_FILE=$vcpkgToolchain", "-DVCPKG_TARGET_TRIPLET=$vcpkgTriplet",
+    "-DCMAKE_TOOLCHAIN_FILE=$($vcpkg.Toolchain)", "-DVCPKG_TARGET_TRIPLET=$vcpkgTriplet",
     "-DVCPKG_INSTALLED_DIR=$vcpkgInstallRoot",
     "-DCMAKE_BUILD_TYPE=Release",
     "-DBUILD_SHARED_LIBS=ON",
     "-DAVIF_BUILD_APPS=ON", "-DAVIF_BUILD_TESTS=OFF",
     "-DAVIF_CODEC_AOM=SYSTEM"
-)
+) + @(Get-RunPathArguments -Rid $rid -LibraryDir $vcpkgLibraryDir)
 
 if ($rid.StartsWith("win-")) {
     # Same rationale as build\Get-Heif.ps1: the system `cmake` (if any) may
@@ -187,8 +153,8 @@ if ($rid.StartsWith("win-")) {
     $vcvars = Join-Path $vsInstall "VC\Auxiliary\Build\vcvars64.bat"
     if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
 
-    $cmakeExe = (& $vcpkgExe fetch cmake | Select-Object -Last 1).Trim()
-    $ninjaExe = (& $vcpkgExe fetch ninja | Select-Object -Last 1).Trim()
+    $cmakeExe = (& $vcpkg.Exe fetch cmake | Select-Object -Last 1).Trim()
+    $ninjaExe = (& $vcpkg.Exe fetch ninja | Select-Object -Last 1).Trim()
     if (-not (Test-Path $cmakeExe)) { throw "vcpkg fetch cmake did not resolve to an existing file: '$cmakeExe'" }
     if (-not (Test-Path $ninjaExe)) { throw "vcpkg fetch ninja did not resolve to an existing file: '$ninjaExe'" }
     $ninjaDir = Split-Path -Parent $ninjaExe
@@ -209,27 +175,21 @@ if ($rid.StartsWith("win-")) {
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
 
     Write-Host "Building avifenc (Release) ..."
-    cmake --build $buildDir --target avifenc --parallel
+    cmake --build $buildDir --target avifenc --parallel ([Environment]::ProcessorCount)
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 }
 
-New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-
 $builtExe = Get-ChildItem -Path $buildDir -Recurse -Filter $exeName -File | Select-Object -First 1
 if (-not $builtExe) { throw "Build succeeded but $exeName was not found under $buildDir." }
+
+# --- 4. Install the tool and its shared libraries (libavif + vcpkg-built aom,
+# libyuv, libpng, libjpeg-turbo and zlib). ---
+Clear-InstallDir -InstallDir $installDir
 Copy-Item $builtExe.FullName $installedExe -Force
-
-# Copy dependent shared libraries (libavif + vcpkg-built aom/libyuv/libpng/
-# libjpeg-turbo/zlib) that sit alongside the binary or in vcpkg's installed
-# bin\ dir.
-$dllPattern = if ($rid.StartsWith("win-")) { "*.dll" } elseif ($rid.StartsWith("osx-")) { "*.dylib" } else { "*.so*" }
-Get-ChildItem -Path $builtExe.DirectoryName -Filter $dllPattern -File -ErrorAction SilentlyContinue |
-    ForEach-Object { Copy-Item $_.FullName (Join-Path $installDir $_.Name) -Force }
-
-$vcpkgBinDir = Join-Path $vcpkgInstallRoot "$vcpkgTriplet\bin"
-if (Test-Path $vcpkgBinDir) {
-    Get-ChildItem -Path $vcpkgBinDir -Filter $dllPattern -File -ErrorAction SilentlyContinue |
-        ForEach-Object { Copy-Item $_.FullName (Join-Path $installDir $_.Name) -Force }
+Copy-SharedLibraries -From $buildDir, $vcpkgLibraryDir -InstallDir $installDir
+Write-ToolManifest -InstallDir $installDir -Refs @{ LibAvif = $Ref } -Sources @{
+    LibAvif = $vendorDir
+    Vcpkg   = @(Get-VcpkgPortDirs -TripletDir $vcpkgTripletDir)
 }
 
 Write-Host "avifenc installed to $installedExe"

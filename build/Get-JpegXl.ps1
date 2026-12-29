@@ -4,42 +4,39 @@
     Fetches and builds libjxl's cjxl encoder for Mige.Codecs.JpegXl.
 
 .DESCRIPTION
-    Clones libjxl into build\vendor\libjxl, fetches the required submodules,
-    builds the cjxl command-line tool, and copies cjxl plus its runtime
-    libraries to tools\jpegxl\<rid>\. The native build is opt-in because it
-    requires git, CMake, and a C++ toolchain.
+    Checks out libjxl into build\vendor\libjxl, fetches the required submodules,
+    builds the cjxl command-line tool, and copies cjxl, its runtime libraries,
+    VERSION.txt (the sources built in) and licenses\ to tools\jpegxl\<rid>\.
+    The native build is opt-in because it requires git, CMake, and a C++
+    toolchain.
 
 .PARAMETER Ref
-    libjxl git ref. Defaults to the stable 0.11.2 release.
+    libjxl git ref. Defaults to the LibJxl ref in build\tool-versions.psd1.
 
 .PARAMETER Force
     Reconfigure and rebuild even when cjxl already exists.
 #>
 [CmdletBinding()]
 param(
-    [string]$Ref = "v0.11.2",
+    [string]$Ref = "",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 
-function Get-Rid {
-    if ($IsWindows -or $null -eq $IsWindows) {
-        return "win-" + $(if ([Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" })
-    }
-    if ($IsMacOS) { return "osx-" + [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant() }
-    return "linux-" + [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
-}
+. (Join-Path $PSScriptRoot "ToolBuild.ps1")
+$source = Get-ToolVersion -Name LibJxl
+if (-not $Ref) { $Ref = $source.Ref }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$rid = Get-Rid
+$rid = Get-MigeRid
 $vendorDir = Join-Path $repoRoot "build\vendor\libjxl"
 $buildDir = Join-Path $vendorDir "build"
 $installDir = Join-Path $repoRoot "tools\jpegxl\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "cjxl.exe" } else { "cjxl" }
 $installedExe = Join-Path $installDir $exeName
 
-if ((Test-Path $installedExe) -and -not $Force) {
+if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "cjxl already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
@@ -50,15 +47,7 @@ foreach ($tool in @("git", "cmake")) {
     }
 }
 
-if (Test-Path (Join-Path $vendorDir ".git")) {
-    Write-Host "Updating existing libjxl checkout at $vendorDir ..."
-    git -C $vendorDir fetch --depth 1 origin $Ref
-    git -C $vendorDir checkout -q FETCH_HEAD
-} else {
-    Write-Host "Cloning libjxl@$Ref into $vendorDir ..."
-    New-Item -ItemType Directory -Path (Split-Path -Parent $vendorDir) -Force | Out-Null
-    git clone --depth 1 --branch $Ref https://github.com/libjxl/libjxl.git $vendorDir
-}
+Sync-Checkout -Url $source.Url -Ref $Ref -Directory $vendorDir
 
 Write-Host "Fetching required libjxl submodules ..."
 $submodules = @(
@@ -70,7 +59,7 @@ $submodules = @(
 git -C $vendorDir submodule update --init --depth 1 -- $submodules
 if ($LASTEXITCODE -ne 0) { throw "libjxl submodule update failed with exit code $LASTEXITCODE" }
 
-if ($Force -and (Test-Path $buildDir)) {
+if (Test-Path $buildDir) {
     Remove-Item $buildDir -Recurse -Force
 }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
@@ -90,7 +79,16 @@ $cmakeArgs = @(
     "-DJPEGXL_ENABLE_SJPEG=OFF",
     "-DJPEGXL_FORCE_SYSTEM_BROTLI=OFF",
     "-DJPEGXL_FORCE_SYSTEM_HWY=OFF"
-)
+) + @(Get-RunPathArguments -Rid $rid)
+if (-not $rid.StartsWith("win-")) {
+    # cjxl links whatever of these the system has installed; the tool's folder
+    # must hold every library it needs, and mige only gives it PPM.
+    $cmakeArgs += @(
+        "-DCMAKE_DISABLE_FIND_PACKAGE_GIF=ON", "-DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON",
+        "-DJPEGXL_ENABLE_OPENEXR=OFF", "-DJPEGXL_ENABLE_TCMALLOC=OFF"
+    )
+}
 
 if ($rid.StartsWith("win-")) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -124,18 +122,18 @@ if ($rid.StartsWith("win-")) {
 } else {
     cmake -S $vendorDir -B $buildDir @cmakeArgs
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
-    cmake --build $buildDir --target cjxl --parallel
+    cmake --build $buildDir --target cjxl --parallel ([Environment]::ProcessorCount)
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 }
 
 $builtExe = Get-ChildItem -Path $buildDir -Recurse -Filter $exeName -File | Select-Object -First 1
 if (-not $builtExe) { throw "Build succeeded but $exeName was not found under $buildDir." }
 
-New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+Clear-InstallDir -InstallDir $installDir
 Copy-Item $builtExe.FullName $installedExe -Force
-
-$libraryPattern = if ($rid.StartsWith("win-")) { "*.dll" } elseif ($rid.StartsWith("osx-")) { "*.dylib" } else { "*.so*" }
-Get-ChildItem -Path $buildDir -Recurse -Filter $libraryPattern -File -ErrorAction SilentlyContinue |
-    ForEach-Object { Copy-Item $_.FullName (Join-Path $installDir $_.Name) -Force }
+Copy-SharedLibraries -From $buildDir -InstallDir $installDir
+Write-ToolManifest -InstallDir $installDir -Refs @{ LibJxl = $Ref } -Sources @{
+    LibJxl = @($vendorDir) + @($submodules | ForEach-Object { Join-Path $vendorDir $_ })
+}
 
 Write-Host "cjxl installed to $installedExe"
