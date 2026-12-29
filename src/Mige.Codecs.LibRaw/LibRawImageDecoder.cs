@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Mige.Core;
 
 namespace Mige.Codecs.LibRaw;
@@ -16,8 +18,8 @@ namespace Mige.Codecs.LibRaw;
 /// installed separately — see
 /// <see cref="DcrawEmuLocator"/> for how it's located. The input RAW file (or a
 /// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by <c>dcraw_emu -w -Z &lt;out.ppm&gt;</c>
-/// (camera white balance, default sRGB/gamma rendering, 8-bit output), and the
-/// resulting binary PPM (P6) is parsed directly into RGB24.
+/// (camera white balance, default sRGB/gamma rendering, 8-bit output, or 16-bit
+/// with <c>-6</c>), and the resulting binary PPM (P6) is parsed directly into RGB.
 ///
 /// <para>Deliberately does <b>not</b> claim <c>.dng</c>/<c>.tif</c>/<c>.tiff</c>
 /// — those stay with <see cref="Mige.Codecs.Dng.DngImageDecoder"/>. LibRaw can
@@ -79,8 +81,8 @@ public sealed class LibRawImageDecoder : IImageDecoder
                 stream.CopyTo(copy);
             }
 
-            RunDcrawEmu(dcrawEmu, source ?? copyPath, ppmPath);
-            return ReadPpm(ppmPath);
+            RunDcrawEmu(dcrawEmu, source ?? copyPath, ppmPath, context.BitDepth);
+            return ReadPpm(ppmPath, context.BitDepth);
         }
         finally
         {
@@ -89,10 +91,11 @@ public sealed class LibRawImageDecoder : IImageDecoder
         }
     }
 
-    private static void RunDcrawEmu(string dcrawEmuPath, string rawPath, string ppmPath)
+    private static void RunDcrawEmu(string dcrawEmuPath, string rawPath, string ppmPath, int bitDepth)
     {
         var psi = new ProcessStartInfo(dcrawEmuPath);
         psi.ArgumentList.Add("-w"); // use camera white balance when available
+        if (bitDepth == 16) psi.ArgumentList.Add("-6"); // 16 bits per sample
         psi.ArgumentList.Add("-Z"); // without it the output goes next to the input
         psi.ArgumentList.Add(ppmPath);
         psi.ArgumentList.Add(rawPath);
@@ -125,8 +128,11 @@ public sealed class LibRawImageDecoder : IImageDecoder
         psi.Environment[variable] = string.IsNullOrEmpty(existing) ? dir : $"{dir}{Path.PathSeparator}{existing}";
     }
 
-    /// <summary>Parses a binary PPM (P6, 8-bit) file into a <see cref="DecodedImage"/>.</summary>
-    private static DecodedImage ReadPpm(string path)
+    /// <summary>
+    /// Parses a binary PPM (P6) file into a <see cref="DecodedImage"/>: 8-bit, or 16-bit when
+    /// <paramref name="bitDepth"/> asks for it and the file holds it.
+    /// </summary>
+    private static DecodedImage ReadPpm(string path, int bitDepth)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read);
 
@@ -139,23 +145,33 @@ public sealed class LibRawImageDecoder : IImageDecoder
         int width = int.Parse(ReadToken(stream));
         int height = int.Parse(ReadToken(stream));
         int maxVal = int.Parse(ReadToken(stream));
-        if (maxVal != 255)
+        bool sixteen = maxVal == 65535 && bitDepth == 16;
+        if (maxVal != 255 && !sixteen)
         {
             throw new MigeConversionException(
-                $"dcraw_emu produced a {maxVal + 1}-level PPM; only 8-bit (maxval 255) output is supported.");
+                $"dcraw_emu produced a {maxVal + 1}-level PPM; expected maxval 255" +
+                (bitDepth == 16 ? " or 65535." : "."));
         }
 
-        int pixelCount = checked(width * height * 3);
-        var pixels = new byte[pixelCount];
-        int totalRead = 0;
-        while (totalRead < pixelCount)
+        int sampleCount = checked(width * height * 3);
+        // Before the samples are allocated, so that a wrong header cannot ask for more than the file holds.
+        if (stream.Length - stream.Position < (long)sampleCount * (sixteen ? 2 : 1))
         {
-            int read = stream.Read(pixels, totalRead, pixelCount - totalRead);
-            if (read == 0) throw new MigeConversionException("dcraw_emu produced a truncated PPM file.");
-            totalRead += read;
+            throw new MigeConversionException("dcraw_emu produced a truncated PPM file.");
         }
 
-        return new DecodedImage(width, height, pixels);
+        if (!sixteen)
+        {
+            var pixels = new byte[sampleCount];
+            stream.ReadExactly(pixels);
+            return new DecodedImage(width, height, pixels);
+        }
+
+        var samples = new ushort[sampleCount];
+        stream.ReadExactly(MemoryMarshal.AsBytes(samples.AsSpan()));
+        // A PPM holds the high byte first.
+        if (BitConverter.IsLittleEndian) BinaryPrimitives.ReverseEndianness(samples, samples);
+        return new DecodedImage(width, height, samples);
     }
 
     /// <summary>

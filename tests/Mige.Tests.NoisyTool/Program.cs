@@ -70,8 +70,8 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
         return 0;
     }
 
-    // "dcraw_emu -w -Z <out> <in>"; the other tools end in "<in> <out>".
-    var (input, output) = args is ["-w", "-Z", var rawOutput, var rawInput] ? (rawInput, rawOutput) : (args[^2], args[^1]);
+    // "dcraw_emu -w [-6] -Z <out> <in>"; the other tools end in "<in> <out>".
+    var (input, output) = args is ["-w", .., "-Z", var rawOutput, var rawInput] ? (rawInput, rawOutput) : (args[^2], args[^1]);
     if (mode == "fail")
     {
         File.WriteAllText(Path.ChangeExtension(output, ".part"), "");

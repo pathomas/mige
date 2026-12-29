@@ -211,8 +211,8 @@ it; see **Install**).
 The input RAW file is
 decoded via `dcraw_emu -w -Z <out.ppm>` (a temp copy of it when the input is a
 stream or its path is not plain ASCII; camera white balance,
-default sRGB rendering, 8-bit output), and the resulting binary PPM (P6) is
-parsed directly into an RGB24 `DecodedImage`. Decoding fails with a clear
+default sRGB rendering, 8-bit output; `-6` is added for 16 bits), and the
+resulting binary PPM (P6) is parsed directly into a `DecodedImage`. Decoding fails with a clear
 `LibRawNotAvailableException`/`MigeConversionException` if `dcraw_emu` can't
 be found or exits non-zero.
 
@@ -630,15 +630,16 @@ each file written (8 for an 8-bit source).
 `--bit-depth 8|16` (every mode, default 8) sets the bits per channel. 16 means
 as many as the format holds, up to 16:
 
-| Format | `--bit-depth 16` writes, from a DNG |
+| Format | `--bit-depth 16` writes, from a DNG or camera RAW |
 |---|---|
 | `png`, `tif`/`tiff`, `jxl` | 16 bits |
 | `avif` | 12 bits, the most it holds, with one note per run |
 | `jpg`/`jpeg`, `webp`, `jpegli` | nothing: a usage error (exit 2) before any file is decoded |
 
-- **Only DNGs render at 16 bits.** Every other source (JPEG, PNG, WebP, HEIC,
-  non-DNG raws) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
-  converted, to an 8-bit file, with a note that names it.
+- **Only DNGs and camera RAW give 16 bits.** Every other source (JPEG, PNG,
+  WebP, HEIC) is decoded to 8 bits in Mige, even a 16-bit PNG. It is still
+  converted, to an 8-bit file, with a note that names it. Camera RAW is rendered
+  by `dcraw_emu` (`-6`), and its high bytes are the 8-bit render.
 - **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
   the file, else on the CPU. On the 31 golden samples the two differ by at most
   1 code of 65535, and by up to 59 on photos with develop settings.
