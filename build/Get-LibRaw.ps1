@@ -66,7 +66,7 @@ $installDir = Join-Path $repoRoot "tools\libraw\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "dcraw_emu.exe" } else { "dcraw_emu" }
 $installedExe = Join-Path $installDir $exeName
 
-if ((Test-Path $installedExe) -and -not $Force) {
+if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "dcraw_emu already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
@@ -145,9 +145,22 @@ if ($rid.StartsWith("win-")) {
         if ($LASTEXITCODE -ne 0) { throw "autoreconf failed with exit code $LASTEXITCODE" }
         # As in the Windows build, none of the optional libraries: they would
         # have to be installed on every machine that runs the tool.
-        ./configure --enable-examples --disable-static `
-            --disable-jpeg --disable-zlib --disable-lcms --disable-openmp
+        $configureArgs = @(
+            "--enable-examples", "--disable-static",
+            "--disable-jpeg", "--disable-zlib", "--disable-lcms", "--disable-openmp"
+        )
+        # Room in the file header for the run path that install_name_tool adds.
+        if ($onMac) { $configureArgs += "LDFLAGS=-Wl,-headerpad_max_install_names" }
+        ./configure @configureArgs
         if ($LASTEXITCODE -ne 0) { throw "configure failed with exit code $LASTEXITCODE" }
+
+        # A library of an earlier ref can have another version in its name; left
+        # in lib/.libs, it would be copied along.
+        make clean
+        if ($LASTEXITCODE -ne 0) { throw "make clean failed with exit code $LASTEXITCODE" }
+        foreach ($oldOutput in @("lib/.libs", "bin/.libs")) {
+            if (Test-Path $oldOutput) { Remove-Item $oldOutput -Recurse -Force }
+        }
 
         Write-Host "Building dcraw_emu (Release) ..."
         make "bin/dcraw_emu"
@@ -165,11 +178,11 @@ if ($rid.StartsWith("win-")) {
     Clear-InstallDir -InstallDir $installDir
     Copy-Item $built.FullName $installedExe -Force
     Copy-SharedLibraries -From (Join-Path $vendorDir "lib") -InstallDir $installDir
+    $libraries = @(Get-ChildItem -LiteralPath $installDir -File | Where-Object { $_.Name -like "libraw*" })
+    if (-not $libraries) { throw "Build succeeded but no libraw library was found under $vendorDir\lib." }
 
     # Make the tool look for libraw in its own folder.
     if ($onMac) {
-        $libraries = @(Get-ChildItem -LiteralPath $installDir -Filter "*.dylib" -File)
-        if (-not $libraries) { throw "Build succeeded but no libraw library was found under $vendorDir\lib." }
         install_name_tool -add_rpath "@loader_path" $installedExe
         if ($LASTEXITCODE -ne 0) { throw "install_name_tool -add_rpath failed with exit code $LASTEXITCODE" }
         foreach ($library in $libraries) {

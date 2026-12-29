@@ -162,17 +162,19 @@ foreach ($tool in $tools) {
 
     # 4. Where the libraries come from.
     if (-not $IsWindows) {
+        $bareEnv = @("-u", "LD_LIBRARY_PATH", "-u", "DYLD_LIBRARY_PATH", "-u", "DYLD_FALLBACK_LIBRARY_PATH")
         $binaries = @($exe | Where-Object { Test-Path -LiteralPath $_ }) +
             @(Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '\.(dylib|so(\.\d+)*)$' } | ForEach-Object FullName)
         foreach ($binary in $binaries) {
             if ($IsMacOS) {
                 # The first line is the path of the file itself.
-                $links = @(& otool -L $binary 2>&1 | Select-Object -Skip 1 | ForEach-Object { "$_".Trim() })
+                $links = @(& env @bareEnv otool -L $binary 2>&1 | Select-Object -Skip 1 | ForEach-Object { "$_".Trim() })
                 if ($LASTEXITCODE -ne 0) { Add-Failure $codec "otool -L failed for $binary" }
                 $bad = 'not found|build/vendor|/opt/homebrew|/usr/local'
             } else {
                 # Its exit code is 1 for a static executable, which is fine.
-                $links = @(& ldd $binary 2>&1 | ForEach-Object { "$_".Trim() })
+                $links = @(& env @bareEnv ldd $binary 2>&1 | ForEach-Object { "$_".Trim() })
+                if ($LASTEXITCODE -eq 127) { Add-Failure $codec "ldd was not found" }
                 $bad = 'not found|build/vendor'
             }
             foreach ($link in $links | Where-Object { $_ -match $bad }) {

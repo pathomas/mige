@@ -36,7 +36,7 @@ $installDir = Join-Path $repoRoot "tools\jpegxl\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "cjxl.exe" } else { "cjxl" }
 $installedExe = Join-Path $installDir $exeName
 
-if ((Test-Path $installedExe) -and -not $Force) {
+if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "cjxl already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }

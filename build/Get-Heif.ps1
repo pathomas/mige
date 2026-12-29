@@ -96,7 +96,7 @@ $installDir = Join-Path $repoRoot "tools\heif\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "heif-dec.exe" } else { "heif-dec" }
 $installedExe = Join-Path $installDir $exeName
 
-if ((Test-Path $installedExe) -and -not $Force) {
+if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "heif-dec already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
@@ -115,9 +115,10 @@ $vcpkg = Get-PinnedVcpkg -RepoRoot $repoRoot -Force:$Force
 
 # --- 2. Use vcpkg (classic mode) to build only libde265 + libpng. ---
 # An install root of its own, so that no other codec's libraries get into the
-# tool's folder.
+# tool's folder. Always started empty: vcpkg does not upgrade a port that is
+# installed, and VERSION.txt would then name a vcpkg that did not build it.
 $vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed\heif"
-if ($Force -and (Test-Path $vcpkgInstallRoot)) { Remove-Item $vcpkgInstallRoot -Recurse -Force }
+if (Test-Path $vcpkgInstallRoot) { Remove-Item $vcpkgInstallRoot -Recurse -Force }
 $overlayPorts = Join-Path $repoRoot "build\vcpkg-overlay"
 Write-Host "Installing libde265 + libpng via vcpkg ($vcpkgTriplet) ..."
 & $vcpkg.Exe install "libde265:$vcpkgTriplet" "libpng:$vcpkgTriplet" `

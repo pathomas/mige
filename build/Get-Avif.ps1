@@ -88,7 +88,7 @@ $installDir = Join-Path $repoRoot "tools\avif\$rid"
 $exeName = if ($rid.StartsWith("win-")) { "avifenc.exe" } else { "avifenc" }
 $installedExe = Join-Path $installDir $exeName
 
-if ((Test-Path $installedExe) -and -not $Force) {
+if (-not $Force -and (Test-ToolInstalled -InstalledExe $installedExe)) {
     Write-Host "avifenc already present at $installedExe (pass -Force to rebuild)."
     exit 0
 }
@@ -107,9 +107,10 @@ $vcpkg = Get-PinnedVcpkg -RepoRoot $repoRoot -Force:$Force
 
 # --- 2. Use vcpkg (classic mode) to build aom + libyuv + libpng. ---
 # An install root of its own, so that no other codec's libraries get into the
-# tool's folder.
+# tool's folder. Always started empty: vcpkg does not upgrade a port that is
+# installed, and VERSION.txt would then name a vcpkg that did not build it.
 $vcpkgInstallRoot = Join-Path $repoRoot "build\vendor\vcpkg-installed\avif"
-if ($Force -and (Test-Path $vcpkgInstallRoot)) { Remove-Item $vcpkgInstallRoot -Recurse -Force }
+if (Test-Path $vcpkgInstallRoot) { Remove-Item $vcpkgInstallRoot -Recurse -Force }
 Write-Host "Installing aom + libyuv + libpng via vcpkg ($vcpkgTriplet) ..."
 & $vcpkg.Exe install "aom:$vcpkgTriplet" "libyuv:$vcpkgTriplet" "libpng:$vcpkgTriplet" `
     "--x-install-root=$vcpkgInstallRoot" --disable-metrics

@@ -125,12 +125,27 @@ function Get-RunPathArguments {
     }
 }
 
+# True when the tool's folder is complete: Write-ToolManifest writes VERSION.txt
+# last, so an executable without it is left from an install that failed (or from
+# a script that did not write one yet).
+function Test-ToolInstalled {
+    param([Parameter(Mandatory)][string]$InstalledExe)
+
+    if (-not (Test-Path -LiteralPath $InstalledExe)) { return $false }
+    if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $InstalledExe) "VERSION.txt")) { return $true }
+    Write-Host "$InstalledExe exists without a VERSION.txt beside it, so its install is incomplete; building it again."
+    return $false
+}
+
 # Makes the folder of a tool, or empties it, so that no file of an earlier build
 # stays. Call it only after the new build has succeeded.
 function Clear-InstallDir {
     param([Parameter(Mandatory)][string]$InstallDir)
 
     if (Test-Path -LiteralPath $InstallDir) {
+        # First, so that a folder that is emptied only in part is not complete.
+        $versionFile = Join-Path $InstallDir "VERSION.txt"
+        if (Test-Path -LiteralPath $versionFile) { Remove-Item -LiteralPath $versionFile -Force }
         Get-ChildItem -LiteralPath $InstallDir -Force | Remove-Item -Recurse -Force
     } else {
         New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
