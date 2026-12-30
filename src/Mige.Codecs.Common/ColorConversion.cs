@@ -130,7 +130,7 @@ public static class ColorConversion
     internal const string TableProfile = "it is not a simple one, with a matrix and one curve";
 
     /// <summary>Leaves the numbers as they are, as sRGB, with a note that gives the reason.</summary>
-    internal static DecodedImage NotUsed(DecodedImage image, string reason, Action<string> note)
+    public static DecodedImage NotUsed(DecodedImage image, string reason, Action<string> note)
     {
         note($"colour profile not used: {reason}; the numbers are kept as they are, as sRGB");
         return image with { ColorSpace = RgbColorSpace.Srgb };

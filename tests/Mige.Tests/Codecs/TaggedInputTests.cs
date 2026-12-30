@@ -535,7 +535,7 @@ public sealed class TaggedInputTests
 
     private static Array Samples(DecodedImage image) => image.BitDepth == 16 ? image.Pixels16 : image.Pixels;
 
-    private static void AssertSame(DecodedImage expected, DecodedImage actual)
+    internal static void AssertSame(DecodedImage expected, DecodedImage actual)
     {
         Assert.Equal(expected.ToString(), actual.ToString()); // size, depth and space
         Assert.Equal(Samples(expected), Samples(actual));
@@ -563,7 +563,7 @@ public sealed class TaggedInputTests
     };
 
     // WebP without a loss, so that it has a VP8L chunk; the test makes an extended file of it.
-    private static byte[] Transparent(SKEncodedImageFormat format)
+    internal static byte[] Transparent(SKEncodedImageFormat format)
     {
         using var bitmap = new SKBitmap(new SKImageInfo(Width, Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
         for (int i = 0; i < Width * Height; i++) bitmap.SetPixel(i % Width, i / Width, new SKColor((byte)(i * 7), (byte)(i * 13), (byte)(i * 29), (byte)(i | 128)));
@@ -598,16 +598,16 @@ public sealed class TaggedInputTests
         return [0xFF, 0xE2, (byte)(length >> 8), (byte)length, .. "ICC_PROFILE\0"u8, number, count, .. piece];
     }
 
-    private static byte[] WithChunks(byte[] png, params (string Type, byte[] Data)[] chunks) =>
+    internal static byte[] WithChunks(byte[] png, params (string Type, byte[] Data)[] chunks) =>
         [.. png[..33], .. chunks.SelectMany(c => Chunk(c.Type, c.Data)), .. png[33..]];
 
-    private static (string Type, byte[] Data) Iccp(byte[] profile) => ("iCCP", [(byte)'x', 0, 0, .. Compress(profile)]);
+    internal static (string Type, byte[] Data) Iccp(byte[] profile) => ("iCCP", [(byte)'x', 0, 0, .. Compress(profile)]);
 
     private static (string Type, byte[] Data) Gama(uint value) => ("gAMA", BigEndian(value));
 
     private static (string Type, byte[] Data) Chrm(uint[] values) => ("cHRM", [.. values.SelectMany(BigEndian)]);
 
-    private static byte[] Png(int colourType, int depth, byte[] rows, int width, int height, params (string, byte[])[] chunks) => WithChunks(
+    internal static byte[] Png(int colourType, int depth, byte[] rows, int width, int height, params (string, byte[])[] chunks) => WithChunks(
     [
         0x89, .. "PNG\r\n"u8, 0x1A, (byte)'\n',
         .. Chunk("IHDR", [.. BigEndian((uint)width), .. BigEndian((uint)height), (byte)depth, (byte)colourType, 0, 0, 0]),
@@ -652,14 +652,14 @@ public sealed class TaggedInputTests
     // The sRGB profile that most programs embed has its curve as a table of 1024 numbers.
     private static byte[] SrgbTable => Table(1024, v => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4));
 
-    private static byte[] Table(int count, Func<double, double> curve) =>
+    internal static byte[] Table(int count, Func<double, double> curve) =>
     [
         .. "curv"u8, 0, 0, 0, 0, .. BigEndian((uint)count),
         .. Enumerable.Range(0, count).Select(i => (int)Math.Round(65535 * curve(i / (count - 1.0)))).SelectMany(v => new[] { (byte)(v >> 8), (byte)v }),
     ];
 
     /// <summary>A version 2 profile with the sRGB primaries, of the kind "RGB " or "GRAY". Without a curve it has only a white.</summary>
-    private static byte[] Icc(string kind, byte[]? curve)
+    internal static byte[] Icc(string kind, byte[]? curve)
     {
         var tags = new List<(string Name, byte[] Data)> { ("wtpt", Xyz(0xF6D6, 0x10000, 0xD32D)) };
         if (curve is not null && kind == "GRAY") tags.Add(("kTRC", curve));

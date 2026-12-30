@@ -91,14 +91,18 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
     if (mode is "images" or "old-images" or "main-is-thumbnail" or "cut-off-image" or "lost-image")
     {
         // As heif-dec for a file whose image items carry their PNG, in base64, as their name: one file per item that is
-        // not hidden, numbered when there are several. It stops at an image it cannot decode, here one without a name.
-        var images = new List<string>();
+        // not hidden, by their ids, numbered when there are several. It stops at an image it cannot decode, here one without a name.
+        var byId = new SortedDictionary<uint, string>();
         foreach (string item in Encoding.Latin1.GetString(File.ReadAllBytes(input)).Split("infe").Skip(1))
         {
             // Version and flags, id (2 bytes in version 2, else 4), protection index, type, name.
-            string type = item[(item[0] == 2 ? 8 : 10)..];
-            if ((item[3] & 1) == 0 && type.StartsWith("hvc1")) images.Add(type[4..type.IndexOf('\0')]);
+            int idEnd = item[0] == 2 ? 6 : 8;
+            string type = item[(idEnd + 2)..];
+            if ((item[3] & 1) != 0 || !(type.StartsWith("hvc1") || type.StartsWith("grid"))) continue;
+            byId.Add(item[4..idEnd].Aggregate(0u, (id, digit) => id << 8 | digit), type[4..type.IndexOf('\0')]);
         }
+
+        List<string> images = [.. byId.Values];
 
         if (mode == "main-is-thumbnail" && images.Count == 1)
         {

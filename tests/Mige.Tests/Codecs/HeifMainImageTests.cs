@@ -394,7 +394,7 @@ public sealed class HeifMainImageTests : IDisposable
     }
 
     /// <summary>Skipped without heif-dec and the example in the libheif checkout, both from <c>build\Get-Heif.ps1</c>.</summary>
-    private sealed class HeifExampleFactAttribute : FactAttribute
+    internal sealed class HeifExampleFactAttribute : FactAttribute
     {
         public static readonly string? Example = Find();
 

@@ -27,6 +27,9 @@ namespace Mige.Codecs.Heif;
 /// a 10-bit file is 65472, not 65535), and when 16 bits are asked for those samples are kept. Every other file gives
 /// 8 bits.</para>
 ///
+/// <para>The colours are converted here, not by <c>heif-dec</c>, from the space that the boxes of the image name
+/// (see <see cref="HeifColour"/>) or else its PNG.</para>
+///
 /// <para>Of a file with several images, the main one (its <c>pitm</c> box) is converted, with a note: a second run
 /// decodes a temporary copy in which the others are hidden, see <see cref="HeifMainImage"/>.
 /// <see cref="DecodeAll"/> gives them all, from one run.</para>
@@ -55,7 +58,8 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
     }
 
     /// <param name="diagnostics">
-    /// Receives a human-readable note when a file holds several images. Can be called from several threads at once.
+    /// Receives a human-readable note when a file holds several images, or a colour space that cannot be used.
+    /// Can be called from several threads at once.
     /// </param>
     public HeifImageDecoder(Action<string>? diagnostics) => _diagnostics = diagnostics;
 
@@ -121,7 +125,7 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
                 throw Failure(run);
             }
 
-            var image = ReadPng(outPath, context);
+            var image = ReadPng(outPath, source ?? copyPath, context);
             if (note is not null) _diagnostics?.Invoke(NotePrefix(context) + note);
             return image;
         }
@@ -132,7 +136,7 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
     }
 
     /// <inheritdoc/>
-    /// <remarks>Gives no notes. An image that heif-dec cannot decode is an error, before any image is given.</remarks>
+    /// <remarks>Gives notes about colours only. An image that heif-dec cannot decode is an error, before any image is given.</remarks>
     public int DecodeAll(Stream stream, DecodeContext context, Action<int, int, DecodedImage> onImage)
     {
         string heifDec = HeifDecLocator.Resolve();
@@ -166,7 +170,7 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
         // A method of its own, so that nothing holds the image when the next one is read.
         void GiveImage(string path, int index, int count)
         {
-            var image = ReadPng(path, context);
+            var image = ReadPng(path, source ?? copyPath, context, index, count);
             TryDelete(path);
             onImage(index, count, image);
         }
@@ -178,12 +182,47 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
         stream.CopyTo(copy);
     }
 
-    private static DecodedImage ReadPng(string path, DecodeContext context)
+    /// <summary>Reads image <paramref name="index"/> of <paramref name="count"/>, in the colour space that is wanted.</summary>
+    /// <param name="heicPath">The file that heif-dec has made the PNG from.</param>
+    private DecodedImage ReadPng(string path, string heicPath, DecodeContext context, int index = 1, int count = 1)
     {
+        HeifColour? colour = null;
+        string? problem = null;
+        try
+        {
+            using var heic = new FileStream(heicPath, FileMode.Open, FileAccess.Read);
+            colour = HeifColour.Read(heic, index, count);
+        }
+        // heif-dec has decoded the file, so this is no reason to fail.
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            problem = ex.Message;
+        }
+
         using var pngStream = new FileStream(path, FileMode.Open, FileAccess.Read);
         // heif-dec writes the pixels upright. It also copies the EXIF data, normally with the orientation reset,
         // but an orientation left in the PNG must not turn the image a second time.
-        return SkiaImageReader.Decode(pngStream, context.BitDepth, applyOrientation: false);
+        const bool applyOrientation = false;
+        if (colour is { Icc: null })
+        {
+            // Not what the PNG says: a heif-dec that writes the codes there would have them used twice.
+            var image = SkiaImageReader.Decode(pngStream, context.BitDepth, applyOrientation);
+            var (primaries, curve) = (colour.Primaries, colour.Curve);
+            var space = primaries <= byte.MaxValue && curve <= byte.MaxValue ? ColorConversion.FromCicp((byte)primaries, (byte)curve) : null;
+            return space is null
+                ? ColorConversion.NotUsed(image, $"mige does not know the nclx codes {primaries}/{curve}", Note)
+                : ColorConversion.FromTagged(image, space, context.ColorSpace, Note);
+        }
+
+        // The profile of the box is in the PNG too, unless heif-dec found it wrong. The reader must see it there,
+        // because Skia uses some profiles itself.
+        return SkiaImageReader.Decode(pngStream, context, Note, applyOrientation, image =>
+        {
+            if (problem is not null) Note($"the colour boxes of the file cannot be read: {problem}; the numbers are kept as they are, as sRGB");
+            return ColorConversion.FromIcc(image, colour?.Icc, context.ColorSpace, Note);
+        });
+
+        void Note(string text) => _diagnostics?.Invoke(NotePrefix(context) + (count > 1 ? $"image {index}: " : "") + text);
     }
 
     // Names the file, since batch mode interleaves files.

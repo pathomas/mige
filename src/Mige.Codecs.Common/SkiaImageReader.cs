@@ -18,13 +18,16 @@ public static class SkiaImageReader
     /// </summary>
     /// <param name="note">Takes a note about a colour space that cannot be used or kept, without the name of the file.</param>
     /// <param name="applyOrientation">As for <see cref="DecodeToRgb24"/>.</param>
-    public static DecodedImage Decode(Stream stream, DecodeContext context, Action<string> note, bool applyOrientation = true)
+    /// <param name="untagged">Gives the image in the space wanted when the file names none; null takes it as sRGB.</param>
+    public static DecodedImage Decode(
+        Stream stream, DecodeContext context, Action<string> note, bool applyOrientation = true, Func<DecodedImage, DecodedImage>? untagged = null)
     {
         // The colour is read first, so the stream must go back.
         using MemoryStream? copy = CopyIfForwardOnly(stream);
         stream = copy ?? stream;
 
         var (tagged, problem) = ColorTag.Read(stream, out bool tables);
+        if (tagged is not null || problem is not null) untagged = null;
         DecodedImage? image = context.BitDepth == 16 ? Png16Reader.TryDecode(stream) : null;
         if (image is null)
         {
@@ -33,6 +36,7 @@ public static class SkiaImageReader
             if (tables) (tagged, problem) = (null, null);
         }
 
+        if (untagged is not null) return untagged(image);
         return problem is null
             ? ColorConversion.FromTagged(image, tagged, context.ColorSpace, note)
             : ColorConversion.NotUsed(image, problem, note);
