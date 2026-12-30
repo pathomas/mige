@@ -8,6 +8,7 @@ using Mige.Core;
 using Mige.Tests.Cli;
 using Mige.Tests.Dng;
 using Mige.Tests.Support;
+using SkiaSharp;
 using static Mige.Tests.Support.TiffPart;
 
 namespace Mige.Tests.Codecs;
@@ -127,12 +128,6 @@ public sealed class TiffInputTests : IDisposable
             part.Set(278, Short, 3).Set(Planar, Short, planar ? 2 : 1);
             byte[] file = TiffFiles.Build(big, bigTiff, part);
 
-            if (big && bigTiff)
-            {
-                AssertRefused(file, "BigTIFF", "big-endian");
-                continue;
-            }
-
             Assert.Equal((width, height), (Decode(file).Width, Decode(file).Height));
             AssertPixels(samples, bits, Decode(file));
             DecodedImage deep = Decode(file, 16);
@@ -204,28 +199,14 @@ public sealed class TiffInputTests : IDisposable
     }
 
     [Theory]
-    [InlineData(Compression.CCITTFAX3, 0)]
-    [InlineData(Compression.CCITTFAX3, 1)] // with rows that refer to the one above
-    [InlineData(Compression.CCITTFAX4, 0)]
-    public void Fax_compressions_are_exact(Compression compression, int options)
+    [InlineData(Compression.CCITTRLE)]
+    [InlineData(Compression.CCITTFAX3)]
+    [InlineData(Compression.CCITTFAX4)]
+    [InlineData(Compression.CCITTRLEW)]
+    public void Fax_compressions_are_refused_by_name(Compression compression)
     {
-        const int width = 77, height = 50;
-        ushort[] samples = [.. Enumerable.Range(0, width * height).Select(i => (ushort)((i % width / 9 + i / width / 6) % 2))];
-        foreach (int tile in new[] { 0, 32 })
-        {
-            foreach (var photometric in new[] { Photometric.MINISWHITE, Photometric.MINISBLACK })
-            {
-                foreach (FillOrder order in Enum.GetValues<FillOrder>())
-                {
-                    byte[] file = TiffFiles.Compressed(width, height, 1, 1, samples, compression, photometric, tile: tile, rowsPerStrip: 20, more: tiff =>
-                    {
-                        tiff.SetField(TiffTag.FILLORDER, order);
-                        if (options != 0) tiff.SetField(TiffTag.GROUP3OPTIONS, (Group3Opt)options);
-                    });
-                    Assert.Equal(Grey(samples.Select(s => (byte)((s == 1) == (photometric == Photometric.MINISBLACK) ? 255 : 0))), Decode(file).Pixels);
-                }
-            }
-        }
+        ushort[] samples = [.. Enumerable.Range(0, 77 * 50).Select(i => (ushort)(i / 9 % 2))];
+        AssertRefused(TiffFiles.Compressed(77, 50, 1, 1, samples, compression, Photometric.MINISWHITE), "CCITT fax compression is not supported");
     }
 
     [Fact]
@@ -234,6 +215,106 @@ public sealed class TiffInputTests : IDisposable
         TiffPart part = TiffPart.Picture(8, 1, 1, 1, Black, [0b0000_1011]).Set(266, Short, 2);
         Assert.Equal(Grey([255, 255, 0, 255, 0, 0, 0, 0]), Decode(TiffFiles.Build(part)).Pixels);
     }
+
+    [Theory]
+    [InlineData(5, 0)]
+    [InlineData(5, 16)]
+    [InlineData(7, 0)]
+    [InlineData(8, 0)]
+    [InlineData(8, 16)]
+    [InlineData(32773, 0)]
+    public void Compressed_data_with_reversed_bits_is_read(int compression, int tile)
+    {
+        TiffPart part = Packed(compression, 8, 3, Rgb, tile);
+        DecodedImage expected = Decode(TiffFiles.Build(part));
+        part.Set(266, Short, 2);
+        // The bits of a JPEG are never reversed, whatever the tag says.
+        if (compression != 7)
+        {
+            foreach (byte[] unit in part.Units)
+            {
+                for (int i = 0; i < unit.Length; i++) unit[i] = (byte)Enumerable.Range(0, 8).Sum(bit => (unit[i] >> bit & 1) << (7 - bit));
+            }
+        }
+
+        TaggedInputTests.AssertSame(expected, Decode(TiffFiles.Build(part)));
+    }
+
+    // ---- LZW ----
+
+    [Theory]
+    [InlineData(200)] // codes of 9 bits only
+    [InlineData(254), InlineData(255), InlineData(256)] // the first of 10 bits
+    [InlineData(766), InlineData(767), InlineData(768)] // 11
+    [InlineData(1790), InlineData(1791), InlineData(1792)] // 12
+    [InlineData(3836), InlineData(3837), InlineData(3838), InlineData(3839)] // the table is full
+    [InlineData(30000)] // several tables
+    public void Lzw_codes_of_all_lengths_are_read(int width)
+    {
+        ushort[] random = Random(width, 8), one = new ushort[width * 50];
+        AssertPixels([.. random.SelectMany(v => new[] { v, v, v })], 8, Decode(TiffFiles.Compressed(width, 1, 1, 8, random, Compression.LZW, Photometric.MINISBLACK)));
+        // One value makes the longest strings, and codes that are used before they are complete.
+        Array.Fill(one, (ushort)77);
+        Assert.All(Decode(TiffFiles.Compressed(width, 50, 1, 8, one, Compression.LZW, Photometric.MINISBLACK, rowsPerStrip: 50)).Pixels, v => Assert.Equal(77, v));
+    }
+
+    /// <summary>Codes with their highest bit first. The width of each grows as the table of the reader does.</summary>
+    private static TiffPart LzwCodes(int width, params int[] codes)
+    {
+        var bits = new List<bool>();
+        int next = 258, size = 9;
+        bool first = true;
+        foreach (int code in codes)
+        {
+            for (int i = size - 1; i >= 0; i--) bits.Add((code >> i & 1) != 0);
+            if (code == 256) (next, size, first) = (258, 9, true);
+            else if (first) first = false;
+            else if (next < 4096 && ++next >= (1 << size) - 1 && size < 12) size++;
+        }
+
+        byte[] packed = [.. bits.Chunk(8).Select(b => (byte)b.Select((bit, i) => bit ? 128 >> i : 0).Sum())];
+        return TiffPart.Picture(width, 1, 8, 1, Black, packed).Set(259, Short, 5);
+    }
+
+    [Fact]
+    public void Each_lzw_code_is_checked()
+    {
+        byte[] Read(int width, params int[] codes) => Decode(TiffFiles.Build(LzwCodes(width, codes))).Pixels;
+        Assert.Equal(Grey([10, 200, 10, 200, 10]), Read(5, 256, 10, 200, 258, 10, 257));
+        Assert.Equal(Grey([10, 200, 10, 200, 10]), Read(5, 10, 200, 258, 10)); // no clear code at the start, none for the end
+        Assert.Equal(Grey([10, 10, 10, 10, 10, 10]), Read(6, 256, 10, 258, 259)); // each code is the one that is being made
+        Assert.Equal(Grey([10, 20]), Read(2, 256, 256, 10, 256, 256, 20));
+        Assert.Equal(Grey([10, 10, 10]), Read(3, 256, 10, 258, 259)); // the last string is longer than the strip
+        // A full table without a clear code: nothing is added any more.
+        int[] many = [.. Enumerable.Range(0, 5000).Select(i => i % 251)];
+        Assert.Equal(Grey([.. many.Select(v => (byte)v), 250, 0]), Read(5002, [256, .. many, 258 + 250]));
+
+        foreach (int[] codes in new int[][]
+        {
+            [256, 258], [256, 10, 259], [256, 10, 300], [256, 10, 20, 260], [256, 10, 256, 258], [258], [256, 257], [256, 10, 257, 10], [256, 256], [256, 10],
+        })
+        {
+            AssertRefused(TiffFiles.Build(LzwCodes(9, codes)), Damaged);
+        }
+    }
+
+    [Fact]
+    public void Lzw_data_that_ends_early_is_refused_at_every_cut()
+    {
+        ushort[] samples = Random(6000, 8);
+        byte[] file = TiffFiles.Compressed(6000, 1, 1, 8, samples, Compression.LZW, Photometric.MINISBLACK);
+        using var tiff = Tiff.ClientOpen("test", "r", new MemoryStream(file), new TiffStream());
+        byte[] data = new byte[tiff.RawStripSize(0)];
+        tiff.ReadRawStrip(0, data, 0, data.Length);
+        for (int cut = 0; cut < data.Length; cut++)
+        {
+            TiffPart part = TiffPart.Picture(6000, 1, 8, 1, Black, data[..cut]).Set(259, Short, 5);
+            if (cut < data.Length - 2) Assert.Throws<MigeConversionException>(() => new TiffImageDecoder().Decode(new MemoryStream(TiffFiles.Build(part))));
+            else AssertPixels([.. samples.SelectMany(v => new[] { v, v, v })], 8, Decode(TiffFiles.Build(part))); // only the code for the end is missing
+        }
+    }
+
+    // ---- JPEG ----
 
     [Theory]
     [InlineData(Photometric.RGB, false, 0)]
@@ -264,6 +345,257 @@ public sealed class TiffInputTests : IDisposable
         Assert.Equal((width, height, 8), (image.Width, image.Height, image.BitDepth));
         byte[] expected = channels == 1 ? Grey(samples.Select(s => (byte)s)) : [.. samples.Select(s => (byte)s)];
         Assert.InRange(expected.Zip(image.Pixels, (e, a) => Math.Abs(e - a)).Max(), 0, 3);
+    }
+
+    /// <summary>Strips or tiles of a smooth picture as JPEGs, from the writer of LibTiff.NET with the tables apart, or whole ones from Skia.</summary>
+    private static byte[] Subsampled(int across, int down, int quality, int tile, bool skia, int width, int height)
+    {
+        ushort[] samples = Smooth(width, height, 3);
+        if (!skia)
+        {
+            return TiffFiles.Compressed(width, height, 3, 8, samples, Compression.JPEG, Photometric.YCBCR, tile: tile, rowsPerStrip: 16, more: tiff =>
+            {
+                tiff.SetField(TiffTag.JPEGQUALITY, quality);
+                tiff.SetField(TiffTag.JPEGCOLORMODE, JpegColorMode.RGB);
+                tiff.SetField(TiffTag.YCBCRSUBSAMPLING, across, down);
+            });
+        }
+
+        var units = new List<byte[]>();
+        int unitWidth = tile > 0 ? tile : width, unitHeight = tile > 0 ? tile : 16;
+        for (int top = 0; top < height; top += unitHeight)
+        {
+            for (int left = 0; left < width; left += unitWidth)
+            {
+                using var bitmap = new SKBitmap(new SKImageInfo(unitWidth, tile > 0 ? tile : Math.Min(16, height - top), SKColorType.Rgba8888, SKAlphaType.Opaque));
+                byte At(int x, int y, int c) => (byte)samples[(Math.Min(top + y, height - 1) * width + Math.Min(left + x, width - 1)) * 3 + c];
+                for (int i = 0; i < bitmap.Width * bitmap.Height; i++)
+                {
+                    int x = i % bitmap.Width, y = i / bitmap.Width;
+                    bitmap.SetPixel(x, y, new SKColor(At(x, y, 0), At(x, y, 1), At(x, y, 2)));
+                }
+
+                var sampling = across == 1 ? SKJpegEncoderDownsample.Downsample444 : down == 1 ? SKJpegEncoderDownsample.Downsample422 : SKJpegEncoderDownsample.Downsample420;
+                using var file = new MemoryStream();
+                using (var to = new SKManagedWStream(file))
+                using (SKPixmap pixels = bitmap.PeekPixels())
+                {
+                    Assert.True(pixels.Encode(to, new SKJpegEncoderOptions(quality, sampling, SKJpegEncoderAlphaOption.Ignore)));
+                }
+
+                units.Add(file.ToArray());
+            }
+        }
+
+        TiffPart part = TiffPart.Picture(width, height, 8, 3, YCbCr, [.. units]).Set(259, Short, 7).Set(278, Long, 16).Set(530, Short, across, down);
+        return TiffFiles.Build(tile > 0 ? part.Set(278, Long).Set(322, Long, tile).Set(323, Long, tile) : part);
+    }
+
+    [Theory]
+    [InlineData(1, 1, false), InlineData(2, 2, false), InlineData(1, 1, true), InlineData(2, 1, true), InlineData(2, 2, true)]
+    public void A_jpeg_is_as_LibTiff_reads_it(int across, int down, bool skia)
+    {
+        // Smooth, without sharp edges: there the two make the colours between two samples differently.
+        const int width = 101, height = 75;
+        foreach (int quality in new[] { 60, 100 })
+        {
+            foreach (int tile in new[] { 0, 32 })
+            {
+                byte[] file = Subsampled(across, down, quality, tile, skia, width, height);
+                using var reader = Tiff.ClientOpen("test", "r", new MemoryStream(file), new TiffStream());
+                Assert.Equal(!skia, reader.GetField(TiffTag.JPEGTABLES) is not null);
+                int[] raster = new int[width * height];
+                Assert.True(reader.ReadRGBAImageOriented(width, height, raster, BitMiracle.LibTiff.Classic.Orientation.TOPLEFT));
+                byte[] expected = [.. raster.SelectMany(p => new[] { (byte)Tiff.GetR(p), (byte)Tiff.GetG(p), (byte)Tiff.GetB(p) })];
+                Assert.InRange(expected.Zip(Decode(file).Pixels, (e, a) => Math.Abs(e - a)).Max(), 0, 3);
+            }
+        }
+    }
+
+    private static TiffPart JpegPart(FlatJpeg jpeg, int photometric, byte[]? data = null) =>
+        TiffPart.Picture(jpeg.Width, jpeg.Height, 8, jpeg.Components.Length, photometric, data ?? jpeg.Make()).Set(259, Short, 7);
+
+    private static readonly (byte, int, int)[] Three = [(1, 1, 1), (2, 1, 1), (3, 1, 1)];
+
+    /// <summary>The pixels of a <see cref="FlatJpeg"/> without subsampling, as they are stored.</summary>
+    private static byte[] Stored(FlatJpeg jpeg) =>
+        [.. from y in Enumerable.Range(0, jpeg.Height) from x in Enumerable.Range(0, jpeg.Width) from c in Enumerable.Range(0, jpeg.Components.Length)
+            select jpeg.Value(c, x / 8, y / 8)];
+
+    [Fact]
+    public void The_tag_and_not_the_jpeg_says_which_colours_it_has()
+    {
+        foreach (string names in new[] { "\u0001\u0002\u0003", "\0\u0001\u0002", "RGB", "YCc", "\u0005\u0005\u0005" })
+        {
+            foreach (byte[] first in new byte[][] { [], FlatJpeg.Jfif, FlatJpeg.Adobe(0), FlatJpeg.Adobe(1), FlatJpeg.Adobe(2), [.. FlatJpeg.Jfif, .. FlatJpeg.Adobe(0)] })
+            {
+                var jpeg = new FlatJpeg(20, 9, [.. names.Select(name => ((byte)name, 1, 1))]) { First = first };
+                byte[] stored = Stored(jpeg);
+                Assert.Equal(stored, Decode(TiffFiles.Build(JpegPart(jpeg, Rgb))).Pixels);
+
+                byte[] expected = [.. stored.Chunk(3).SelectMany(p => new[]
+                {
+                    p[0] + 1.402 * (p[2] - 128), p[0] - 0.344136 * (p[1] - 128) - 0.714136 * (p[2] - 128), p[0] + 1.772 * (p[1] - 128),
+                }.Select(v => (byte)Math.Clamp(Math.Round(v), 0, 255)))];
+                byte[] actual = Decode(TiffFiles.Build(JpegPart(jpeg, YCbCr))).Pixels;
+                Assert.InRange(expected.Zip(actual, (e, a) => Math.Abs(e - a)).Max(), 0, 1);
+
+                // The same with the marker in the common tables.
+                byte[] tables = [0xFF, 0xD8, .. first, .. FlatJpeg.Tables, 0xFF, 0xD9];
+                Assert.Equal(actual, Decode(TiffFiles.Build(JpegPart(jpeg, YCbCr, (jpeg with { First = [] }).Make(tables: false)).Set(JpegTables, tables))).Pixels);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_jpeg_in_planes_or_scans_is_read()
+    {
+        var jpeg = new FlatJpeg(30, 21, Three);
+        Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(JpegPart(jpeg with { Apart = true, Restart = 2 }, Rgb))).Pixels);
+
+        byte[][] planes = [.. Enumerable.Range(0, 3).Select(c => new FlatJpeg(30, 21, (1, 1, 1)) { Value = (_, x, y) => jpeg.Value(c, x, y) }.Make())];
+        TiffPart Planes(int photometric) => TiffPart.Picture(30, 21, 8, 3, photometric, planes).Set(259, Short, 7).Set(278, Long, 21).Set(Planar, Short, 2);
+        Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(Planes(Rgb))).Pixels);
+        byte[] expected = Decode(TiffFiles.Build(JpegPart(jpeg, YCbCr))).Pixels;
+        Assert.InRange(expected.Zip(Decode(TiffFiles.Build(Planes(YCbCr).Set(530, Short, 1, 1))).Pixels, (e, a) => Math.Abs(e - a)).Max(), 0, 1);
+
+        var grey = new FlatJpeg(30, 21, (1, 2, 2)); // the factors mean nothing for one component
+        Assert.Equal(Grey(Stored(grey)), Decode(TiffFiles.Build(JpegPart(grey, Black))).Pixels);
+    }
+
+    [Theory]
+    [InlineData(0, false, 1)]
+    [InlineData(1, false, 1)]
+    [InlineData(3, false, 1)]
+    [InlineData(2, true, 1)]
+    [InlineData(0, false, 2)]
+    [InlineData(2, false, 2)]
+    public void A_jpeg_that_is_cut_is_never_half_a_picture(int restart, bool apart, int subsampling)
+    {
+        var jpeg = new FlatJpeg(90, 41, (1, subsampling, subsampling), (2, 1, 1), (3, 1, 1)) { Restart = restart, Apart = apart };
+        byte[] data = jpeg.Make();
+        byte[]? Try(byte[] cut)
+        {
+            try
+            {
+                return new TiffImageDecoder().Decode(new MemoryStream(TiffFiles.Build(JpegPart(jpeg, YCbCr, cut)))).Pixels;
+            }
+            catch (MigeConversionException)
+            {
+                return null;
+            }
+        }
+
+        byte[] whole = Try(data)!;
+        Assert.NotNull(whole);
+        for (int cut = 0; cut < data.Length; cut++)
+        {
+            Assert.Null(Try(data[..cut])); // as it is
+            if (cut < data.Length - 2) Assert.Null(Try([.. data[..cut], 0xFF, 0xD9])); // with an end that a program has added
+            Assert.Null(Try([.. data[..cut], .. new byte[data.Length - cut]])); // written in part, on a disk
+        }
+
+        // A hole in the middle: what remains is a good JPEG with too few blocks, or with the wrong ones.
+        int[] marks = [.. Enumerable.Range(0, data.Length - 1).Where(i => data[i] == 0xFF && data[i + 1] is >= 0xD0 and <= 0xD7)];
+        Assert.Equal(restart > 0, marks.Length > 0);
+        for (int i = 0; i + 1 < marks.Length; i++) Assert.Null(Try([.. data[..marks[i]], .. data[marks[i + 1]..]]));
+        // Blocks behind the last one.
+        Assert.Null(Try([.. data[..^2], 0x12, 0x34, 0xFF, 0xD9]));
+        // Fill bytes before a marker are allowed.
+        Assert.Equal(whole, Try([.. data[..^2], 0xFF, 0xFF, 0xFF, 0xD9]));
+    }
+
+    // Skia calls nearly all of these a success, with a grey rest.
+    [Theory]
+    [InlineData(1, 1), InlineData(2, 1), InlineData(2, 2)]
+    public void A_cut_jpeg_with_an_end_is_refused(int across, int down)
+    {
+        const int width = 37, height = 16;
+        byte[] file = Subsampled(across, down, 95, 0, skia: true, width, height);
+        int start = 8, size = file.AsSpan().LastIndexOf((ReadOnlySpan<byte>)[0xFF, 0xD9]) + 2 - start;
+        byte[] data = file.AsSpan(start, size).ToArray(), whole = Decode(file).Pixels;
+        int kept = 0;
+        for (int cut = 0; cut < size - 2; cut++)
+        {
+            byte[] changed = TiffFiles.Build(TiffPart.Picture(width, height, 8, 3, YCbCr, [.. data[..cut], 0xFF, 0xD9]).Set(259, Short, 7));
+            try
+            {
+                Assert.Equal(whole, new TiffImageDecoder().Decode(new MemoryStream(changed)).Pixels);
+                kept++;
+            }
+            catch (MigeConversionException)
+            {
+            }
+        }
+
+        Assert.InRange(kept, 0, 1); // the last byte can be without a needed bit
+    }
+
+    [Fact]
+    public void A_jpeg_that_does_not_fit_is_refused_before_it_is_decoded()
+    {
+        var good = new FlatJpeg(30, 21, Three);
+        void Refused(FlatJpeg jpeg, params string[] words) => AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, jpeg.Make())), words);
+        // The blocks of the good one, and a header that says something else.
+        byte[] Changed(int offset, params byte[] values)
+        {
+            byte[] data = good.Make();
+            values.CopyTo(data, data.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xC0]) + offset);
+            return data;
+        }
+
+        AssertCheap(() =>
+        {
+            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, Changed(5, 0xFF, 0xDC, 0xFF, 0xDC))), Damaged, "65500x65500");
+            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, Changed(5, 0, 0))), Damaged); // the height is to come later
+            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, Changed(11, 0x55))), Damaged); // the factors
+            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, Changed(11, 0x01))), Damaged);
+            Refused(good with { Width = 29 }, Damaged);
+            Refused(good with { Width = 31 }, Damaged);
+            Refused(good with { Height = 20 }, Damaged);
+            Refused(good with { Height = 22 }, Damaged);
+            Refused(new FlatJpeg(30, 21, (1, 1, 1)), Damaged);
+            Refused(new FlatJpeg(30, 21, [.. Three, (4, 1, 1)]), Damaged);
+            Refused(good with { Precision = 12 }, "12 bits");
+            Refused(good with { Frame = 0xC2 }, "progressive JPEG is not supported");
+            Refused(good with { Frame = 0xC9 }, "arithmetic", "not supported");
+            Refused(good with { Frame = 0xC3 }, "lossless JPEG", "not supported");
+            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, good.Make(tables: false))), Damaged);
+            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, [])), Damaged);
+            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb).Set(JpegTables, Short, 1)), Damaged);
+        });
+        AssertRefused(TiffFiles.Build(JpegPart(new FlatJpeg(30, 21, [.. Three, (4, 1, 1)]), Rgb)), "JPEG", "4 samples");
+
+        // Some writers give the last strip its full height.
+        var strip = new FlatJpeg(30, 16, Three);
+        TiffPart two = TiffPart.Picture(30, 21, 8, 3, Rgb, strip.Make(), strip.Make()).Set(259, Short, 7).Set(278, Long, 16);
+        byte[] stored = Stored(strip);
+        Assert.Equal([.. stored, .. stored[..(5 * 90)]], Decode(TiffFiles.Build(two)).Pixels);
+        // But not another one.
+        AssertRefused(TiffFiles.Build(TiffPart.Picture(30, 21, 8, 3, Rgb, good.Make(), strip.Make()).Set(259, Short, 7).Set(278, Long, 16)), Damaged);
+    }
+
+    [Fact]
+    public void Long_tables_for_many_jpeg_strips_are_read_once()
+    {
+        const int count = 5000;
+        var jpeg = new FlatJpeg(1, 1, (1, 1, 1));
+        byte[] data = jpeg.Make(tables: false);
+        TiffPart part = TiffPart.Picture(1, count, 8, 1, Black, data).Set(259, Short, 7).Set(278, Long, 1);
+        part.Set(273, Long, [.. Enumerable.Repeat(8L, count)]).Set(279, Long, [.. Enumerable.Repeat((long)data.Length, count)]);
+        part.Set(JpegTables, [0xFF, 0xD8, .. Enumerable.Repeat(FlatJpeg.Tables, 3000).SelectMany(t => t), 0xFF, 0xD9]);
+        byte[] file = TiffFiles.Build(part);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.All(Decode(file).Pixels, v => Assert.Equal(40, v));
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 10);
+    }
+
+    [Fact]
+    public void Mige_does_not_use_LibTiff()
+    {
+        string[] files = Directory.GetFiles(AppContext.BaseDirectory, "Mige.*.dll").Where(f => !f.EndsWith("Mige.Tests.dll", StringComparison.Ordinal)).ToArray();
+        Assert.Contains(files, f => f.EndsWith("Mige.Codecs.Common.dll", StringComparison.Ordinal));
+        Assert.All(files, f => Assert.DoesNotContain(System.Reflection.Assembly.LoadFrom(f).GetReferencedAssemblies(), name => name.Name!.Contains("LibTiff", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>Changes two SHORTs of a tag in a little-endian file.</summary>
@@ -304,14 +636,14 @@ public sealed class TiffInputTests : IDisposable
     }
 
     [Fact]
-    public void Old_style_lzw_is_read()
+    public void Old_style_lzw_is_refused_by_name()
     {
         // The codes start with their lowest bit: clear, the four samples, end.
         int[] codes = [256, 10, 200, 30, 40, 257];
         byte[] packed = new byte[7];
         for (int bit = 0; bit < codes.Length * 9; bit++) packed[bit / 8] |= (byte)((codes[bit / 9] >> (bit % 9) & 1) << (bit % 8));
         TiffPart part = TiffPart.Picture(4, 1, 8, 1, Black, packed).Set(259, Short, 5);
-        Assert.Equal(Grey([10, 200, 30, 40]), Decode(TiffFiles.Build(part)).Pixels);
+        AssertRefused(TiffFiles.Build(part), "old-style LZW", "not supported");
     }
 
     [Fact]
@@ -574,7 +906,7 @@ public sealed class TiffInputTests : IDisposable
         Refused(Part().Set(SampleFormat, Short, 1, 3, 1), "floating point");
         Refused(Part().Set(SampleFormat, Short, 5, 5, 5), "sample format 5");
         Refused(Part().Set(Planar, Short, 3), "planar configuration 3");
-        foreach (var (code, name) in new[] { (2, ""), (6, "old-style JPEG"), (34712, "JPEG 2000"), (34887, "LERC"), (50000, "Zstandard"), (50001, "WebP"), (50002, "JPEG XL"), (61000, "") })
+        foreach (var (code, name) in new[] { (6, "old-style JPEG"), (34712, "JPEG 2000"), (34887, "LERC"), (50000, "Zstandard"), (50001, "WebP"), (50002, "JPEG XL"), (61000, "") })
         {
             Refused(Part().Set(259, Short, code), $"compression {code}", name);
         }
@@ -585,7 +917,6 @@ public sealed class TiffInputTests : IDisposable
         // Without a JPEG only YCbCr with all its samples is read; 2x2 is what it means when the tag is missing.
         Refused(Part().Set(262, Short, YCbCr), "YCbCr", "subsampl");
         Refused(Part().Set(262, Short, YCbCr).Set(530, Short, 2, 1), "YCbCr", "subsampl");
-        Refused(TiffPart.Picture(2, 2, 8, 1, Black, new byte[4]).Set(259, Short, 4), "fax", "1 bit");
     }
 
     [Theory]
@@ -657,8 +988,6 @@ public sealed class TiffInputTests : IDisposable
             AssertRefused(TiffFiles.Build(Huge(compression, 8, 3, Rgb, 10, 10).Set(279, Long, int.MaxValue)), Damaged);
         }
 
-        AssertRefused(TiffFiles.Build(Huge(4, 1, 1, White)), Damaged);
-        AssertRefused(TiffFiles.Build(Huge(4, 1, 1, White, 2_000_000_000, 1)));
         // An IFD, a tag and a list of images that go on for ever.
         AssertRefused([.. "II+\0"u8, 8, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x7F, .. new byte[50]], Damaged);
         AssertRefused(TiffFiles.Build(Flat(1).Set(259, Short, 5).Set(JpegTables, Undefined, 1)).Replace([91, 1, 7, 0, 1, 0, 0, 0], [91, 1, 7, 0, 255, 255, 255, 127]), Damaged);
@@ -796,7 +1125,7 @@ public sealed class TiffInputTests : IDisposable
     private static TiffPart Packed(int compression, int bits, int channels, int photometric, int tile = 0)
     {
         const int width = 24, height = 20, rows = 8;
-        ushort[] samples = bits == 1 ? [.. Enumerable.Range(0, width * height).Select(i => (ushort)(i / 5 % 2))] : Smooth(width, height, channels);
+        ushort[] samples = Smooth(width, height, channels);
         byte[] file = TiffFiles.Compressed(width, height, channels, bits, samples, (Compression)compression, (Photometric)photometric, tile: tile, rowsPerStrip: rows);
         using var tiff = Tiff.ClientOpen("test", "r", new MemoryStream(file), new TiffStream());
         byte[][] units = [.. Enumerable.Range(0, tile > 0 ? tiff.NumberOfTiles() : tiff.NumberOfStrips()).Select(i =>
@@ -814,19 +1143,17 @@ public sealed class TiffInputTests : IDisposable
     public static TheoryData<int, int, ushort, long[]> Oddities()
     {
         var data = new TheoryData<int, int, ushort, long[]>();
-        foreach (int compression in new[] { 3, 4, 5, 7, 8, 32773 })
+        foreach (int compression in new[] { 5, 7, 8, 32773 })
         {
             if (compression is not (5 or 8)) data.Add(compression, Short, 317, [1]); // Predictor
             else data.Add(compression, Long, 317, [1]);
-            if (compression != 3) data.Add(compression, Long, 292, [0]); // T4Options
-            if (compression != 4) data.Add(compression, Long, 293, [0]); // T6Options
             if (compression != 7) data.Add(compression, Undefined, JpegTables, [1, 2, 3, 4, 5, 6]);
             data.Add(compression, Short, ColorMap, [1, 2, 3, 4, 5]);
             data.Add(compression, Long, Planar, [1]);
             data.Add(compression, Long, 266, [1]); // FillOrder
             data.Add(compression, Short, 530, [2, 2]);
             data.Add(compression, 0, 273, []);
-            data.Add(compression, Short, 258, compression is 3 or 4 ? [1, 1] : [8, 8, 8, 8]);
+            data.Add(compression, Short, 258, [8, 8, 8, 8]);
         }
 
         return data;
@@ -835,9 +1162,8 @@ public sealed class TiffInputTests : IDisposable
     [Theory, MemberData(nameof(Oddities))]
     public void A_tag_that_the_picture_does_not_need_does_no_harm(int compression, int type, ushort tag, long[] values)
     {
-        bool fax = compression is 3 or 4;
-        TiffPart Part() => Packed(compression, fax ? 1 : 8, fax ? 1 : 3, fax ? White : Rgb);
-        byte[] expected = fax ? Grey(Enumerable.Range(0, 480).Select(i => (byte)(i / 5 % 2 == 1 ? 0 : 255))) : [.. Smooth(24, 20, 3).Select(s => (byte)s)];
+        TiffPart Part() => Packed(compression, 8, 3, Rgb);
+        byte[] expected = [.. Smooth(24, 20, 3).Select(s => (byte)s)];
         DecodedImage plain = Decode(TiffFiles.Build(Part()));
         if (compression == 7) Assert.InRange(expected.Zip(plain.Pixels, (e, a) => Math.Abs(e - a)).Max(), 0, 12);
         else Assert.Equal(expected, plain.Pixels);
@@ -878,8 +1204,6 @@ public sealed class TiffInputTests : IDisposable
     }
 
     [Theory]
-    [InlineData(4, 0)]
-    [InlineData(4, 16)]
     [InlineData(5, 0)]
     [InlineData(5, 16)]
     [InlineData(7, 0)]
@@ -889,8 +1213,7 @@ public sealed class TiffInputTests : IDisposable
     public void Data_after_the_first_5_gigabytes_is_read(int compression, int tile)
     {
         const long far = 5L << 30;
-        bool fax = compression == 4;
-        TiffPart part = Packed(compression, fax ? 1 : 8, fax ? 1 : 3, fax ? White : Rgb, tile);
+        TiffPart part = Packed(compression, 8, 3, Rgb, tile);
         DecodedImage expected = Decode(TiffFiles.Build(part));
 
         long next = far;
@@ -903,6 +1226,8 @@ public sealed class TiffInputTests : IDisposable
 
     [Theory]
     [InlineData(32773)]
+    [InlineData(5)]
+    [InlineData(7)]
     [InlineData(8)]
     public void Strips_that_share_much_data_are_refused_quickly(int compression)
     {
@@ -913,6 +1238,8 @@ public sealed class TiffInputTests : IDisposable
         {
             // Good data for one pixel, and much behind it.
             if (compression == 32773) packed.Write([0, 77]);
+            else if (compression == 5) packed.Write([0x80, 0x13, 0x40]); // clear, 77
+            else if (compression == 7) packed.Write(new FlatJpeg(1, 1, (1, 1, 1)).Make());
             else using (var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, leaveOpen: true)) zlib.WriteByte(77);
         }
 
@@ -922,14 +1249,23 @@ public sealed class TiffInputTests : IDisposable
         AssertCheap(() => AssertRefused(file, Damaged, "share"));
     }
 
-    [Fact]
-    public void The_most_that_strips_can_share_is_read_quickly()
+    [Theory]
+    [InlineData(32773)]
+    [InlineData(5)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void The_most_that_strips_can_share_is_read_quickly(int compression)
     {
         // One pixel each, and 1000 bytes that say it.
-        const int count = 200_000;
-        byte[] data = new byte[1000];
-        data[1] = 77;
-        TiffPart part = TiffPart.Picture(1, count, 8, 1, Black, data).Set(259, Short, 32773).Set(278, Long, 1);
+        int count = compression == 7 ? 50_000 : 200_000;
+        using var packed = new MemoryStream();
+        if (compression == 32773) packed.Write([0, 77]);
+        else if (compression == 5) packed.Write([0x80, 0x13, 0x40]); // clear, 77
+        else if (compression == 7) packed.Write(new FlatJpeg(1, 1, (1, 1, 1)) { Value = (_, _, _) => 77 }.Make());
+        else using (var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, leaveOpen: true)) zlib.WriteByte(77);
+        byte[] data = packed.ToArray();
+        Array.Resize(ref data, 1000);
+        TiffPart part = TiffPart.Picture(1, count, 8, 1, Black, data).Set(259, Short, compression).Set(278, Long, 1);
         part.Set(273, Long, [.. Enumerable.Repeat(8L, count)]).Set(279, Long, [.. Enumerable.Repeat(1000L, count)]);
         byte[] file = TiffFiles.Build(part);
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -970,7 +1306,7 @@ public sealed class TiffInputTests : IDisposable
     [Fact]
     public void A_predictor_of_another_type_is_still_used()
     {
-        // 10, and then the differences; as codes of old-style LZW a file by hand would be long, so Deflate.
+        // 10, and then the differences.
         using var packed = new MemoryStream();
         using (var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, leaveOpen: true)) zlib.Write([10, 5, 5, 250]);
         TiffPart part = TiffPart.Picture(4, 1, 8, 1, Black, packed.ToArray()).Set(259, Short, 8).Set(317, Long, 2);
@@ -1056,14 +1392,15 @@ public sealed class TiffInputTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_large_picture_in_one_strip_takes_no_third_copy(bool compressed)
+    [InlineData(Compression.NONE)]
+    [InlineData(Compression.ADOBE_DEFLATE)]
+    [InlineData(Compression.LZW)]
+    public void A_large_picture_in_one_strip_takes_no_third_copy(Compression compression)
     {
         const int width = 2000, height = 2000; // 24 MB
         ushort[] samples = Random(width * height * 3, 16);
-        byte[] file = compressed
-            ? TiffFiles.Compressed(width, height, 3, 16, samples, Compression.ADOBE_DEFLATE, Photometric.RGB, rowsPerStrip: height)
+        byte[] file = compression != Compression.NONE
+            ? TiffFiles.Compressed(width, height, 3, 16, samples, compression, Photometric.RGB, rowsPerStrip: height)
             : new TiffImageEncoder().Encode(new DecodedImage(width, height, samples), new EncodeOptions());
         AssertOneDecoder(file);
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -1072,7 +1409,7 @@ public sealed class TiffInputTests : IDisposable
 
         Assert.Equal(samples, image.Pixels16);
         // The result, and the strip as it is stored; an uncompressed one is read in pieces.
-        Assert.InRange(allocated, 24_000_000, compressed ? 52_000_000 : 28_000_000);
+        Assert.InRange(allocated, 24_000_000, 28_000_000 + (compression != Compression.NONE ? file.Length : 0));
     }
 
     private string Write(string name, byte[] bytes)
@@ -1109,7 +1446,7 @@ public sealed class DamagedTiffTests : IDisposable
         Console.SetError(_error);
     }
 
-    public static TheoryData<string> Kinds => ["none", "lzw", "deflate", "packbits", "g3", "g4", "jpeg", "ycbcr", "tiles", "palette", "big"];
+    public static TheoryData<string> Kinds => ["none", "lzw", "deflate", "packbits", "jpeg", "ycbcr", "greyjpeg", "planes", "tiles", "palette", "big"];
 
     private static byte[] File(string kind)
     {
@@ -1123,10 +1460,10 @@ public sealed class DamagedTiffTests : IDisposable
             "lzw" => Make(Compression.LZW, 3, 8, Photometric.RGB, more: t => t.SetField(TiffTag.PREDICTOR, Predictor.HORIZONTAL)),
             "deflate" => Make(Compression.ADOBE_DEFLATE, 3, 16, Photometric.RGB, mode: "wb"),
             "packbits" => Make(Compression.PACKBITS, 1, 4, Photometric.MINISBLACK),
-            "g3" => Make(Compression.CCITTFAX3, 1, 1, Photometric.MINISWHITE),
-            "g4" => Make(Compression.CCITTFAX4, 1, 1, Photometric.MINISWHITE),
             "jpeg" => Make(Compression.JPEG, 3, 8, Photometric.RGB),
             "ycbcr" => Make(Compression.JPEG, 3, 8, Photometric.YCBCR, 16, more: t => t.SetField(TiffTag.JPEGCOLORMODE, JpegColorMode.RGB)),
+            "greyjpeg" => Make(Compression.JPEG, 1, 8, Photometric.MINISBLACK),
+            "planes" => TiffFiles.Compressed(width, height, 3, 8, Smooth(3, 256), Compression.JPEG, Photometric.RGB, planar: true, rowsPerStrip: 8),
             "tiles" => Make(Compression.DEFLATE, 4, 8, Photometric.RGB, 16),
             "palette" => Make(Compression.LZW, 1, 2, Photometric.PALETTE, more: t => t.SetField(TiffTag.COLORMAP, new ushort[4], new ushort[4], new ushort[4])),
             _ => Make(Compression.LZW, 3, 8, Photometric.RGB, mode: "w8"),
@@ -1224,67 +1561,18 @@ public sealed class DamagedTiffTests : IDisposable
     }
 
     [Fact]
-    public void Files_that_are_read_at_once_do_not_mix_their_messages()
+    public void Files_can_be_read_at_once()
     {
-        byte[] good = File("lzw"), bad = File("g4");
+        byte[][] good = [File("lzw"), File("ycbcr"), File("deflate")];
+        byte[] bad = File("jpeg");
         bad.AsSpan(8, 20).Fill(0); // its first strip
-        DecodedImage expected = Try(good)!;
+        DecodedImage[] expected = [.. good.Select(file => Try(file)!)];
         Parallel.For(0, 400, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
         {
-            DecodedImage? image = Try(i % 2 == 0 ? good : bad);
-            if (i % 2 == 0) TaggedInputTests.AssertSame(expected, image!);
-            else Assert.Null(image);
+            DecodedImage? image = Try(i % 4 == 3 ? bad : good[i % 4]);
+            if (i % 4 == 3) Assert.Null(image);
+            else TaggedInputTests.AssertSame(expected[i % 4], image!);
         });
-        Assert.Empty(_console.ToString());
-    }
-
-    // Another part of the program can use LibTiff.NET too: its messages still go where they went.
-    [Fact]
-    public void Messages_that_are_not_from_the_decoder_are_passed_on()
-    {
-        Try(File("lzw"));
-        Assert.Null(Tiff.ClientOpen("other", "r", new MemoryStream(new byte[20]), new TiffStream()));
-        Assert.Contains("other", _console.ToString());
-    }
-
-    private sealed class HostHandler(TiffErrorHandler? next) : TiffErrorHandler
-    {
-        public override void ErrorHandler(Tiff tif, string method, string format, params object[] args) => next?.ErrorHandler(tif, method, format, args);
-        public override void WarningHandler(Tiff tif, string method, string format, params object[] args) => next?.WarningHandler(tif, method, format, args);
-        public override void ErrorHandlerExt(Tiff tif, object clientData, string method, string format, params object[] args) { }
-        public override void WarningHandlerExt(Tiff tif, object clientData, string method, string format, params object[] args) { }
-    }
-
-    // This class runs alone, so no other test sees the handlers.
-    [Fact]
-    public void Without_its_messages_nothing_compressed_is_read()
-    {
-        byte[] good = File("lzw"), cut = File("lzw"), stored = File("none");
-        Span<byte> size = LastSize(cut);
-        BinaryPrimitives.WriteInt32LittleEndian(size, BinaryPrimitives.ReadInt32LittleEndian(size) / 2);
-        DecodedImage expected = Try(good)!; // mige's handler is in place now
-        TiffErrorHandler mige = Tiff.SetErrorHandler(new HostHandler(null));
-        try
-        {
-            foreach (byte[] file in new[] { good, cut })
-            {
-                var ex = Assert.Throws<MigeConversionException>(() => new TiffImageDecoder().Decode(new MemoryStream(file)));
-                Assert.Contains("error handler of LibTiff.NET", ex.Message);
-            }
-
-            Assert.NotNull(Try(stored)); // the library is not used for it
-
-            // One that passes them on does no harm.
-            Tiff.SetErrorHandler(new HostHandler(mige));
-            TaggedInputTests.AssertSame(expected, Try(good)!);
-            Assert.Null(Try(cut));
-        }
-        finally
-        {
-            Tiff.SetErrorHandler(mige);
-        }
-
-        TaggedInputTests.AssertSame(expected, Try(good)!);
         Assert.Empty(_console.ToString());
     }
 }

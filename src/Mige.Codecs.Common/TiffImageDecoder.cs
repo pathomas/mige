@@ -114,8 +114,7 @@ public sealed class TiffImageDecoder : IMultiImageDecoder
     }
 
     /// <summary>
-    /// Makes one kind of error of all that a damaged file can cause: LibTiff.NET throws whatever comes up, such as an
-    /// IndexOutOfRangeException.
+    /// Makes one kind of error of all that a damaged file can cause, such as an EndOfStreamException.
     /// </summary>
     private static T Run<T>(Func<T> read)
     {

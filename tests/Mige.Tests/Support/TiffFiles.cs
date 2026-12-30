@@ -178,7 +178,7 @@ internal static class TiffFiles
                             Enumerable.Range(left, unitWidth).SelectMany(x => plane.Select(c => predict && x > left
                                 ? (ushort)((At(x, y, c) - At(x - 1, y, c)) & ((1 << bits) - 1)) : At(x, y, c)))))];
                         int written = tile > 0 ? tiff.WriteEncodedTile(unit, data, data.Length) : tiff.WriteEncodedStrip(unit, data, data.Length);
-                        Assert.True(written >= 0);
+                        Assert.True(written > 0); // 0 is an error too
                         unit++;
                     }
                 }

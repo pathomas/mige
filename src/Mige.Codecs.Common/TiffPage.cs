@@ -1,26 +1,21 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
-using BitMiracle.LibTiff.Classic;
 using Mige.Core;
 using SkiaSharp;
+using static Mige.Codecs.Common.TiffUnpacker;
 using static Mige.Core.DngSignature;
 
 namespace Mige.Codecs.Common;
 
 /// <summary>
-/// One image (IFD) of a TIFF file. It reads and checks the tags itself, and has LibTiff.NET only unpack the strips or
-/// tiles.
+/// One image (IFD) of a TIFF file: its tags, which are checked before anything is reserved for its pixels, and the pixels.
 /// </summary>
-/// <remarks>
-/// LibTiff.NET reserves memory for whatever a tag asks for, goes on with zeros when it cannot read one, and warns of tags
-/// that do no harm. So it never sees the directory of the file, but one that is made of the values that were checked.
-/// <para>What is wrong with the file is an <see cref="InvalidDataException"/> with a message for the user.</para>
-/// </remarks>
+/// <remarks>What is wrong with the file is an <see cref="InvalidDataException"/> with a message for the user.</remarks>
 internal sealed class TiffPage
 {
     private const ushort SubfileType = 254, OldSubfileType = 255, Width = 256, Height = 257, BitsPerSample = 258, CompressionTag = 259,
         PhotometricTag = 262, FillOrder = 266, StripOffsets = 273, Orientation = 274, SamplesPerPixel = 277, RowsPerStrip = 278,
-        StripByteCounts = 279, PlanarConfiguration = 284, Fax3Options = 292, Fax4Options = 293, PredictorTag = 317, ColorMap = 320,
+        StripByteCounts = 279, PlanarConfiguration = 284, PredictorTag = 317, ColorMap = 320,
         TileWidth = 322, TileLength = 323, TileOffsets = 324, TileByteCounts = 325, SubIfds = 330, InkSet = 332, ExtraSamples = 338,
         SampleFormat = 339, JpegTables = 347, YCbCrCoefficients = 529, YCbCrSubSampling = 530, ReferenceBlackWhite = 532, IccProfile = 34675;
 
@@ -28,25 +23,18 @@ internal sealed class TiffPage
     private static readonly HashSet<ushort> Used =
     [
         SubfileType, OldSubfileType, Width, Height, BitsPerSample, CompressionTag, PhotometricTag, FillOrder, StripOffsets, Orientation,
-        SamplesPerPixel, RowsPerStrip, StripByteCounts, PlanarConfiguration, Fax3Options, Fax4Options, PredictorTag, ColorMap, TileWidth,
+        SamplesPerPixel, RowsPerStrip, StripByteCounts, PlanarConfiguration, PredictorTag, ColorMap, TileWidth,
         TileLength, TileOffsets, TileByteCounts, SubIfds, InkSet, ExtraSamples, SampleFormat, JpegTables, YCbCrCoefficients,
         YCbCrSubSampling, ReferenceBlackWhite, IccProfile,
     ];
 
-    private const ushort Short = 3, Long = 4, Undefined = 7, Long8 = 16;
-    private const int None = 1, Fax3 = 3, Fax4 = 4, Lzw = 5, Jpeg = 7, AdobeDeflate = 8, PackBits = 32773, Deflate = 32946;
+    private const int None = 1, Lzw = 5, Jpeg = 7, AdobeDeflate = 8, PackBits = 32773, Deflate = 32946;
     private const int WhiteIsZero = 0, BlackIsZero = 1, Rgb = 2, Palette = 3, TransparencyMask = 4, Separated = 5, YCbCr = 6, Cfa = 32803, LinearRaw = 34892;
 
-    /// <summary>No compression but the two for fax makes data more than this many times smaller. LZW comes nearest, with 1335.</summary>
+    /// <summary>No compression makes data more than this many times smaller. LZW comes nearest, with 1335.</summary>
     private const int MaxRatio = 1400;
 
-    /// <summary>A fax row can be one bit, however long it is, and the library reserves 16 bytes for each of its pixels.</summary>
-    private const int MaxFaxWidth = 1 << 17;
-
-    /// <summary>A larger strip is unpacked in pieces, so that it is not in memory twice.</summary>
-    private const int MaxStrip = 16 << 20;
-
-    /// <summary>The size of such a piece, at least one row. What is not compressed is always read in pieces.</summary>
+    /// <summary>A strip or tile is unpacked in pieces of this size, at least one row, so that it is not in memory twice.</summary>
     private const int MaxPiece = 1 << 20;
 
     /// <summary>How many bytes a strip or tile may share with others, besides as many as it has unpacked: a small JPEG is mostly headers.</summary>
@@ -71,7 +59,7 @@ internal sealed class TiffPage
 
     // Set by Check. A unit is a strip or a tile.
     private int _compression, _width, _height, _bits, _samples, _colours, _photometric, _planes, _alpha, _unitWidth, _unitHeight, _units, _rowBytes;
-    private bool _tiled, _rgbFromLibrary;
+    private bool _tiled, _rgbFromJpeg;
 
     private TiffPage(Stream file, bool big, bool bigTiff) => (_file, _big, _bigTiff) = (file, big, bigTiff);
 
@@ -92,8 +80,6 @@ internal sealed class TiffPage
         int length = file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
         if (!IsTiff(header.AsSpan(0, length))) throw new InvalidDataException("this is not a TIFF file");
         bool big = header[0] == 'M', bigTiff = header[big ? 3 : 2] == 43;
-        // LibTiff.NET takes the wrong bytes of such a file.
-        if (big && bigTiff) throw new InvalidDataException("a big-endian BigTIFF is not supported");
 
         long next = bigTiff ? Clamp(UInt64(header.AsSpan(8), big)) : UInt32(header.AsSpan(4), big);
         // A CR2 has a mark after the header, and its first IFD right behind that. A picture can start with the same two bytes.
@@ -247,8 +233,6 @@ internal sealed class TiffPage
     // More than any file has, and still eight times that fits in a long.
     private static long Clamp(ulong value) => (long)Math.Min(value, 1UL << 59);
 
-    private static InvalidDataException Damaged(string detail) => new($"the file is damaged: {detail}");
-
     // ---- The kind of image ----
 
     /// <summary>Whether it is a grey image, which a profile for grey fits too.</summary>
@@ -263,7 +247,7 @@ internal sealed class TiffPage
         if (_photometric is not (WhiteIsZero or BlackIsZero or Rgb or Palette or YCbCr)) throw NotSupported(PhotometricName());
 
         long compression = One(CompressionTag, None);
-        if (compression is not (None or Fax3 or Fax4 or Lzw or Jpeg or AdobeDeflate or PackBits or Deflate)) throw NotSupported(CompressionName(compression));
+        if (compression is not (None or Lzw or Jpeg or AdobeDeflate or PackBits or Deflate)) throw NotSupported(CompressionName(compression));
         if (compression is Lzw or AdobeDeflate or Deflate && One(PredictorTag, 1) is not (1 or 2) and var predictor) throw NotSupported($"predictor {predictor}");
 
         _compression = (int)compression;
@@ -295,22 +279,22 @@ internal sealed class TiffPage
         _colours = _photometric is Rgb or YCbCr ? 3 : 1;
         if (samples < _colours || samples > short.MaxValue || (_photometric == YCbCr && samples != 3)) throw NotSupported($"{samples} samples per pixel in such a picture");
         _samples = (int)samples;
-        if (compression is Fax3 or Fax4 && (_bits != 1 || _samples != 1)) throw NotSupported("fax compression of a picture with more than 1 bit per pixel");
-
         if (compression == Jpeg && _bits != 8) throw NotSupported($"JPEG with {_bits} bits per sample");
         if (compression is Lzw or AdobeDeflate or Deflate && _bits < 8 && One(PredictorTag, 1) == 2) throw NotSupported($"a predictor with {_bits} bits per sample");
 
         long planar = One(PlanarConfiguration, 1);
         if (planar is not (1 or 2)) throw NotSupported($"planar configuration {planar}");
         _planes = planar == 2 ? _samples : 1;
+        // Skia would take four as CMYK, and knows nothing with two.
+        if (compression == Jpeg && _planes == 1 && _samples is not (1 or 3)) throw NotSupported($"JPEG with {_samples} samples per pixel");
 
         // A colour that is multiplied by its alpha. The index in a palette cannot be.
         int alpha = _photometric == Palette ? -1 : Array.IndexOf(Values(ExtraSamples, _samples) ?? [], 1L);
         _alpha = alpha >= 0 && _colours + alpha < _samples ? _colours + alpha : -1;
 
         // The JPEG decoder makes RGB of it, whatever its subsampling is.
-        _rgbFromLibrary = _photometric == YCbCr && compression == Jpeg && _planes == 1;
-        if (_photometric == YCbCr && !_rgbFromLibrary && Values(YCbCrSubSampling, 2) is not [1, 1])
+        _rgbFromJpeg = _photometric == YCbCr && compression == Jpeg && _planes == 1;
+        if (_photometric == YCbCr && !_rgbFromJpeg && Values(YCbCrSubSampling, 2) is not [1, 1])
         {
             throw NotSupported("YCbCr with subsampled colours that is not a JPEG");
         }
@@ -350,7 +334,7 @@ internal sealed class TiffPage
             if (offsets[i] > _file.Length || size > _file.Length - offsets[i]) throw Damaged($"strip or tile {i + 1} goes on after the end of the file");
         }
 
-        double rows = _tiled ? (double)unitHeight * units : (double)height * _planes;
+        double rows = _tiled ? unitHeight * units : (double)height * _planes;
         double sum = compression == None ? 0 : counts!.Sum(count => (double)count);
         // Blank tiles can share their bytes, and those are fewer than the tile has unpacked, but for some headers. If many
         // could share more than that, reading them again and again would take hours. With this limit the work grows only
@@ -359,12 +343,12 @@ internal sealed class TiffPage
 
         // They can be the same bytes, so not more than the file has.
         double stored = compression == None ? _file.Length : Math.Min(_file.Length, sum);
-        if (compression is Fax3 or Fax4 ? rows > stored * 8 || unitWidth > MaxFaxWidth : rowBytes * rows > stored * (compression == None ? 1 : MaxRatio))
+        if (rowBytes * rows > stored * (compression == None ? 1 : MaxRatio))
         {
             throw Damaged($"it is too short for a picture of {width}x{height} pixels");
         }
 
-        if ((double)width * height * 3 > Array.MaxLength || (_tiled && (double)rowBytes * unitHeight > Array.MaxLength) || rowBytes > Array.MaxLength)
+        if ((double)width * height * 3 > Array.MaxLength || rowBytes > Array.MaxLength)
         {
             throw NotSupported($"a picture as large as {width}x{height} pixels");
         }
@@ -387,6 +371,7 @@ internal sealed class TiffPage
 
     private static string CompressionName(long compression)
     {
+        if (compression is 2 or 3 or 4 or 32771) return "CCITT fax compression";
         string name = compression switch
         {
             6 => "old-style JPEG", 34712 => "JPEG 2000", 34887 => "LERC", 34925 => "LZMA", 50000 => "Zstandard", 50001 => "WebP", 50002 => "JPEG XL", _ => "",
@@ -401,18 +386,6 @@ internal sealed class TiffPage
     /// else at 8.
     /// </summary>
     public DecodedImage Decode()
-    {
-        try
-        {
-            return DecodePixels();
-        }
-        finally
-        {
-            TiffMessages.Stop();
-        }
-    }
-
-    private DecodedImage DecodePixels()
     {
         // One of the two.
         byte[] narrow = _bits == 16 ? [] : new byte[_width * _height * 3];
@@ -457,13 +430,13 @@ internal sealed class TiffPage
         }
 
         if (_colours == 1) ApplyTable(narrow, width, height);
-        else if (_photometric == YCbCr && !_rgbFromLibrary) ConvertYCbCr(narrow, width, height);
+        else if (_photometric == YCbCr && !_rgbFromJpeg) ConvertYCbCr(narrow, width, height);
         return new DecodedImage(width, height, narrow);
     }
 
     private uint Sample(ReadOnlySpan<byte> row, int index)
     {
-        if (_bits == 16) return MemoryMarshal.Cast<byte, ushort>(row)[index]; // the library gives the order of this machine
+        if (_bits == 16) return MemoryMarshal.Cast<byte, ushort>(row)[index];
         if (_bits == 8) return row[index];
         int bit = index * _bits;
         return (uint)(row[bit >> 3] >> (8 - _bits - (bit & 7)) & ((1 << _bits) - 1));
@@ -561,11 +534,11 @@ internal sealed class TiffPage
     private void ReadUnits(Place place)
     {
         long[] offsets = Values(_tiled ? TileOffsets : StripOffsets, _units)!;
-        long[]? counts = _compression == PackBits ? Values(_tiled ? TileByteCounts : StripByteCounts, _units) : null;
-        int perUnit = Math.Max(1, (int)Math.Min(_unitHeight, MaxPiece / _rowBytes));
-        bool own = _compression is None or PackBits, pieces = own || (!_tiled && (long)_rowBytes * _unitHeight > MaxStrip);
-        byte[] buffer = new byte[_rowBytes * (pieces ? perUnit : _unitHeight)];
-        using Tiff? library = own ? null : Open();
+        long[]? counts = _compression == None ? null : Values(_tiled ? TileByteCounts : StripByteCounts, _units);
+        int perPiece = Math.Max(1, (int)Math.Min(_unitHeight, MaxPiece / _rowBytes));
+        byte[] buffer = new byte[_rowBytes * perPiece];
+        TiffJpeg? jpeg = _compression == Jpeg ? OpenJpeg() : null;
+        bool reversed = One(FillOrder, 1) == 2, predicted = _compression is Lzw or AdobeDeflate or Deflate && One(PredictorTag, 1) == 2;
 
         int across = (_width - 1) / _unitWidth + 1, down = (_height - 1) / _unitHeight + 1;
         for (int plane = 0; plane < _planes; plane++)
@@ -575,52 +548,55 @@ internal sealed class TiffPage
             {
                 int unit = plane * across * down + index, x = index % across * _unitWidth, top = index / across * _unitHeight;
                 int columns = Math.Min(_unitWidth, _width - x), rows = Math.Min(_unitHeight, _height - top);
-                if (!pieces)
+                using TiffUnpacker? unpacker = counts is null ? null : Open(Read(offsets[unit], checked((int)counts[unit])), rows, jpeg, reversed);
+                // What is below the picture is read too, because a tile that ends early is damaged.
+                int stored = _tiled && _compression is Lzw or AdobeDeflate or Deflate ? _unitHeight : rows;
+                for (int row = 0; row < stored; row += perPiece)
                 {
-                    int size = _rowBytes * (_tiled ? _unitHeight : rows);
-                    int read = _tiled ? library!.ReadEncodedTile(unit, buffer, 0, size) : library!.ReadEncodedStrip(unit, buffer, 0, size);
-                    CheckMessages(read == size);
-                    place(x, top, columns, rows, plane, buffer);
-                    continue;
-                }
-
-                PackBitsData? packed = counts is null ? null : new PackBitsData(Straighten(Read(offsets[unit], checked((int)counts[unit]))));
-                for (int row = 0; row < rows; row += perUnit)
-                {
-                    int count = Math.Min(perUnit, rows - row);
+                    int count = Math.Min(perPiece, stored - row);
                     Span<byte> part = buffer.AsSpan(0, count * _rowBytes);
-                    if (library is not null)
+                    if (unpacker is not null)
                     {
-                        for (int i = 0; i < count; i++) CheckMessages(library.ReadScanline(buffer, i * _rowBytes, top + row + i, (short)plane));
-                    }
-                    else if (packed is not null)
-                    {
-                        packed.Read(part);
-                        SwapSamples(part);
+                        unpacker.Read(part);
                     }
                     else
                     {
                         _file.Position = offsets[unit] + (long)row * _rowBytes;
                         _file.ReadExactly(part);
-                        Straighten(buffer, part.Length);
-                        SwapSamples(part);
+                        if (reversed) ReverseBits(part);
                     }
 
-                    place(x, top + row, columns, count, plane, buffer);
+                    if (row >= rows) continue;
+                    SwapSamples(part);
+                    if (predicted) AddDifferences(part);
+                    place(x, top + row, columns, Math.Min(count, rows - row), plane, buffer);
                 }
             }
         }
     }
 
-    /// <summary>Turns the bits of each stored byte round when the file has them in reverse order.</summary>
-    private byte[] Straighten(byte[] bytes, int length = int.MaxValue)
+    private TiffUnpacker Open(byte[] data, int rows, TiffJpeg? jpeg, bool reversed)
     {
-        if (One(FillOrder, 1) == 2)
+        // The bits of a JPEG are always in their usual order.
+        if (jpeg is not null) return jpeg.Open(data, _unitWidth, _tiled ? _unitHeight : rows, _unitHeight);
+        if (reversed) ReverseBits(data);
+        return _compression switch { Lzw => new TiffLzw(data), PackBits => new TiffPackBits(data), _ => new TiffDeflate(data) };
+    }
+
+    private TiffJpeg OpenJpeg()
+    {
+        var jpeg = new TiffJpeg(_planes == 1 ? _samples : 1, _photometric == YCbCr);
+        if (_entries.TryGetValue(JpegTables, out Entry entry))
         {
-            foreach (ref byte b in bytes.AsSpan(0, Math.Min(length, bytes.Length))) b = (byte)((b * 0x0202020202UL & 0x010884422010UL) % 1023);
+            jpeg.ReadTables(entry.Size == 1 && IsInFile(entry) ? Read(entry.At, checked((int)entry.Count)) : throw Damaged($"tag {JpegTables} cannot be read"));
         }
 
-        return bytes;
+        return jpeg;
+    }
+
+    private static void ReverseBits(Span<byte> bytes)
+    {
+        foreach (ref byte b in bytes) b = (byte)((b * 0x0202020202UL & 0x010884422010UL) % 1023);
     }
 
     /// <summary>Gives 16-bit samples the byte order of this machine.</summary>
@@ -631,158 +607,22 @@ internal sealed class TiffPage
         BinaryPrimitives.ReverseEndianness(samples, samples);
     }
 
-    /// <summary>
-    /// Unpacks PackBits. LibTiff.NET does not see when the data ends within a run: it goes on with what was in its buffer
-    /// before.
-    /// </summary>
-    private sealed class PackBitsData(byte[] data)
+    /// <summary>Predictor 2: each sample is stored as the difference from the one to its left.</summary>
+    private void AddDifferences(Span<byte> bytes)
     {
-        private int _at, _left; // of the run
-        private bool _repeat;
-
-        public void Read(Span<byte> to)
+        int step = _planes == 1 ? _samples : 1;
+        for (; bytes.Length > 0; bytes = bytes[_rowBytes..])
         {
-            while (to.Length > 0)
+            Span<byte> row = bytes[.._rowBytes];
+            if (_bits == 16)
             {
-                if (_left == 0)
-                {
-                    int code = (sbyte)Next(1)[0];
-                    if (code == -128) continue;
-                    _repeat = code < 0;
-                    _left = Math.Abs(code) + 1;
-                }
-
-                // A run can go on after the end of the strip. The rest of it is not needed.
-                int count = Math.Min(_left, to.Length);
-                if (_repeat) to[..count].Fill(Next(1)[0]);
-                else Next(count).CopyTo(to);
-                _left -= count;
-                if (_repeat && _left > 0) _at--; // its byte is needed again
-                to = to[count..];
+                Span<ushort> wide = MemoryMarshal.Cast<byte, ushort>(row);
+                for (int i = step; i < wide.Length; i++) wide[i] += wide[i - step];
+            }
+            else
+            {
+                for (int i = step; i < row.Length; i++) row[i] += row[i - step];
             }
         }
-
-        private ReadOnlySpan<byte> Next(int count)
-        {
-            if (count > data.Length - _at) throw Damaged("its data ends early");
-            _at += count;
-            return data.AsSpan(_at - count, count);
-        }
-    }
-
-    // ---- LibTiff.NET ----
-
-    private Tiff Open()
-    {
-        TiffMessages.Start();
-        Tiff? tiff = Tiff.ClientOpen("image", "rh", _file, new TiffPageStream(_file, Directory()));
-        try
-        {
-            CheckMessages(tiff is not null && tiff.SetSubDirectory(TiffPageStream.DirectoryAt(_file)));
-            // The numbers are made RGB, and all colours as large as the picture.
-            if (_rgbFromLibrary) CheckMessages(tiff!.SetField(TiffTag.JPEGCOLORMODE, JpegColorMode.RGB));
-            // It must agree on the size of a row, or it would write past its end.
-            CheckMessages((_tiled ? tiff!.TileRowSize() : tiff!.ScanlineSize()) == _rowBytes);
-            return tiff!;
-        }
-        catch
-        {
-            tiff?.Dispose();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// A directory for LibTiff.NET, in the format of the file, and the values that belong to it: only what it needs, from
-    /// the values that were checked, each with the type and the count of the standard.
-    /// </summary>
-    private byte[] Directory()
-    {
-        ushort place = _bigTiff ? Long8 : Long; // for a place or a size in the file
-        var tags = new SortedDictionary<ushort, (ushort Type, long[] Values)>
-        {
-            [Width] = (Long, [_width]),
-            [Height] = (Long, [_height]),
-            [BitsPerSample] = (Short, [.. Enumerable.Repeat((long)_bits, _samples)]),
-            [CompressionTag] = (Short, [_compression]),
-            [PhotometricTag] = (Short, [_photometric]),
-            [FillOrder] = (Short, [One(FillOrder, 1) == 2 ? 2 : 1]),
-            [SamplesPerPixel] = (Short, [_samples]),
-            [PlanarConfiguration] = (Short, [_planes > 1 ? 2 : 1]),
-            [_tiled ? TileOffsets : StripOffsets] = (place, Values(_tiled ? TileOffsets : StripOffsets, _units)!),
-            [_tiled ? TileByteCounts : StripByteCounts] = (place, Values(_tiled ? TileByteCounts : StripByteCounts, _units)!),
-        };
-        if (_tiled) (tags[TileWidth], tags[TileLength]) = ((Long, [_unitWidth]), (Long, [_unitHeight]));
-        else tags[RowsPerStrip] = (Long, [_unitHeight]);
-        if (_compression == Fax3) tags[Fax3Options] = (Long, [One(Fax3Options, 0)]);
-        if (_compression == Fax4) tags[Fax4Options] = (Long, [One(Fax4Options, 0)]);
-        if (_compression is Lzw or AdobeDeflate or Deflate) tags[PredictorTag] = (Short, [One(PredictorTag, 1)]);
-        if (_photometric == Palette) tags[ColorMap] = (Short, Values(ColorMap, 3 << _bits)!);
-        if (_photometric == YCbCr && Values(YCbCrSubSampling, 2) is [1 or 2 or 4, 1 or 2 or 4] sampling) tags[YCbCrSubSampling] = (Short, sampling);
-        byte[] tables = _compression == Jpeg && _entries.TryGetValue(JpegTables, out Entry entry)
-            ? entry.Size == 1 && IsInFile(entry) ? Read(entry.At, checked((int)entry.Count)) : throw Damaged($"tag {JpegTables} cannot be read")
-            : [];
-
-        int slot = _bigTiff ? 8 : 4, count = tags.Count + (tables.Length > 0 ? 1 : 0);
-        var directory = new MemoryStream();
-        var values = new MemoryStream();
-        long valuesAt = TiffPageStream.DirectoryAt(_file) + (_bigTiff ? 8 : 2) + count * (4 + 2 * slot) + slot;
-        Put(directory, count, _bigTiff ? 8 : 2);
-        foreach (var (tag, (type, numbers)) in tags)
-        {
-            // JPEGTables comes after ColorMap and the tiles, and before YCbCrSubSampling.
-            if (tag > JpegTables) AddTables();
-            var data = new MemoryStream();
-            foreach (long number in numbers) Put(data, number, type switch { Short => 2, Long8 => 8, _ => 4 });
-            Add(tag, type, numbers.Length, data.ToArray());
-        }
-
-        AddTables();
-        Put(directory, 0, slot); // no other image
-        return [.. directory.ToArray(), .. values.ToArray()];
-
-        void AddTables()
-        {
-            if (tables.Length > 0) Add(JpegTables, Undefined, tables.Length, tables);
-            tables = [];
-        }
-
-        void Add(ushort tag, ushort type, int length, byte[] data)
-        {
-            Put(directory, tag, 2);
-            Put(directory, type, 2);
-            Put(directory, length, slot);
-            if (data.Length <= slot)
-            {
-                Array.Resize(ref data, slot);
-                directory.Write(data);
-                return;
-            }
-
-            Put(directory, valuesAt + values.Length, slot);
-            values.Write(data);
-            if (values.Length % 2 != 0) values.WriteByte(0);
-        }
-    }
-
-    private void Put(MemoryStream to, long value, int size)
-    {
-        // Only a BigTIFF can have places over 4 GB, and there they have 8 bytes.
-        if (size < 8 && value >> (8 * size) != 0) throw Damaged($"{value} does not fit in a tag");
-        for (int i = 0; i < size; i++) to.WriteByte((byte)(value >> (8 * (_big ? size - 1 - i : i))));
-    }
-
-    /// <summary>
-    /// Fails when a call did, and also on a message of LibTiff.NET: some of its codecs only warn when the data ends early,
-    /// and leave the rest of the picture black.
-    /// </summary>
-    private void CheckMessages(bool success)
-    {
-        string? message = TiffMessages.Take(text =>
-            text.Contains("Old-style LZW", StringComparison.Ordinal)
-            // The JPEG itself is right about its subsampling. For other kinds the numbers would be wrong.
-            || (_rgbFromLibrary && (text.Contains("Improper JPEG sampling factors", StringComparison.Ordinal)
-                || text.Contains("Decompressor will try", StringComparison.Ordinal))));
-        if (!success || message is not null) throw Damaged(message ?? "its data cannot be unpacked");
     }
 }
