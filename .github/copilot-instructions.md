@@ -422,8 +422,9 @@ runtime fix reaches users with the next release.
   Camera RAW gets 16 from `dcraw_emu -6`; a 16-bit PNG, also the one `heif-dec`
   writes for a HEIC over 8 bits, is read with `SkiaImageReader.Decode`, because
   SkiaSharp gives only 8. A 16-bit TIFF keeps its bits in `TiffImageDecoder`; one
-  with floating point samples is linear light and gets the curve of sRGB before it
-  becomes 16-bit numbers, or its dark tones would be lost. An
+  with floating point samples is linear light, unless a usable profile has a curve,
+  and gets the curve of sRGB before it becomes 16-bit numbers, or its dark tones
+  would be lost. An
   encoder states its limit in `IImageEncoder.MaxBitDepth` (default 8); with more
   than 8 it must accept 16-bit images and reduce them itself (AVIF to 12). The
   CLI's `BitDepthOption.Check` reads that limit, so a new format needs only to
@@ -440,7 +441,7 @@ runtime fix reaches users with the next release.
     has given a note of its own sets `DecodedImage.ColorSpaceNoted`.
   - A profile that cannot be used never fails a conversion: `ColorConversion.NotUsed`
     keeps the numbers as sRGB, with a note. An untagged or sRGB input keeps its
-    exact numbers. Read profiles with `ColorTag`, `FromIcc`, `FromCicp` and
+    exact numbers (floating point TIFFs are the exception to both). Read profiles with `ColorTag`, `FromIcc`, `FromCicp` and
     `FromTagged` (`Mige.Codecs.Common`), which hold these rules.
   - Mige makes its own ICC profiles; no profile file of others enters the repo or a
     release. Conversions use mige's own numbers (`RgbNumbers`), because Skia's are

@@ -447,10 +447,10 @@ to the DNG decoder.
 - **Floating point:** the samples are linear light, as Windows reads them too, unless
   the file has a colour profile with a curve. They get the curve of the output, so a
   picture of the night sky that was only stacked, not stretched, stays almost black.
-  What is above 1 becomes white, with a note that says how much that is; what is below
-  0 becomes black.
+  Samples above 1 are cut to 1, with a note that says how many; those below 0 to 0.
 - **Colour profile:** converted as described under [Colour space](#colour-space). One with
-  tables cannot be used, so the numbers stay as they are, with a note.
+  tables cannot be used, so the numbers stay as they are, with a note; floating point
+  samples are then linear light.
 - **Orientation:** the picture is turned or mirrored upright.
 - **Transparency** is dropped. Colours that were multiplied by it are divided by it
   first.
@@ -743,7 +743,8 @@ space of the output:
 - **By default everything becomes sRGB.** A JPEG, PNG, WebP, TIFF or HEIC with a
   colour profile, such as most iPhone photos (Display P3), is converted, so its colours
   look right everywhere; colours outside sRGB are clipped. A file without a
-  profile is taken as sRGB, and it and a file tagged as sRGB keep their numbers.
+  profile is taken as sRGB, and it and a file tagged as sRGB keep their numbers. A
+  [TIFF with floating point samples](#tiff-input) is taken as linear light instead.
 - **sRGB output has no tag:** programs take a file without one as sRGB. Output in
   any other space always has one:
 
@@ -771,7 +772,7 @@ space of the output:
 - **`prophoto` and `rec2020` need 16 bits.** Their steps at 8 bits are so wide that
   smooth areas can show bands. It works, with one note per run that recommends
   `--bit-depth 16`. That helps only a source with more than 8 bits (DNG, camera
-  RAW, 16-bit PNG or TIFF, HEIC over 8 bits); any other stays at 8 bits, never padded.
+  RAW, 16-bit PNG, TIFF over 8 bits, HEIC over 8 bits); any other stays at 8 bits, never padded.
 - **Some Camera Raw settings look different in a wide space**, because they were
   fitted for sRGB. A note names them: the red, green and blue point curves in
   every space but sRGB, `Dehaze` in Adobe RGB, ProPhoto RGB and Rec.2020, and
@@ -786,19 +787,19 @@ space of the output:
 `--bit-depth 8|16` (every mode, default 8) sets the bits per channel. 16 means
 as many as the format holds, up to 16:
 
-| Format | `--bit-depth 16` writes, from a DNG, camera RAW, 16-bit PNG or TIFF, or HEIC over 8 bits |
+| Format | `--bit-depth 16` writes, from a DNG, camera RAW, 16-bit PNG, or TIFF or HEIC over 8 bits |
 |---|---|
 | `png`, `tif`/`tiff`, `jxl` | 16 bits |
 | `avif` | 12 bits, the most it holds, with one note per run |
 | `jpg`/`jpeg`, `webp`, `jpegli` | nothing: a usage error (exit 2) before any file is decoded |
 
-- **Only DNGs, camera RAW, 16-bit PNGs and TIFFs, and HEIC files over 8 bits give
+- **Only DNGs, camera RAW, 16-bit PNGs, and TIFF and HEIC files over 8 bits give
   16 bits.** Every other source (JPEG, WebP, an 8-bit PNG, TIFF or HEIC) is decoded to 8
   bits in Mige, and so is an interlaced 16-bit PNG. It is still converted, to an
   8-bit file, with a note that names it. Camera RAW is rendered by `dcraw_emu`
   (`-6`), and its high bytes are the 8-bit render. Of a 16-bit PNG or TIFF the samples
   are kept as stored, unless its colour profile calls for a conversion (at 16
-  bits too); alpha is dropped. A
+  bits too) or a TIFF has floating point samples; alpha is dropped. A
   damaged one is an error, where at 8 bits a PNG that is cut off still gives
   the part that is there. A HEIC over 8 bits reaches Mige as such a PNG from
   `heif-dec`; this is untested with real files.

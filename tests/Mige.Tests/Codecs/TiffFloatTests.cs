@@ -182,7 +182,7 @@ public sealed class TiffFloatTests
         string note = Assert.Single(_notes);
         Assert.StartsWith("Tiff decoder: sky.tif: ", note);
         Assert.Contains("16.7% of its samples", note);
-        Assert.Contains("white", note);
+        Assert.Contains("cut to 1", note);
 
         // A few in a large picture are not "0%".
         _notes.Clear();
@@ -216,18 +216,24 @@ public sealed class TiffFloatTests
         Assert.Empty(_notes);
     }
 
-    /// <summary>A profile with the colours of <paramref name="space"/> whose curve is a straight line.</summary>
-    private static byte[] LinearProfile(RgbColorSpace space)
+    private static byte[] LinearProfile(RgbColorSpace space) => Profile(RgbNumbers.Of(space).ToXyz, 1);
+
+    /// <param name="m">The matrix to XYZ.</param>
+    /// <param name="gamma">1 is a straight line.</param>
+    /// <param name="cicp">The code of a curve that goes before the others; 0 for none.</param>
+    private static byte[] Profile(double[] m, double gamma, byte cicp = 0)
     {
-        double[] m = RgbNumbers.Of(space).ToXyz;
         byte[] Column(int c) => [.. "XYZ "u8, 0, 0, 0, 0, .. new[] { m[c], m[c + 3], m[c + 6] }.SelectMany(v =>
         {
             byte[] b = new byte[4];
             BinaryPrimitives.WriteInt32BigEndian(b, (int)Math.Round(v * 65536));
             return b;
         })];
-        byte[] curve = [.. "curv"u8, 0, 0, 0, 0, 0, 0, 0, 0]; // no entries: the value itself
+        int power = (int)Math.Round(gamma * 256);
+        // Without entries it is the value itself.
+        byte[] curve = gamma == 1 ? [.. "curv"u8, 0, 0, 0, 0, 0, 0, 0, 0] : [.. "curv"u8, 0, 0, 0, 0, 0, 0, 0, 1, (byte)(power >> 8), (byte)power, 0, 0];
         (string Tag, byte[] Data)[] tags = [("rXYZ", Column(0)), ("gXYZ", Column(1)), ("bXYZ", Column(2)), ("rTRC", curve), ("gTRC", curve), ("bTRC", curve)];
+        if (cicp != 0) tags = [.. tags, ("cicp", [.. "cicp"u8, 0, 0, 0, 0, 9, cicp, 0, 1])];
         int at = 128 + 4 + tags.Length * 12;
         var table = new List<byte>();
         var body = new List<byte>();
@@ -301,16 +307,100 @@ public sealed class TiffFloatTests
         Assert.Empty(_notes);
     }
 
-    [Fact]
-    public void A_profile_that_cannot_be_used_leaves_linear_light()
+    public static TheoryData<string, string> Unusable => new()
     {
+        { "bytes", "it is damaged" }, { "gamma", "it is damaged" }, { "matrix", "it is damaged" }, { "large", "it is too large" },
+        { "pq", "it is an HDR one" }, { "hlg", "it is an HDR one" }, { "grey", "it does not fit" },
+    };
+
+    [Theory, MemberData(nameof(Unusable))]
+    public void A_profile_that_cannot_be_used_leaves_linear_light(string kind, string reason)
+    {
+        double[] srgb = RgbNumbers.Of(RgbColorSpace.Srgb).ToXyz;
+        byte[] icc = kind switch
+        {
+            "bytes" => [1, 2, 3],
+            "gamma" => Profile(srgb, 10),
+            "matrix" => Profile([.. srgb.Select(v => v * 4)], 1),
+            "large" => new byte[(16 << 20) + 1],
+            "grey" => TaggedInputTests.Icc("GRAY", TaggedInputTests.Table(256, v => v * v)),
+            _ => Profile(srgb, 2.2, kind == "pq" ? (byte)16 : (byte)18),
+        };
         float[] values = Values(30);
-        DecodedImage image = Decode(TiffFiles.Build(Picture(10, 1, 32, 3, Rgb, Bytes(values)).Set(34675, [1, 2, 3])));
+        TiffPart part = Picture(10, 1, 32, 3, Rgb, Bytes(values));
+        byte[] file;
+        if (kind == "large")
+        {
+            // The profile goes behind the file, because making a file of that many single numbers takes long.
+            file = TiffFiles.Build(part.Set(34675, TiffPart.Undefined, [.. new long[8]]));
+            byte[] entry = [0x73, 0x87, 7, 0, 8, 0, 0, 0];
+            int at = file.AsSpan().IndexOf(entry);
+            BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(at + 4), icc.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(at + 8), file.Length);
+            file = [.. file, .. icc];
+        }
+        else
+        {
+            file = TiffFiles.Build(part.Set(34675, icc));
+        }
+
+        DecodedImage image = Decode(file, wanted: RgbColorSpace.DisplayP3);
         Assert.Equal(values.Select(v => Curve(v)), image.Pixels16);
         Assert.Equal((RgbColorSpace.Srgb, true), (image.ColorSpace, image.ColorSpaceNoted));
         string note = Assert.Single(_notes);
-        Assert.Contains("colour profile not used: it is damaged", note);
+        Assert.Contains("colour profile not used: " + reason, note);
         Assert.Contains("linear light", note);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_profile_for_grey_is_used_for_grey(double gamma)
+    {
+        float[] values = Values(40);
+        int power = (int)(gamma * 256);
+        byte[] icc = TaggedInputTests.Icc("GRAY", [.. "curv"u8, 0, 0, 0, 0, 0, 0, 0, 1, (byte)(power >> 8), (byte)power, 0, 0]);
+        ushort[] pixels = Decode(TiffFiles.Build(Picture(40, 1, 32, 1, Black, Bytes(values)).Set(34675, icc))).Pixels16;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            // At gamma 2 the value is first one of 65536 numbers, which the curve of sRGB makes up to 13 times wider near black.
+            Assert.InRange(pixels[i] - Curve(Math.Pow(values[i / 3], gamma)), -8, 8);
+        }
+
+        Assert.Empty(_notes);
+    }
+
+    [Theory]
+    [InlineData(16, false)]
+    [InlineData(32, false)]
+    [InlineData(32, true)]
+    public void The_floating_point_predictor_works_in_planes_and_with_more_samples(int bits, bool planar)
+    {
+        float[] values = Values(9 * 4 * 4);
+        byte[][] strips = planar ? [.. Enumerable.Range(0, 4).Select(c => Zip(Predict3([.. values.Where((_, i) => i % 4 == c)], 9, bits, 1)))] : [Zip(Predict3(values, 36, bits, 4))];
+        TiffPart part = Picture(9, 4, bits, 4, Rgb, strips).Set(278, Long, 4).Set(284, Short, planar ? 2 : 1).Set(259, Short, 8).Set(317, Short, 3);
+        Assert.Equal(values.Where((_, i) => i % 4 < 3).Select(v => Curve(v)), Decode(TiffFiles.Build(part)).Pixels16);
+    }
+
+    [Fact]
+    public void Reversed_bits_and_a_quarter_turn_are_put_right()
+    {
+        float[] values = Values(12);
+        byte[] reversed = [.. Bytes(values).Select(b => (byte)Enumerable.Range(0, 8).Sum(i => (b >> i & 1) << (7 - i)))];
+        TiffPart part = Picture(4, 3, 32, 1, Black, reversed).Set(266, Short, 2).Set(274, Short, 6); // the left column is the top row, from below
+        DecodedImage image = Decode(TiffFiles.Build(part));
+        Assert.Equal((3, 4), (image.Width, image.Height));
+        Assert.Equal(from y in Enumerable.Range(0, 4) from x in Enumerable.Range(0, 3) from c in Enumerable.Range(0, 3) select Curve(values[(2 - x) * 4 + y]), image.Pixels16);
+    }
+
+    [Fact]
+    public void All_images_can_be_of_different_kinds()
+    {
+        var images = new List<DecodedImage>();
+        byte[] file = TiffFiles.Build(Picture(1, 1, 32, 3, Rgb, Bytes([0.5f, 0, 1])), TiffPart.Picture(1, 1, 8, 3, Rgb, [1, 2, 3]));
+        Assert.Equal(2, new TiffImageDecoder().DecodeAll(new MemoryStream(file), new DecodeContext(null, 16), (_, _, image) => images.Add(image)));
+        Assert.Equal([Curve(0.5), 0, 65535], images[0].Pixels16);
+        Assert.Equal([1, 2, 3], images[1].Pixels);
     }
 
     [Theory]

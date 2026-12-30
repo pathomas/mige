@@ -99,19 +99,23 @@ public sealed class TiffImageDecoder : IMultiImageDecoder
         string? unusable = page.ProfileLength > ColorTag.MaxProfile ? "it is too large" : null;
         try
         {
-            if (unusable is null && page.ReadProfile() is { } icc) tagged = ColorConversion.ReadIcc(icc, page.IsGrey);
+            if (unusable is null && page.ReadProfile() is { } icc)
+            {
+                tagged = ColorConversion.ReadIcc(icc, page.IsGrey);
+                unusable = ColorConversion.Problem(tagged);
+            }
         }
         catch (InvalidDataException ex)
         {
             unusable = ex.Message;
         }
 
-        bool linear = tagged is null || ColorConversion.IsLinear(tagged);
+        bool linear = tagged is null || unusable is not null || ColorConversion.IsLinear(tagged);
         DecodedImage image = page.DecodeFloat(linear, out double over);
         if (over > 0)
         {
             string share = over < 0.001 ? "less than 0.1%" : FormattableString.Invariant($"{over * 100:0.#}%");
-            note?.Invoke($"{share} of its samples are above 1, the lightest that can be kept, and become white");
+            note?.Invoke($"{share} of its samples are above 1, the most that can be kept, and are cut to 1");
         }
 
         if (unusable is not null)

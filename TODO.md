@@ -204,6 +204,8 @@ items), which the 266-file reference set does not have.
   `DNGVersion`.
 - [x] TIFF input: floating point samples of 16 and 32 bits (M28), read as linear light. Checked with a stacked
   picture of DeepSkyStacker: at most 3 of 65535 from Windows' reading. 24 and 64 bits are refused.
+- [ ] TIFF input: a grey picture with floating point samples takes 18 bytes of memory for each pixel, as many as a
+  colour one: 1.8 GB for 100 megapixels.
 - [ ] TIFF input: fax compression (CCITT G3 and G4) is refused. SkiaSharp and .NET cannot unpack it, so it needs
   code of its own.
 - [ ] TIFF input: tiles much larger than the picture are unpacked whole, so a small crafted file can cost much.

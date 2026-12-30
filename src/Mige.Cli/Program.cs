@@ -733,7 +733,7 @@ internal static class Program
         Console.Error.WriteLine("                   Renders on the CPU (such as with --gpu off) do not wait for");
         Console.Error.WriteLine("                   each other, so the peak varies more and can be higher.");
         Console.Error.WriteLine("  --bit-depth <n>  bits per channel, 8 (default) or 16. 16 keeps the precision of");
-        Console.Error.WriteLine("                   DNG, camera RAW, 16-bit PNG and TIFF, and HEIC over 8 bits in");
+        Console.Error.WriteLine("                   DNG, camera RAW, 16-bit PNG, TIFF and HEIC over 8 bits in");
         Console.Error.WriteLine("                   png, tiff and jxl, and at most 12 bits in avif; other formats");
         Console.Error.WriteLine("                   are an error (benchmark writes them at 8).");
         Console.Error.WriteLine("                   Sources that decode to 8 bits give 8-bit files, with a note.");

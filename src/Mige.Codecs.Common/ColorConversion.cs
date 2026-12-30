@@ -74,9 +74,9 @@ public static class ColorConversion
     /// <param name="note">Takes a note, without the name of the file. Null when nobody listens.</param>
     public static DecodedImage FromTagged(DecodedImage image, SKColorSpace? tagged, RgbColorSpace? wanted, Action<string>? note)
     {
-        RgbNumbers? from = Numbers(tagged ?? Skia(RgbColorSpace.Srgb));
-        if (from is null) return NotUsed(image, "it is an HDR one (PQ or HLG)", note);
-        if (!from.IsPossible) return NotUsed(image, DamagedProfile, note);
+        tagged ??= Skia(RgbColorSpace.Srgb);
+        if (Problem(tagged) is { } reason) return NotUsed(image, reason, note);
+        RgbNumbers from = Numbers(tagged)!;
 
         if (wanted is null)
         {
@@ -153,6 +153,10 @@ public static class ColorConversion
             ? SKColorSpace.CreateRgb(curve, new SKColorSpaceXyz(Array.ConvertAll(RgbNumbers.Of(RgbColorSpace.Srgb).ToXyz, v => (float)v)))
             : space;
     }
+
+    /// <summary>Why no image can be converted from this space, for a note; null when one can.</summary>
+    internal static string? Problem(SKColorSpace space) =>
+        Numbers(space) is not { } numbers ? "it is an HDR one (PQ or HLG)" : numbers.IsPossible ? null : DamagedProfile;
 
     /// <summary>Whether the numbers of a space are linear light.</summary>
     internal static bool IsLinear(SKColorSpace space) =>
