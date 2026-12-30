@@ -5,9 +5,8 @@ These are the numbers M4 set out to beat; the ΔE2000 figures for the same set
 are in the M3 section, and M4's result is in the section after it.
 
 The current distance to Camera Raw (ΔE2000, mean over the compared files) is
-4.5744 on 243 files, after "M11 Part D: tone refit" at the end. It is computed:
-the last full run gave 4.5784 on 242 files, without `IMG_8734-HDR`, which did
-not decode then, and that file's later score, 3.6197, is added to it.
+4.5497 on 243 files, after "M23: local tone refit and a smaller halo" at the
+end. Before M23 it was 4.5744.
 
 ## Method
 
@@ -935,16 +934,19 @@ The local step lifts dark pixels near bright edges. Measured on the
 synthetic edge of `LocalToneStepTests` (400x400, a dark 0.15 region with a
 ±0.03 sine meeting a flat 0.7 at x = 200), Shadows +100, `Local.ToneBlend` 1:
 the lift per column (mean over the 64 middle rows and one sine period) less
-the lift far from the edge (13 codes):
+the lift far from the edge. Measured again on 2026-12-29 with the coefficients
+that M11 Part D left (epsilon 0.114, `Tone.ShadowsStrength` 0.113,
+`Tone.ShadowsEnd` 0.874; the lift far from the edge is 8 codes):
 
 | ToneRadius | Scaled radius at 400 px | Peak excess lift | Excess of 1 code or more within |
 |---|---:|---:|---:|
-| 299 (the default) | 20 px | 14 codes | 32 px |
-| 450 | 30 px | 14 codes | 50 px |
-| 600 | 40 px | 14 codes | 68 px |
+| 299 (the default) | 20 px | 15.2 codes | 29 px |
+| 450 | 30 px | 16.0 codes | 46 px |
+| 600 | 40 px | 16.5 codes | 60 px |
 
-The peak does not change with the radius; the reach grows with it. With the
-refit rejected, the default's reach (32 px on this image) is unchanged.
+The peak hardly changes with the radius; the reach grows with it. (With M10's
+own coefficients the figures were 14 codes and 32, 50 and 68 px.) M23 makes the
+halo smaller: see the end of this document.
 
 ### Limits
 
@@ -1994,4 +1996,131 @@ The optimum is inside the range, between 0.6 and 1.0, and the default is within
 0.001 of it. The rise over Part D's passes was a drift along a flat valley: the
 objective hardly depends on this value alone. No value can bring the 0.02 that the
 acceptance rule asks for, so **0.642 stays**, and no separate fit was run. The
-coefficient takes part in the refit of the local step, where the others move.
+coefficient takes part in the refit of the local step, where the others move
+(next section: it goes to 0.36068 there).
+
+## M23: local tone refit and a smaller halo
+
+Measured 2026-12-29. The local Highlights/Shadows step gets a base that follows
+strong edges (`Local.ToneEdgeWeight`, issue #5), and seven coefficients are
+fitted again on 116 files instead of M9's 39 (issues #1 and #2). Both are on by
+default. All 243 files go 4.5744 -> 4.5497.
+
+### The edge weight
+
+The base is a guided filter. With the weight, its epsilon is divided in each
+window by (the window's variance / the image's mean variance) ^ weight, so a
+strong edge is smoothed less. At 0 the step has the bits it had before.
+
+The weight changes the distance to Camera Raw very little. A sweep on the fit
+set below (`--sweep Local.ToneEdgeWeight=0:1:0.25`, proxies):
+
+| ToneEdgeWeight | Mean `MeanDeltaE` |
+|---:|---:|
+| 0 | 4.3833 |
+| 0.25 | 4.3838 |
+| 0.5 | 4.3847 |
+| 0.75 | 4.3858 |
+| 1 | 4.3871 |
+
+A proxy of a cropped file takes the mean variance of the uncropped frame, so the
+sweep is a little off for the weight. At full size, against the old defaults on
+the 168 files with tone sliders:
+
+| ToneEdgeWeight | MeanChange | MedianChange | Worst | Best |
+|---:|---:|---:|---|---|
+| 0.5 | +0.0004 | -0.001 | `IMG_8947-HDR` +0.0244 | `IMG_0767-Enhanced-NR` -0.0133 |
+| 1 | +0.0021 | -0.0012 | `IMG_8947-HDR` +0.0543 | `IMG_0815-Enhanced-NR` -0.034 |
+
+On its own the weight does not pass the acceptance rule, which asks for a fall of
+0.02. It is on, at 1, for the look: the user's decision of 2026-12-29.
+
+### Fit
+
+```
+DevelopFit H:\git\dngSharp\tests\testdata --out <scratch>\fit --group-contains Shadows2012 --sdr-only --exclude-setting LensProfileEnable --proxy 4 --memory-budget 16 --fit Local.ToneBlend,Local.ToneEpsilon,Tone.HighlightsStrength,Tone.ShadowsStrength,Tone.ContrastStrength,Tone.WhitesStrength,Tone.BlacksStrength --iterations 2
+```
+
+The fit ran at weight 0, where proxies are exact, because the objective hardly
+depends on the weight. `Local.ToneRadius` was left out: in M10 it ran to its
+bound, widened the halo and gained less than the rule asks for. The PC crashed
+once during the fit; it was resumed with `--resume`.
+
+| Pass | ToneBlend | ToneEpsilon | HighlightsStrength | ShadowsStrength | ContrastStrength | WhitesStrength | BlacksStrength | Objective |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Start | 0.652 | 0.114 | 0.0598 | 0.113 | 0.642 | 0.177 | 0.138 | 4.3833 |
+| 1 | 0.686918 | 0.13053 | 0.0613462 | 0.104878 | 0.488397 | 0.172209 | 0.127717 | 4.3722 |
+| 2 | 0.73954 | 0.107866 | 0.0582406 | 0.0983006 | 0.36068 | 0.17029 | 0.124612 | 4.3669 |
+
+The values of pass 2 are the new defaults.
+
+### Acceptance
+
+The whole set at full size with those values and the weight at 1, against the
+old defaults (weight 0):
+
+| Files | Count | MeanBefore | MeanAfter | MeanChange | MedianChange | Better | Worse | Worst | Best |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| all | 243 | 4.5744 | 4.5497 | -0.0248 | 0 | 107 | 61 | `IMG_8500-HDR` +0.1821 | `IMG_8992-HDR` -0.3147 |
+| tone sliders | 168 | 5.3401 | 5.3043 | -0.0358 | -0.048 | 107 | 61 | `IMG_8500-HDR` +0.1821 | `IMG_8992-HDR` -0.3147 |
+| no tone sliders | 75 | 2.8593 | 2.8593 | 0 | 0 | 0 | 0 | – | – |
+
+"Better" and "Worse" count every change here. No file moves by more than 0.5, and
+none outside the group changes: the rule passes. **Accepted.** The gain is not
+only in the fitted files: the 123 tone files of the fit set (with their
+duplicates) gain 0.0219, the 45 others 0.0738.
+
+The same run compared with the old values at weight 1 (`compare.md`, whose
+"Worse" and "Better" count changes above 0.5):
+
+| Group | Files | MeanBefore | MeanAfter | MeanChange | MedianChange | Worse | Better | Unchanged | WorstName | WorstChange | BestName | BestChange | OutsideChanged | Pass |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---:|---:|---|
+| all | 243 | 4.5758 | 4.5497 | -0.0262 | 0 | 0 | 0 | 75 | `IMG_8324-HDR` | 0.1575 | `IMG_8992-HDR` | -0.2974 | 0 | pass |
+| tone sliders | 168 | 5.3421 | 5.3043 | -0.0379 | -0.049 | 0 | 0 | 0 | `IMG_8324-HDR` | 0.1575 | `IMG_8992-HDR` | -0.2974 | 0 | pass |
+| no tone sliders | 75 | 2.8593 | 2.8593 | 0 | 0 | 0 | 0 | 75 | `IMG_1424-Enhanced-NR` | 0 | `IMG_1424-Enhanced-NR` | 0 | 168 | fail |
+| HDREditMode | 155 | 3.489 | 3.4727 | -0.0163 | 0 | 0 | 0 | 73 | `IMG_8324-HDR` | 0.1575 | `IMG_8992-HDR` | -0.2974 | 86 | fail |
+| no HDREditMode | 88 | 6.4902 | 6.4466 | -0.0436 | -0.0564 | 0 | 0 | 2 | `IMG_0965-HDR` | 0.098 | `IMG_1834-HDR` | -0.2011 | 82 | fail |
+
+The outside condition applies to the target group, `tone sliders`, only.
+
+### Tone
+
+From the old defaults to the new ones (L*):
+
+| Files | Count | MeanDeltaE | LumaShift | ContrastRatio | Q10 | Q50 | Q90 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| tone sliders | 168 | 5.3401 -> 5.3043 | -0.7488 -> -0.9131 | 1.0549 -> 1.0495 | -2.4536 -> -2.3815 | -0.8637 -> -1.1101 | +1.3286 -> +1.1054 |
+| all | 243 | 4.5744 -> 4.5497 | -0.5453 -> -0.6589 | 1.0343 -> 1.0306 | -1.4329 -> -1.3831 | -0.8683 -> -1.0387 | +0.9996 -> +0.8453 |
+
+Contrast, the shadows and the highlights come closer to Camera Raw; the midtones,
+and with them the mean, get about 0.2 L* darker, away from it.
+
+### Halo
+
+On the synthetic edge described under M10, Shadows +100, `Local.ToneRadius` 299:
+
+| Coefficients | ToneEdgeWeight | ToneBlend | Peak excess lift | Excess of 1 code or more within |
+|---|---:|---:|---:|---:|
+| before M23 | 0 | 1 | 15.2 codes | 29 px |
+| M23 | 0 | 1 | 13.0 codes | 29 px |
+| M23 | 1 | 1 | 3.7 codes | 15 px |
+| before M23 | 0 | 0.652 (the old default) | 10.0 codes | 29 px |
+| M23 (the defaults) | 1 | 0.73954 | 2.8 codes | 14 px |
+
+The limit for the new base was 7 codes, half of M10's 14, and 32 px; a test in
+`LocalToneStepTests` holds the defaults to it. The detail in the dark region
+grows by 6 % at most (the limit is 10 %).
+
+### Limits
+
+- The variance is relative to the image's own mean. The synthetic image is
+  nearly all flat, which suits the weight; an image with many strong edges gains
+  less. With bright bars added to it, the peak fell only from 15.2 to 12.5 codes
+  (a prototype, at the coefficients before M23).
+- Beside a dark object, the halo of negative Highlights gets narrower, but its
+  peak right at the edge falls less.
+- `Tone.ContrastStrength` was still falling in the last pass. It moves along a
+  flat valley together with the other coefficients, so its value alone means
+  little.
+- A proxy sweep or fit of the weight itself is biased on cropped files (above):
+  judge the weight at full size.

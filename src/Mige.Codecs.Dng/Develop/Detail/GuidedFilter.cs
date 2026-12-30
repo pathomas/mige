@@ -68,11 +68,17 @@ public static class GuidedFilter
     }
 
     /// <summary>
-    /// <paramref name="plane"/> smoothed with itself as the guide, in a new array, with a regulariser per window, as in
-    /// the weighted guided filter of Li et al. (2015): <paramref name="epsilon"/> divided by (the window's variance over
-    /// the mean variance of all windows) to the power <paramref name="edgeWeight"/>. So a window on a strong edge is
-    /// smoothed less and a flat one more. At 0 the result has the bits of <see cref="Apply(float[], float[], int, int, int, float)"/>.
+    /// <paramref name="plane"/> smoothed with itself as the guide, in a new array, with a regulariser per window:
+    /// <paramref name="epsilon"/> divided by (the window's variance over the mean variance of all windows) to the power
+    /// <paramref name="edgeWeight"/>. So a window on a strong edge is smoothed less and a flat one more. At 0 the result
+    /// has the bits of <see cref="Apply(float[], float[], int, int, int, float)"/>.
     /// </summary>
+    /// <remarks>
+    /// A variant of the weighted guided filter of Li et al. (2015), not that filter. Theirs takes the variance of the
+    /// 3 × 3 window around each pixel, here it is that of the filter's own window, which is there already; theirs is the
+    /// mean of the ratios to every pixel's variance, here it is the ratio to the mean variance; theirs adds a small
+    /// constant to the variances, here nothing is added (see <c>WeightedSlopes</c>); and theirs has no exponent.
+    /// </remarks>
     internal static float[] ApplyWeighted(float[] plane, int width, int height, int radius, float epsilon, double edgeWeight) =>
         ApplyWeighted(plane, width, height, radius, epsilon, edgeWeight, StripWidth(width));
 

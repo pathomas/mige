@@ -14,7 +14,7 @@
 | – | Tag `v0.1.0`, whenever the user wants; M20 does not block it | #38, #39 | the tag |
 | 2 | [**M21 16-bit input**](2026-12-29-m21-16-bit-input.md) | #22, #23 | nothing |
 | 3 | [**M22 Colour space and HDR output**](../specs/2026-12-29-colour-space-design.md) | #3, #4, #24, N1 | approval of the design |
-| 4 | [**M23 Tone refit**](2026-12-29-m23-tone-refit.md) | #1, #2, #5 | the PC free for long runs |
+| – | [**M23 Tone refit**](2026-12-29-m23-tone-refit.md): done | #1, #2, #5 | – |
 | 5 | [**M24 Export all images of a HEIC**](2026-12-29-m24-all-images.md) | #30 | nothing |
 | 6 | **M25 Distribution channels** | D1 to D4 | accounts, decisions on signing |
 | – | Waiting on the user or on dngSharp | #6 to #11, #25 to #27, #29, J1 | see "Waiting" |
@@ -45,9 +45,9 @@ of anything else.
 | #4 (bug) | HDR profiles render linear light, written as sRGB | Holds. Not yet seen by eye. | M22 |
 | #24 | `--color-space` option | Holds, after #3. | M22 |
 | N1 (new, bug) | **Embedded colour profiles are dropped without a note.** No code in `src` reads or writes an ICC profile or CICP. The numbers of a Display P3 HEIC (the usual iPhone photo) or an Adobe RGB JPEG are passed on and will be shown as sRGB, so its colours come out too dull. Found by reading the code, not measured. | – | M22 |
-| #1 | Refit `Tone.ContrastStrength` | Holds: 0.642, rising in every pass. | M23 |
-| #2 | Refit local Highlights/Shadows on more files | Holds: radius 299, share 0.652. | M23 |
-| #5 (bug) | Halo of the local step near bright edges | Holds. Do it with #2: the radius drives both. | M23 |
+| #1 | Refit `Tone.ContrastStrength` | Done: alone its optimum is flat; 0.642 -> 0.36068 in the joint fit. | M23 |
+| #2 | Refit local Highlights/Shadows on more files | Done: 116 files, share 0.652 -> 0.73954, tone files 5.3401 -> 5.3043; radius 299 kept. | M23 |
+| #5 (bug) | Halo of the local step near bright edges | Done: `Local.ToneEdgeWeight` 1; on the synthetic edge 15.2 -> 3.7 codes, 29 -> 15 px. Less in images with many strong edges. | M23 |
 | #30 | HEIC with several images | Step 1 (main image) is done in M17, `--all-images` in M24. | M24 |
 
 ### Leftovers of M19 (no issue yet)
@@ -104,10 +104,8 @@ to the output; what 8-bit formats do with an HDR render; which tags each encoder
 writes. A small first step may stand alone: convert a tagged input to sRGB (N1),
 which corrects iPhone photos without any new option.
 
-**M23 Tone refit.** More passes for `Tone.ContrastStrength`; local
-Highlights/Shadows on more of the set with a base that does not widen the halo.
-Accept only by the closing full-size run and the spread guard. Runs are resumable
-(`--resume`); one at a time.
+**M23 Tone refit.** Done: a base with a smaller halo, and seven tone coefficients
+refitted together on 116 files; all 243 files go 4.5744 -> 4.5497.
 
 **M24 Export all images of a HEIC.** `--all-images`, `photo-1.jpg`,
 `photo-2.jpg`. Needs a decoder that returns several images and a rule for

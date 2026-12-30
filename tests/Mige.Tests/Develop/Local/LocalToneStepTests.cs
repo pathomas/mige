@@ -1,5 +1,7 @@
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Detail;
 using Mige.Codecs.Dng.Develop.Local;
+using Mige.Codecs.Dng.Develop.Post;
 using Mige.Codecs.Dng.Develop.Tone;
 using Mige.Core;
 using Mige.Tests.Develop.Post;
@@ -169,15 +171,34 @@ public sealed class LocalToneStepTests
     }
 
     [Fact]
-    public void The_edge_weight_is_0_by_default_and_0_changes_no_bit()
+    public void Edge_weight_0_gives_the_bits_of_the_plain_guided_filter()
     {
-        var settings = TestImages.Settings("""crs:Shadows2012="+100" crs:Highlights2012="-50" """);
+        var tuning = EdgeWeight(0);
         var image = DarkDetailAtAnEdge();
+        float[] luma = PostPixels.Luma(image);
+        float[] expected = GuidedFilter.Apply(luma, luma, Size, Size,
+            PostPixels.ScaledRadius(tuning["Local.ToneRadius"], Size, Size), (float)tuning["Local.ToneEpsilon"]);
+        // Shadows +100 and Highlights -50, at a share of 1.
+        double shadows = tuning["Tone.ShadowsStrength"], highlights = tuning["Tone.HighlightsStrength"] * -0.5;
+        for (int n = 0; n < expected.Length; n++)
+        {
+            double b = expected[n];
+            expected[n] = (float)(shadows * ToneSliders.Bump(b, 0, tuning["Tone.ShadowsEnd"])
+                + highlights * ToneSliders.Bump(b, tuning["Tone.HighlightsStart"], 1));
+        }
 
-        Assert.Equal(0, DevelopTuning.Defaults["Local.ToneEdgeWeight"]);
-        float[] expected = LocalToneStep.TryCreate(settings, Blend(1))!.LumaChange(image);
-        float[] zero = LocalToneStep.TryCreate(settings, Blend(1).With("Local.ToneEdgeWeight", 0))!.LumaChange(image);
-        Assert.Equal(expected, zero);
+        var settings = TestImages.Settings("""crs:Shadows2012="+100" crs:Highlights2012="-50" """);
+        Assert.Equal(expected, LocalToneStep.TryCreate(settings, tuning)!.LumaChange(image));
+        Assert.NotEqual(expected, LocalToneStep.TryCreate(settings, EdgeWeight(1))!.LumaChange(image));
+    }
+
+    // The limit that a refit of the defaults must keep: half of the 14 codes measured in M10, and 32 px.
+    [Fact]
+    public void The_defaults_keep_the_halo_small()
+    {
+        var (peak, reach) = Halo(LocalToneStep.TryCreate(TestImages.Settings("""crs:Shadows2012="+100" """), Blend(1))!);
+
+        Assert.True(peak <= 7 && reach <= 32, $"peak {peak:0.00}, reach {reach}");
     }
 
     [Fact]

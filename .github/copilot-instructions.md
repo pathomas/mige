@@ -185,10 +185,16 @@ It plugs into one of four places, the first three of which run on both backends:
    refitted strengths, so not M8's output (M8's `Tone.*` values were
    `HighlightsStrength` 0.158 and `ShadowsStrength` 0.0567, with M4's
    `HighlightsStart` 0.567, `ShadowsEnd` 0.613 and `BlacksStrength` 0.122).
-   The share (0.652), its radius and epsilon and the two strengths were
+   The share, its radius and epsilon and the two strengths were
    fitted together on the reference set (M9 Part A); M11 Parts B, C and then D
-   refitted the `Tone.*` values, the two strengths among them, with the share
-   unchanged.
+   refitted the `Tone.*` values, the two strengths among them. M23 refitted the
+   share (0.73954), the epsilon (0.107866) and the strengths of all five tone
+   sliders; the radius (299) stayed. `Local.ToneEdgeWeight` is on (1, the user's
+   decision, not fitted): the base's epsilon is divided per window by its variance
+   over the image's mean variance, for a smaller halo beside strong edges
+   (`GuidedFilter.ApplyWeighted`; at 0 the bits of the plain filter). A refit must
+   keep the halo limit in `LocalToneStepTests`. Judge the weight at full size:
+   DevelopFit's proxies of cropped files take the mean variance of the whole frame.
 
 **Never silently ignore a setting.** A setting that is present, non-default and
 not applied must appear in the single `Camera Raw settings not applied: ...`

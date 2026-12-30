@@ -17,15 +17,15 @@ public sealed class DevelopTuning
     /// <summary>Every coefficient there is. A new one is added to this list.</summary>
     public static IReadOnlyList<TuningParameter> Known { get; } = Array.AsReadOnly<TuningParameter>(
     [
-        new("Tone.WhitesStrength", 0.177, 0, 1, "How far Whites2012 at 100 moves white."),
+        new("Tone.WhitesStrength", 0.17029, 0, 1, "How far Whites2012 at 100 moves white."),
         new("Tone.WhitesPower", 1.02, 1, 8, "How tightly Whites2012 stays at the bright end."),
-        new("Tone.BlacksStrength", 0.138, 0, 1, "How far Blacks2012 at 100 moves black."),
+        new("Tone.BlacksStrength", 0.124612, 0, 1, "How far Blacks2012 at 100 moves black."),
         new("Tone.BlacksPower", 1.02, 1, 8, "How tightly Blacks2012 stays at the dark end."),
-        new("Tone.ShadowsStrength", 0.113, 0, 0.5, "Peak change of Shadows2012 at 100 (refitted in M11 Part D)."),
+        new("Tone.ShadowsStrength", 0.0983006, 0, 0.5, "Peak change of Shadows2012 at 100 (refitted in M23)."),
         new("Tone.ShadowsEnd", 0.874, 0.2, 1, "Gamma value above which Shadows2012 changes nothing."),
-        new("Tone.HighlightsStrength", 0.0598, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted in M11 Part D)."),
+        new("Tone.HighlightsStrength", 0.0582406, 0, 0.5, "Peak change of Highlights2012 at 100 (refitted in M23)."),
         new("Tone.HighlightsStart", 0.861, 0, 0.95, "Gamma value below which Highlights2012 changes nothing."),
-        new("Tone.ContrastStrength", 0.642, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
+        new("Tone.ContrastStrength", 0.36068, 0, 2, "Stops of curve exponent for Contrast2012 at 100."),
         new("Tone.ContrastPivot", 0.798, 0.2, 0.8, "Gamma value Contrast2012 leaves in place."),
         new("Tone.NegativeExposureLinearShare", 0.65, 0, 1,
             "Share of a negative develop exposure applied as a linear Stage 3 gain; the rest is dngSharp's native tone."
@@ -107,16 +107,17 @@ public sealed class DevelopTuning
         new("Local.DehazeEpsilon", 0.001, 0.00001, 0.1,
             "Guided filter regulariser (a luma variance) of the transmission refinement; larger smooths more edges. Not fitted."),
         new("Local.DehazeHazeStrength", 0.6, 0, 1, "Share of the way to the airlight that Dehaze -100 moves. Not fitted."),
-        new("Local.ToneBlend", 0.652, 0, 1,
-            "Share of Highlights2012 and Shadows2012 applied by the local step instead of the global curve. Fitted on the reference set (M9)."),
+        new("Local.ToneBlend", 0.73954, 0, 1,
+            "Share of Highlights2012 and Shadows2012 applied by the local step instead of the global curve. Fitted on the reference set (M23)."),
         new("Local.ToneRadius", 299, 5, 600,
             "Guided filter radius of the local Highlights/Shadows base, for a 6000 pixel long edge. Fitted (M9);"
             + " a refit up to 600 (M10) went to about 598 and gained 0.0196 mean dE on the tone files, below the 0.02 rule, so 299 stays."),
-        new("Local.ToneEpsilon", 0.114, 0.0001, 0.2,
-            "Guided filter regulariser (a luma variance) of the local Highlights/Shadows base; larger smooths more edges. Fitted (M9)."),
-        new("Local.ToneEdgeWeight", 0, 0, 1,
+        new("Local.ToneEpsilon", 0.107866, 0.0001, 0.2,
+            "Guided filter regulariser (a luma variance) of the local Highlights/Shadows base; larger smooths more edges. Fitted (M23)."),
+        new("Local.ToneEdgeWeight", 1, 0, 1,
             "How much less the local Highlights/Shadows base smooths a window whose variance is above the image's mean, and more"
-            + " one below it: the exponent of that ratio, which divides Local.ToneEpsilon. 0 is off. Not fitted."),
+            + " one below it: the exponent of that ratio, which divides Local.ToneEpsilon. 0 is off. Not fitted: 1 for the smaller halo"
+            + " (M23; it changes the distance to the reference set by 0.002)."),
         new("Grade.TintStrength", 0.15, 0, 0.5, "How far a colour-grade saturation of 100 tints, in gamma units. Not fitted."),
         new("Grade.LumStrength", 0.15, 0, 0.5, "Luma change of a colour-grade luminance of 100. Not fitted."),
         new("Grade.BalanceShift", 0.6, 0, 1, "How far a balance of 100 moves the shadow to highlight split. Not fitted."),

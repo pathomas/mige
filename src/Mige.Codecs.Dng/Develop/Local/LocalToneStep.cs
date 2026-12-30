@@ -11,8 +11,10 @@ namespace Mige.Codecs.Dng.Develop.Local;
 /// detail above the base is carried unchanged. <see cref="ToneSliders"/> applies the rest of the share in the
 /// global curve; on a flat grey region the two approximately add up to M4's curve (the global terms act on the
 /// curve's input, the local ones on the base of the output luma, so they agree exactly only with Contrast, Whites
-/// and Blacks at 0). The share, radius, epsilon and the two strengths are fitted on the reference set (M9 Part A).
-/// <c>Local.ToneEdgeWeight</c> above 0 makes the base follow strong edges more closely, for a smaller halo beside them.
+/// and Blacks at 0). The share, radius, epsilon and the two strengths are fitted on the reference set (M9 Part A, and
+/// all but the radius again in M23).
+/// <c>Local.ToneEdgeWeight</c> above 0 makes the base follow strong edges more closely, for a smaller halo beside them;
+/// it is 1 by default.
 /// </summary>
 public sealed class LocalToneStep : IPostRenderStep
 {
