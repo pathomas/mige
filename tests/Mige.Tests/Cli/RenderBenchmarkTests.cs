@@ -12,6 +12,7 @@ using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
+using Mige.Tests.Dng;
 using Mige.Tests.Support;
 
 namespace Mige.Tests.Cli;
@@ -324,6 +325,21 @@ public class RenderBenchmarkTests
     {
         Assert.Equal(new RenderTimes(null, null, "not a DNG"), RenderBenchmark.Measure("a.png", Registry(new CommonImageDecoder()), Assert.Fail));
         Assert.Equal(new RenderTimes(null, null, "not a DNG"), RenderBenchmark.Measure("a.xyz", Registry(), Assert.Fail));
+    }
+
+    [Fact]
+    public void Ordinary_tiff_is_not_a_dng()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"mige-{Guid.NewGuid():N}.tif");
+        try
+        {
+            File.WriteAllBytes(path, DngSignatureTests.Picture());
+            Assert.Equal(new RenderTimes(null, null, "not a DNG"), RenderBenchmark.Measure(path, Registry(new DngImageDecoder()), Assert.Fail));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]

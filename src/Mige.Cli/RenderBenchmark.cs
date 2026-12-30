@@ -72,6 +72,10 @@ internal static class RenderBenchmark
             if (decoders.Resolve(path) is not DngImageDecoder dng) return new RenderTimes(null, null, NotADng);
 
             using var stream = File.OpenRead(path);
+            // The decoder of the DNGs claims .tif by name. A .dng without the signature is damaged, which Load reports.
+            if (!dng.CanDecode(stream) && !Path.GetExtension(path).Equals(".dng", StringComparison.OrdinalIgnoreCase))
+                return new RenderTimes(null, null, NotADng);
+
             // The conversions have already given the notes about the file and its settings.
             var (negative, settings, options) = dng.Load(stream, new DecodeContext(Path.GetFullPath(path)), _ => { });
             reason = Failed;

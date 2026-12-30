@@ -64,7 +64,8 @@ public static class SkiaImageReader
         return Png16Reader.TryDecode(stream) ?? DecodeToRgb24(stream, applyOrientation);
     }
 
-    private static MemoryStream CopyRest(Stream stream)
+    /// <summary>The rest of a stream, in one that can seek.</summary>
+    internal static MemoryStream CopyRest(Stream stream)
     {
         var copy = new MemoryStream();
         stream.CopyTo(copy);

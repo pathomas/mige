@@ -25,8 +25,8 @@ public sealed class DecoderRegistry
     /// <summary>
     /// Resolves a decoder for <paramref name="path"/>: first by extension
     /// (<see cref="IImageDecoder.CanDecode(string)"/>), then — if none
-    /// claimed it, or as a confirming check — by sniffing the first bytes of
-    /// the file via <see cref="IImageDecoder.CanDecode(ReadOnlySpan{byte})"/>.
+    /// claimed it, or as a confirming check — by the content of
+    /// the file via <see cref="IImageDecoder.CanDecode(Stream)"/>.
     /// Returns <see langword="null"/> if no registered decoder can handle it.
     /// </summary>
     public IImageDecoder? Resolve(string path)
@@ -35,22 +35,19 @@ public sealed class DecoderRegistry
         if (byExtension.Count == 1) return byExtension[0];
 
         // Zero or multiple extension matches: disambiguate/confirm via content sniff.
-        Span<byte> header = stackalloc byte[16];
-        int read = 0;
+        IEnumerable<IImageDecoder> candidates = byExtension.Count > 0 ? byExtension : _decoders;
         try
         {
             using var fs = File.OpenRead(path);
-            read = fs.Read(header);
+            foreach (var decoder in candidates)
+            {
+                fs.Position = 0;
+                if (decoder.CanDecode(fs)) return decoder;
+            }
         }
         catch (IOException)
         {
             // File unreadable here — let the caller's later Decode() surface the real error.
-        }
-
-        IEnumerable<IImageDecoder> candidates = byExtension.Count > 0 ? byExtension : _decoders;
-        foreach (var decoder in candidates)
-        {
-            if (decoder.CanDecode(header[..read])) return decoder;
         }
 
         return byExtension.Count > 0 ? byExtension[0] : null;

@@ -81,6 +81,9 @@ public sealed class DngImageDecoder : IImageDecoder
         return little || big;
     }
 
+    /// <summary>True for a DNG only: an ordinary TIFF and most camera RAW files start with the same bytes.</summary>
+    public bool CanDecode(Stream stream) => DngSignature.IsDng(stream);
+
     public DecodedImage Decode(Stream stream) => Decode(stream, new DecodeContext());
 
     /// <summary>

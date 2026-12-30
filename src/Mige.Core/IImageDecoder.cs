@@ -24,11 +24,26 @@ public interface IImageDecoder
     /// <summary>
     /// Returns true if this decoder recognizes the content at the start of
     /// <paramref name="header"/> (a magic-byte sniff). Used by
-    /// <see cref="DecoderRegistry"/> as a fallback/confirmation when the
+    /// <see cref="CanDecode(Stream)"/> as a fallback/confirmation when the
     /// extension is missing or ambiguous. Implementations must not advance
     /// any stream position — <paramref name="header"/> is a snapshot.
     /// </summary>
     bool CanDecode(ReadOnlySpan<byte> header);
+
+    /// <summary>
+    /// Returns true if this decoder recognizes the file in <paramref name="stream"/>,
+    /// which is seekable and at its start. <see cref="DecoderRegistry"/> asks this
+    /// when the extension is missing or ambiguous. Override it when the first
+    /// bytes are not enough; without that they go to
+    /// <see cref="CanDecode(ReadOnlySpan{byte})"/>. The stream need not be put
+    /// back. A damaged file is false, not an exception.
+    /// </summary>
+    bool CanDecode(Stream stream)
+    {
+        Span<byte> header = stackalloc byte[16];
+        int read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        return CanDecode(header[..read]);
+    }
 
     /// <summary>
     /// Decodes the image data in <paramref name="stream"/> into a

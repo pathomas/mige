@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Core;
@@ -57,12 +58,35 @@ public class DngImageDecoderTests
             () => new DngImageDecoder().Decode(new MemoryStream(full[..(full.Length / 2)])));
     }
 
-    [GoldenFact]
-    public void Plain_tiff_that_is_not_a_dng_is_a_conversion_error()
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void Plain_tiff_that_is_not_a_dng_is_a_conversion_error(int bitDepth)
     {
-        using var s = File.OpenRead(GoldenData.ReferencePath(Sample)); // an ordinary RGB TIFF
-        var ex = Record.Exception(() => new DngImageDecoder().Decode(s));
-        Assert.True(ex is null or MigeConversionException, ex?.ToString()); // rendering it is fine; crashing is not
+        var ex = Assert.Throws<MigeConversionException>(
+            () => new DngImageDecoder().Decode(new MemoryStream(DngSignatureTests.Picture(bitDepth))));
+        Assert.Contains("not a DNG, or damaged", ex.Message);
+    }
+
+    [Fact]
+    public void Dng_as_BigTiff_gives_the_same_pixels()
+    {
+        ushort[] samples = [.. Enumerable.Range(0, 32 * 16 * 3).Select(i => (ushort)(i * 40))];
+        var classic = new DngImageDecoder().Decode(new MemoryStream(SyntheticDng.LinearRaw(32, 16, samples)));
+        var big = new DngImageDecoder().Decode(new MemoryStream(SyntheticDng.LinearRaw(32, 16, samples, bigTiff: true)));
+        Assert.True(classic.Pixels.Distinct().Count() > 10);
+        Assert.Equal(classic.Pixels, big.Pixels);
+    }
+
+    [Fact]
+    public void Dng_from_a_stream_that_cannot_seek_decodes()
+    {
+        byte[] file = SyntheticDng.LinearRaw(32, 16, [.. Enumerable.Repeat((ushort)8000, 32 * 16 * 3)]);
+        using var zip = new MemoryStream();
+        using (var write = new GZipStream(zip, CompressionLevel.Fastest, leaveOpen: true)) write.Write(file);
+        zip.Position = 0;
+        using var forwardOnly = new GZipStream(zip, CompressionMode.Decompress);
+        Assert.Equal(new DngImageDecoder().Decode(new MemoryStream(file)).Pixels, new DngImageDecoder().Decode(forwardOnly).Pixels);
     }
 
     [GoldenTheory]

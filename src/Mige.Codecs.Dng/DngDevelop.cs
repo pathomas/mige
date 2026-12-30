@@ -44,6 +44,13 @@ public static class DngDevelop
         ArgumentNullException.ThrowIfNull(dng);
         try
         {
+            // The signature is read first, so the stream must go back.
+            using MemoryStream? copy = dng.CanSeek ? null : SkiaImageReader.CopyRest(dng);
+            dng = copy ?? dng;
+
+            // dngSharp would take an ordinary TIFF for linear raw data and render a wrong picture.
+            if (!DngSignature.IsDng(dng)) throw new MigeConversionException("Dng decoder: not a DNG, or damaged: no DNGVersion tag was found");
+
             using var dngStream = new DngStream(dng, bigEndian: false, offsetInOriginalFile: 0, leaveOpen: true);
             var container = DngContainer.Parse(dngStream);
             floatingPoint = DngSource.IsFloatingPoint(dngStream, container);

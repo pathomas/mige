@@ -13,7 +13,8 @@ internal static class SyntheticDng
     /// Gives the file an HDR profile with a straight tone curve and no black point, and this baseline exposure: the
     /// render is the samples times 2 to this power, in linear light.
     /// </param>
-    public static byte[] LinearRaw(int width, int height, ushort[] samples, ushort orientation = 1, int? hdrStops = null)
+    /// <param name="bigTiff">Writes the file as a BigTIFF (64-bit offsets), as a DNG over 4 GB is.</param>
+    public static byte[] LinearRaw(int width, int height, ushort[] samples, ushort orientation = 1, int? hdrStops = null, bool bigTiff = false)
     {
         Assert.Equal(width * height * 3, samples.Length);
         // XYZ to linear sRGB (D65), and its white.
@@ -55,37 +56,49 @@ internal static class SyntheticDng
             entries = [.. entries.Concat(profile).OrderBy(e => e.Tag)];
         }
 
-        int dataStart = 8 + 2 + entries.Length * 12 + 4;
-        int stripOffset = dataStart + entries.Sum(e => e.Data.Length > 4 ? (e.Data.Length + 1) / 2 * 2 : 0);
+        int slot = bigTiff ? 8 : 4; // bytes for a value or its offset
+        int dataStart = bigTiff ? 16 + 8 + entries.Length * 20 + 8 : 8 + 2 + entries.Length * 12 + 4;
+        int stripOffset = dataStart + entries.Sum(e => e.Data.Length > slot ? (e.Data.Length + 1) / 2 * 2 : 0);
         var file = new MemoryStream();
         using var writer = new BinaryWriter(file);
-        writer.Write("II*\0"u8);
-        writer.Write(8);
-        writer.Write((ushort)entries.Length);
+        if (bigTiff)
+        {
+            writer.Write("II+\0"u8);
+            writer.Write(8); // the size of an offset, and a 0
+            writer.Write(16L);
+            writer.Write((long)entries.Length);
+        }
+        else
+        {
+            writer.Write("II*\0"u8);
+            writer.Write(8);
+            writer.Write((ushort)entries.Length);
+        }
+
         int next = dataStart;
         foreach (var (tag, type, count, data) in entries)
         {
             writer.Write(tag);
             writer.Write(type);
-            writer.Write(count);
+            WriteOffset(count);
             if (tag == 273)
             {
-                writer.Write(stripOffset);
+                WriteOffset(stripOffset);
             }
-            else if (data.Length > 4)
+            else if (data.Length > slot)
             {
-                writer.Write(next);
+                WriteOffset(next);
                 next += (data.Length + 1) / 2 * 2;
             }
             else
             {
                 writer.Write(data);
-                writer.Write(new byte[4 - data.Length]);
+                writer.Write(new byte[slot - data.Length]);
             }
         }
 
-        writer.Write(0); // no next IFD
-        foreach (var (_, _, _, data) in entries.Where(e => e.Data.Length > 4))
+        WriteOffset(0); // no next IFD
+        foreach (var (_, _, _, data) in entries.Where(e => e.Data.Length > slot))
         {
             writer.Write(data);
             if (data.Length % 2 != 0) writer.Write((byte)0);
@@ -94,6 +107,12 @@ internal static class SyntheticDng
         Assert.Equal(stripOffset, file.Position);
         writer.Write(pixels);
         return file.ToArray();
+
+        void WriteOffset(long value)
+        {
+            if (bigTiff) writer.Write(value);
+            else writer.Write((uint)value);
+        }
     }
 
     private static byte[] Longs(params int[] values) => [.. values.SelectMany(v =>
