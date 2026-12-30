@@ -73,7 +73,8 @@ public sealed class ProgramRunTests : IDisposable
             while (now > (most = Volatile.Read(ref _mostAtOnce)) && Interlocked.CompareExchange(ref _mostAtOnce, now, most) != most) { }
             try
             {
-                if (!_meeting.SignalAndWait(TimeSpan.FromSeconds(10))) throw new InvalidOperationException("too few conversions at once");
+                // A barrier for one throws when two come at once.
+                if (meet > 1 && !_meeting.SignalAndWait(TimeSpan.FromSeconds(10))) throw new InvalidOperationException("too few conversions at once");
                 DecodedImage image = Math.Min(depth, context.BitDepth) == 16 ? new(1, 1, new ushort[3]) : new(1, 1, new byte[3]);
                 return image with { ColorSpace = space ?? context.ColorSpace ?? RgbColorSpace.Srgb };
             }
