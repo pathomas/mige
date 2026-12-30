@@ -39,7 +39,8 @@ public interface IImageDecoder
     /// <see cref="CanDecode(ReadOnlySpan{byte})"/>. The stream need not be put
     /// back, but it must stay open: the next decoder gets the same one. Calls
     /// can come from several threads at once, each with a stream of its own.
-    /// A damaged file is false, not an exception.
+    /// Do not throw for a damaged file: true means that this decoder is the one
+    /// to report on it.
     /// </summary>
     bool CanDecode(Stream stream)
     {

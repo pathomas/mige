@@ -15,8 +15,14 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
     /// <summary>The common tables go before each strip, so they must be short. All that a JPEG can use have 2.7 KB.</summary>
     private const int MaxTables = 8192;
 
+    /// <summary>
+    /// Wrong Huffman tables, three codes of one bit each, that stand before all others. When a table is missing Skia
+    /// takes the one of the standard, and gives wrong pixels without a word; with these it fails.
+    /// </summary>
+    private static readonly byte[] NoCodes =
+        [0xFF, HuffmanTables, 0, 82, .. new byte[] { 0x00, 0x01, 0x10, 0x11 }.SelectMany(table => (byte[])[table, 3, .. new byte[18]])];
+
     private readonly MemoryStream _tables = new();
-    private bool _hasCodes;
 
     // Used again for each strip.
     private byte[] _rgba = [];
@@ -33,7 +39,6 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
             if (marker == End) break;
             // A restart interval ends with the JPEG that it stands in, so this one is not for the strips.
             if (IsNeeded(marker) && marker != RestartInterval) _tables.Write(segment);
-            _hasCodes |= marker == HuffmanTables;
         }
 
         if (_tables.Length > MaxTables) throw TiffUnpacker.Damaged("its JPEG tables are too long");
@@ -44,16 +49,17 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
     /// <param name="mostHeight">The rows of a whole strip or tile as the file says it, which can be any number.</param>
     public TiffUnpacker Open(byte[] data, int width, int height, int unitHeight, int mostHeight)
     {
-        var jpeg = new MemoryStream(data.Length + (int)_tables.Length + 32);
+        var jpeg = new MemoryStream(data.Length + NoCodes.Length + (int)_tables.Length + 32);
         jpeg.Write([0xFF, Start]);
         // Only this decides about the colours then: 1 is YCbCr, 0 no conversion.
         if (!IsGrey) jpeg.Write([0xFF, 0xEE, 0, 14, .. "Adobe"u8, 0, 100, 0, 0, 0, 0, ycbcr ? (byte)1 : (byte)0]);
+        jpeg.Write(NoCodes);
         _tables.WriteTo(jpeg); // a table of the strip itself comes later, and so takes the place of a common one
 
         // From marker to marker up to the end, without which the data was cut. Data that is missing before a good
         // end is not seen, as in an ordinary .jpg: Skia fills the rest with grey, and only another decoder could tell.
         int at = FirstMarker(data), rows = 0;
-        bool scanned = false, hasCodes = _hasCodes;
+        bool scanned = false, restarts = false;
         while (true)
         {
             byte marker = Next(data, ref at, out ReadOnlySpan<byte> segment);
@@ -66,11 +72,9 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
             else if (marker == Scan)
             {
                 if (rows == 0) throw Wrong();
-                // Skia would take those of the standard, and give wrong pixels without a word.
-                if (!hasCodes) throw TiffUnpacker.Damaged("the Huffman tables of its JPEG data are missing");
                 scanned = true;
                 int start = at - segment.Length;
-                at = EndOfScan(data, at);
+                at = EndOfScan(data, at, restarts);
                 segment = data.AsSpan(start, at - start);
             }
             else if (!IsNeeded(marker))
@@ -78,7 +82,7 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
                 continue;
             }
 
-            hasCodes |= marker == HuffmanTables;
+            if (marker == RestartInterval) restarts = segment[4..].ContainsAnyExcept((byte)0);
             jpeg.Write(segment);
         }
 
@@ -118,14 +122,17 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
     }
 
     /// <summary>The place of the marker behind the data of a scan. A byte FF in the data has a 0 behind it, or belongs to a restart.</summary>
-    private static int EndOfScan(byte[] data, int at)
+    /// <param name="restarts">Whether the JPEG says that it has restarts; else Skia would lose its place at one without a word.</param>
+    private static int EndOfScan(byte[] data, int at, bool restarts)
     {
         for (; at < data.Length - 1; at++)
         {
             int next = data.AsSpan(at).IndexOf((byte)0xFF);
             if (next < 0) break;
             at += next;
-            if (at < data.Length - 1 && data[at + 1] is not (0 or >= 0xD0 and <= 0xD7 or 0xFF)) return at;
+            if (at == data.Length - 1 || data[at + 1] is 0 or 0xFF) continue;
+            if (data[at + 1] is not (>= 0xD0 and <= 0xD7)) return at;
+            if (!restarts) throw TiffUnpacker.Damaged("its JPEG data has restart markers without an interval");
         }
 
         throw TiffUnpacker.EndsEarly();

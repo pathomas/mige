@@ -314,6 +314,47 @@ public sealed class TiffInputTests : IDisposable
         }
     }
 
+    // ---- Deflate ----
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(16)]
+    public void A_changed_bit_in_deflate_data_is_mostly_noticed(int tile)
+    {
+        const int width = 40, height = 12;
+        byte[] pixels = [.. Smooth(width, height, 1).Select(v => (byte)v)];
+        byte[] stored = tile == 0 ? pixels : [.. Enumerable.Range(0, 256).Select(i => (byte)(i * i / 90))];
+        using var packed = new MemoryStream();
+        using (var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true)) zlib.Write(stored);
+        byte[] data = packed.ToArray();
+        TiffPart Part(byte[] unit) => tile == 0
+            ? TiffPart.Picture(width, height, 8, 1, Black, unit).Set(259, Short, 8)
+            : TiffPart.Picture(16, 12, 8, 1, Black, unit).Set(259, Short, 8).Set(278, Long).Set(322, Long, 16).Set(323, Long, 16);
+        byte[] whole = Decode(TiffFiles.Build(Part(data))).Pixels;
+        int wrong = 0;
+        for (int bit = 0; bit < data.Length * 8; bit++)
+        {
+            byte[] changed = [.. data];
+            changed[bit / 8] ^= (byte)(1 << (bit % 8));
+            try
+            {
+                if (!whole.SequenceEqual(new TiffImageDecoder().Decode(new MemoryStream(TiffFiles.Build(Part(changed)))).Pixels)) wrong++;
+                Assert.InRange(bit, 0, data.Length * 8 - 33); // the checksum itself
+            }
+            catch (MigeConversionException)
+            {
+            }
+        }
+
+        // Without the checksum it would be about one in ten. The rest are streams that seem to end before it.
+        Assert.InRange(wrong, 0, data.Length * 8 / 50);
+
+        // A checksum that is missing, or bytes behind it, do no harm. Nor does a strip with more rows than the picture.
+        for (int cut = 1; cut <= 4; cut++) Assert.Equal(whole, Decode(TiffFiles.Build(Part(data[..^cut]))).Pixels);
+        Assert.Equal(whole, Decode(TiffFiles.Build(Part([.. data, 1, 2, 3, 4, 5]))).Pixels);
+        if (tile == 0) Assert.Equal(whole[..(7 * width * 3)], Decode(TiffFiles.Build(Part(data).Set(257, Long, 7).Set(278, Long, height))).Pixels);
+    }
+
     // ---- JPEG ----
 
     [Theory]
@@ -593,6 +634,16 @@ public sealed class TiffInputTests : IDisposable
             TiffPart part = JpegPart(jpeg, Rgb, jpeg.Make(tables: false));
             part.Set(JpegTables, [0xFF, 0xD8, .. FlatJpeg.Tables, .. FlatJpeg.Segment(0xDD, 0, 2), 0xFF, 0xD9]);
             Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(part)).Pixels);
+            if (restart == 0) continue;
+
+            // The strip has restart markers, but does not say so itself.
+            byte[] data = jpeg.Make(tables: false), own = FlatJpeg.Segment(0xDD, 0, (byte)restart);
+            int at = data.AsSpan().IndexOf(own);
+            foreach (byte[] other in new byte[][] { [], FlatJpeg.Segment(0xDD, 0, 0) })
+            {
+                byte[] changed = [.. data[..at], .. other, .. data[(at + own.Length)..]];
+                AssertRefused(TiffFiles.Build(JpegPart(jpeg, Rgb, changed).Set(JpegTables, [0xFF, 0xD8, .. FlatJpeg.Tables, .. own, 0xFF, 0xD9])), Damaged, "restart");
+            }
         }
     }
 
@@ -607,8 +658,25 @@ public sealed class TiffInputTests : IDisposable
         Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(Part(quantisation, codes))).Pixels);
 
         // Skia would take the codes of the standard.
-        AssertRefused(TiffFiles.Build(Part(quantisation, [])), Damaged, "Huffman");
-        AssertRefused(TiffFiles.Build(Part([], quantisation)), Damaged, "Huffman");
+        AssertRefused(TiffFiles.Build(Part(quantisation, [])), Damaged);
+        AssertRefused(TiffFiles.Build(Part([], quantisation)), Damaged);
+        byte[] first = FlatJpeg.Segment(0xC4, codes[4..33]), others = FlatJpeg.Segment(0xC4, codes[33..]), none = FlatJpeg.Segment(0xC4);
+        Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(Part([.. quantisation, .. first], others))).Pixels);
+        foreach (byte[] some in new[] { first, others, none })
+        {
+            AssertRefused(TiffFiles.Build(Part([.. quantisation, .. some], [])), Damaged);
+            AssertRefused(TiffFiles.Build(Part(quantisation, some)), Damaged);
+        }
+
+        // One component uses table 1, which is not there.
+        byte[] data = jpeg.Make();
+        int scan = data.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xDA]);
+        foreach (byte use in new byte[] { 0x01, 0x10, 0x11, 0x22 })
+        {
+            data[scan + 8] = use;
+            AssertRefused(TiffFiles.Build(JpegPart(jpeg, Rgb, data)), Damaged);
+        }
+
         AssertRefused(TiffFiles.Build(Part(codes, [])), Damaged);
         AssertRefused(TiffFiles.Build(Part([], codes)), Damaged);
     }

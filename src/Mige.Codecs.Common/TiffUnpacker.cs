@@ -55,15 +55,24 @@ internal sealed class TiffPackBits(byte[] data) : TiffUnpacker
     }
 }
 
-internal sealed class TiffDeflate(byte[] data) : TiffUnpacker
+/// <param name="size">How many bytes will be read in all.</param>
+internal sealed class TiffDeflate(byte[] data, long size) : TiffUnpacker
 {
     private readonly ZLibStream _stream = new(new MemoryStream(data), CompressionMode.Decompress);
+    private long _left = size;
 
     public override void Read(Span<byte> to)
     {
         try
         {
             _stream.ReadExactly(to);
+            _left -= to.Length;
+            if (_left > 0) return;
+            // A little further, to the checksum: it can be missing, but not wrong. More data than that is not looked at.
+            Span<byte> rest = stackalloc byte[4096];
+            for (int i = 0; i < 4 && _stream.Read(rest) > 0; i++)
+            {
+            }
         }
         catch (EndOfStreamException)
         {

@@ -421,7 +421,7 @@ runtime fix reaches users with the next release.
   returns an 8-bit image, never a padded one, and `ImageConverter` notes it.
   Camera RAW gets 16 from `dcraw_emu -6`; a 16-bit PNG, also the one `heif-dec`
   writes for a HEIC over 8 bits, is read with `SkiaImageReader.Decode`, because
-  SkiaSharp gives only 8. An
+  SkiaSharp gives only 8. A 16-bit TIFF keeps its bits in `TiffImageDecoder`. An
   encoder states its limit in `IImageEncoder.MaxBitDepth` (default 8); with more
   than 8 it must accept 16-bit images and reduce them itself (AVIF to 12). The
   CLI's `BitDepthOption.Check` reads that limit, so a new format needs only to

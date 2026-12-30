@@ -581,7 +581,7 @@ internal sealed class TiffPage
         // The bits of a JPEG are always in their usual order.
         if (jpeg is not null) return jpeg.Open(data, _unitWidth, _tiled ? _unitHeight : rows, _unitHeight, _tiled ? _unitHeight : _rowsPerStrip);
         if (reversed) ReverseBits(data);
-        return _compression switch { Lzw => new TiffLzw(data), PackBits => new TiffPackBits(data), _ => new TiffDeflate(data) };
+        return _compression switch { Lzw => new TiffLzw(data), PackBits => new TiffPackBits(data), _ => new TiffDeflate(data, (long)_rowBytes * (_tiled ? _unitHeight : rows)) };
     }
 
     private TiffJpeg OpenJpeg()

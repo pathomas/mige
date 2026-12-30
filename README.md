@@ -452,9 +452,11 @@ to the DNG decoder.
   many there are; `--all-images` converts them all. Small copies and masks are not
   counted. When the file is damaged after the first picture, that one is converted,
   with a note; with `--all-images` it is an error.
-- **Damaged files** are an error. One damage is not noticed, as in an ordinary
-  `.jpg`: JPEG data that is missing in the middle while its end is there. That part
-  of the picture can come out grey.
+- **Damaged files:** a file that is cut off or not in order is an error. Changed
+  bytes inside the pixel data are often not noticed, and some of the picture is then
+  wrong; only Deflate has a checksum, which finds most of them. JPEG data that is
+  missing in the middle while its end is there is not noticed either, as in an
+  ordinary `.jpg`; that part of the picture can come out grey.
 
 ### `Mige.Codecs.Jpegli`
 
