@@ -633,4 +633,16 @@ public sealed class ProgramRunTests : IDisposable
 
         Assert.Equal(["note: Heif decoder: photo.heic: the file holds 2 images; converted the main one"], Lines("note:"));
     }
+
+    [Fact]
+    public async Task The_note_about_a_colour_profile_that_cannot_be_used_is_printed()
+    {
+        Program.RegisterBuiltIns(_decoders, _encoders, null, DngDecodeOptions.Default);
+        byte[] jpeg = Codecs.OrientedImages.Encode(4, 4, SkiaSharp.SKEncodedImageFormat.Jpeg);
+        File.WriteAllBytes(At("photo.jpg"), [.. jpeg[..2], 0xFF, 0xE2, 0, 20, .. "ICC_PROFILE\0"u8, 1, 1, 1, 2, 3, 4, .. jpeg[2..]]);
+
+        Assert.Equal(0, await Run(At("photo.jpg"), At("photo.png")));
+
+        Assert.StartsWith("note: Common decoder: photo.jpg: colour profile not used: it is damaged", Assert.Single(Lines("note:")));
+    }
 }

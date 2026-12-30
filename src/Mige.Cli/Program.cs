@@ -638,7 +638,7 @@ internal static class Program
         decoders.Register(new DngImageDecoder(gpu, WriteNote, decodeOptions));
         decoders.Register(new LibRawImageDecoder());
         decoders.Register(new HeifImageDecoder(WriteNote));
-        decoders.Register(new CommonImageDecoder());
+        decoders.Register(new CommonImageDecoder(WriteNote));
 
         encoders.Register(new JpegImageEncoder());
         encoders.Register(new PngImageEncoder());

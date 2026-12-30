@@ -13,8 +13,32 @@ namespace Mige.Codecs.Common;
 public static class SkiaImageReader
 {
     /// <summary>
+    /// Decodes like <see cref="Decode(Stream, int, bool)"/>, and gives the image in the colour space that is wanted,
+    /// from the one that a JPEG, PNG or WebP file names (see <see cref="ColorTag"/>); without one it is sRGB.
+    /// </summary>
+    /// <param name="note">Takes a note about a colour space that cannot be used or kept, without the name of the file.</param>
+    /// <param name="applyOrientation">As for <see cref="DecodeToRgb24"/>.</param>
+    public static DecodedImage Decode(Stream stream, DecodeContext context, Action<string> note, bool applyOrientation = true)
+    {
+        // The colour is read first, so the stream must go back.
+        using MemoryStream? copy = CopyIfForwardOnly(stream);
+        stream = copy ?? stream;
+
+        var (tagged, problem) = ColorTag.Read(stream);
+        bool tablesUsed = false;
+        DecodedImage image = (context.BitDepth == 16 ? Png16Reader.TryDecode(stream) : null)
+            ?? DecodeToRgb24(stream, applyOrientation, out tablesUsed);
+        if (tablesUsed && problem == ColorConversion.TableProfile) problem = null;
+        return problem is null
+            ? ColorConversion.FromTagged(image, tagged, context.ColorSpace, note)
+            : ColorConversion.NotUsed(image, problem, note);
+    }
+
+    /// <summary>
     /// Decodes like <see cref="DecodeToRgb24"/>, but gives a 16-bit image for a 16-bit PNG when
     /// <paramref name="bitDepth"/> is 16. An interlaced one, and every other file, still gives 8 bits.
+    /// The numbers are those of the file, whatever it says about their colour space (but Skia converts a grey or a
+    /// transparent image that has an ICC profile with tables to sRGB).
     /// </summary>
     /// <param name="bitDepth">The bits per sample wanted, 8 or 16.</param>
     /// <param name="applyOrientation">As for <see cref="DecodeToRgb24"/>; a PNG is never turned.</param>
@@ -23,15 +47,19 @@ public static class SkiaImageReader
         if (bitDepth != 16) return DecodeToRgb24(stream, applyOrientation);
 
         // The header is read twice when the file goes to Skia, so the stream must go back.
-        using MemoryStream? copy = stream.CanSeek ? null : new MemoryStream();
-        if (copy is not null)
-        {
-            stream.CopyTo(copy);
-            copy.Position = 0;
-            stream = copy;
-        }
+        using MemoryStream? copy = CopyIfForwardOnly(stream);
+        stream = copy ?? stream;
 
         return Png16Reader.TryDecode(stream) ?? DecodeToRgb24(stream, applyOrientation);
+    }
+
+    private static MemoryStream? CopyIfForwardOnly(Stream stream)
+    {
+        if (stream.CanSeek) return null;
+        var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        copy.Position = 0;
+        return copy;
     }
 
     /// <summary>
@@ -44,11 +72,15 @@ public static class SkiaImageReader
     /// Skia reports it for JPEG and WebP, not for PNG.
     /// False for a file whose pixels were already turned.
     /// </param>
-    public static DecodedImage DecodeToRgb24(Stream stream, bool applyOrientation = true)
+    public static DecodedImage DecodeToRgb24(Stream stream, bool applyOrientation = true) => DecodeToRgb24(stream, applyOrientation, out _);
+
+    /// <param name="tablesUsed">See <see cref="DecodeToRgba"/>.</param>
+    private static DecodedImage DecodeToRgb24(Stream stream, bool applyOrientation, out bool tablesUsed)
     {
+        tablesUsed = false;
         // SKBitmap.Decode ignores the orientation; only the codec knows it.
         using var codec = SKCodec.Create(stream);
-        using var rgba = (codec is null ? null : DecodeToRgba(codec))
+        using var rgba = (codec is null ? null : DecodeToRgba(codec, out tablesUsed))
             ?? throw new MigeConversionException("SkiaSharp could not decode the image data (unrecognized or corrupt file).");
 
         int width = rgba.Width;
@@ -83,12 +115,17 @@ public static class SkiaImageReader
     }
 
     /// <summary>The image as stored, in 4 bytes per pixel, R, G, B and alpha, whatever its own layout; null on failure.</summary>
-    private static SKBitmap? DecodeToRgba(SKCodec codec)
+    /// <param name="tablesUsed">
+    /// Whether the numbers are sRGB already if the file has an ICC profile with tables: Skia then says that the image is
+    /// sRGB, and <see cref="SKBitmap.Decode(SKCodec)"/>, which asks for the space the image says it has, converts it.
+    /// </param>
+    private static SKBitmap? DecodeToRgba(SKCodec codec, out bool tablesUsed)
     {
+        tablesUsed = false;
         SKImageInfo stored = codec.Info;
         var info = new SKImageInfo(stored.Width, stored.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
 
-        // The usual photo: Skia's decoder writes this layout itself. No colour space, as in SKBitmap.Decode,
+        // The usual photo: Skia's decoder writes this layout itself. No colour space,
         // so the numbers of the file stay as they are.
         if (stored.AlphaType == SKAlphaType.Opaque && stored.ColorType == SKImageInfo.PlatformColorType)
         {
@@ -103,6 +140,7 @@ public static class SkiaImageReader
         }
 
         // Transparency is multiplied into the colours and divided out again, which rounds; the other layouts are rare.
+        tablesUsed = true;
         using var decoded = SKBitmap.Decode(codec);
         if (decoded is null) return null;
         var rgba = new SKBitmap(info);

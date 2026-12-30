@@ -7,7 +7,7 @@ namespace Mige.Codecs.Common;
 /// <summary>
 /// Reads PNG files of 16 bits per sample, which SkiaSharp decodes at 8 bits only. Interlaced files are left to it.
 /// Alpha is dropped, and chunks about colour or transparency (<c>gAMA</c>, <c>iCCP</c>, <c>tRNS</c>, ...) are ignored:
-/// the samples are those of the file.
+/// the samples are those of the file. <see cref="ColorTag"/> reads the colour.
 /// </summary>
 internal static class Png16Reader
 {

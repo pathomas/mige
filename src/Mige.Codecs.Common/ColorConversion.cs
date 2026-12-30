@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using Mige.Core;
 using SkiaSharp;
@@ -45,11 +46,7 @@ public static class ColorConversion
     public static DecodedImage FromTagged(DecodedImage image, SKColorSpace? tagged, RgbColorSpace? wanted, Action<string> note)
     {
         RgbNumbers? from = Numbers(tagged ?? Skia(RgbColorSpace.Srgb));
-        if (from is null)
-        {
-            note("colour profile not used: it is an HDR one (PQ or HLG); the numbers are kept as they are, as sRGB");
-            return image with { ColorSpace = RgbColorSpace.Srgb };
-        }
+        if (from is null) return NotUsed(image, "it is an HDR one (PQ or HLG)", note);
 
         if (wanted is null)
         {
@@ -62,6 +59,78 @@ public static class ColorConversion
         }
 
         return Convert(image, from, wanted ?? RgbColorSpace.Srgb);
+    }
+
+    /// <summary>
+    /// Like <see cref="FromTagged"/>, with the ICC profile of the file as it is stored; null without one. One that
+    /// cannot be used leaves the numbers as they are, as sRGB, with a note.
+    /// </summary>
+    public static DecodedImage FromIcc(DecodedImage image, byte[]? icc, RgbColorSpace? wanted, Action<string> note)
+    {
+        SKColorSpace? tagged;
+        try
+        {
+            tagged = icc is null ? null : ReadIcc(icc, grey: false);
+        }
+        catch (InvalidDataException ex)
+        {
+            return NotUsed(image, ex.Message, note);
+        }
+
+        return FromTagged(image, tagged, wanted, note);
+    }
+
+    /// <summary>
+    /// The colour space of the CICP codes for the primaries and the curve (ITU-T H.273), or null when they say none
+    /// that is known. The codes of PQ and HLG give an HDR one.
+    /// </summary>
+    public static SKColorSpace? FromCicp(byte primaries, byte curve)
+    {
+        // Skia takes gamma 2.4 for these codes of Rec.709 and Rec.2020. Mige's Rec2020 has the curve of the standard,
+        // and must be the same space as its codes.
+        bool standard = curve is 1 or 6 or 14 or 15;
+        SKColorSpace? space = SKColorSpace.CreateCicp(
+            (SKColorspacePrimariesCicp)primaries, standard ? SKColorspaceTransferFnCicp.Iec6196621 : (SKColorspaceTransferFnCicp)curve);
+        return space is null || !standard ? space
+            : SKColorSpace.CreateRgb(Skia(RgbColorSpace.Rec2020).GetNumericalTransferFunction(), space.ToColorSpaceXyz());
+    }
+
+    /// <summary>The colour space of an ICC profile.</summary>
+    /// <param name="grey">Whether the image is a grey one, which a profile for grey fits too.</param>
+    /// <exception cref="InvalidDataException">It cannot be used. The message is the reason, for a note.</exception>
+    internal static SKColorSpace ReadIcc(byte[] icc, bool grey)
+    {
+        // The header has the length at 0, the kind of the numbers at 16 and a signature at 36.
+        if (icc.Length < 128 || BinaryPrimitives.ReadUInt32BigEndian(icc) > icc.Length || !icc.AsSpan(36, 4).SequenceEqual("acsp"u8))
+        {
+            throw new InvalidDataException(DamagedProfile);
+        }
+
+        ReadOnlySpan<byte> kind = icc.AsSpan(16, 4);
+        if (kind.SequenceEqual("CMYK"u8)) throw new InvalidDataException("it is a CMYK one");
+        bool greyProfile = kind.SequenceEqual("GRAY"u8);
+        if (greyProfile ? !grey : !kind.SequenceEqual("RGB "u8)) throw new InvalidDataException("it does not fit the numbers of the image");
+
+        using SKColorSpaceIccProfile profile = SKColorSpaceIccProfile.Create(icc) ?? throw new InvalidDataException("it is damaged or incomplete");
+        SKColorSpace space = SKColorSpace.CreateIcc(profile) ?? throw new InvalidDataException(TableProfile);
+
+        // Skia gives a grey profile a matrix without colours. Of a grey image only the curve matters.
+        // Mige's own digits, not Skia's, or some greys come out one code off in one channel.
+        return greyProfile && space.GetNumericalTransferFunction(out var curve)
+            ? SKColorSpace.CreateRgb(curve, new SKColorSpaceXyz(Array.ConvertAll(RgbNumbers.Of(RgbColorSpace.Srgb).ToXyz, v => (float)v)))
+            : space;
+    }
+
+    internal const string DamagedProfile = "it is damaged";
+
+    /// <summary>The reason for a good profile whose curves or colours are tables, or whose curves differ.</summary>
+    internal const string TableProfile = "it is not a simple one, with a matrix and one curve";
+
+    /// <summary>Leaves the numbers as they are, as sRGB, with a note that gives the reason.</summary>
+    internal static DecodedImage NotUsed(DecodedImage image, string reason, Action<string> note)
+    {
+        note($"colour profile not used: {reason}; the numbers are kept as they are, as sRGB");
+        return image with { ColorSpace = RgbColorSpace.Srgb };
     }
 
     // A space of mige's own has more digits in RgbNumbers than in Skia's object.

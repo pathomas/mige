@@ -170,7 +170,7 @@ public sealed class SkiaImageReaderTests
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
-    private static byte[] Encode(SKColorType type, SKEncodedImageFormat format, SKColorSpace? colorSpace)
+    internal static byte[] Encode(SKColorType type, SKEncodedImageFormat format, SKColorSpace? colorSpace)
     {
         using var bitmap = new SKBitmap(new SKImageInfo(61, 43, type, SKAlphaType.Opaque, colorSpace));
         var bytes = new byte[bitmap.ByteCount];
@@ -181,7 +181,7 @@ public sealed class SkiaImageReaderTests
     }
 
     // The one component of a grey JPEG four times over: four in the frame header, and a scan for each.
-    private static byte[] Cmyk(byte[] grey)
+    internal static byte[] Cmyk(byte[] grey)
     {
         var file = new List<byte> { 0xFF, 0xD8 };
         for (int at = 2; ;)

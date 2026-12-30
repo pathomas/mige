@@ -20,6 +20,20 @@ public sealed class CommonImageDecoder : IImageDecoder
         ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif",
     };
 
+    private readonly Action<string>? _diagnostics;
+
+    /// <summary>Creates a decoder that gives no notes.</summary>
+    public CommonImageDecoder()
+        : this(diagnostics: null)
+    {
+    }
+
+    /// <param name="diagnostics">
+    /// Receives a human-readable note when the colour profile of a file cannot be used, or its colour space cannot
+    /// be kept. Can be called from several threads at once.
+    /// </param>
+    public CommonImageDecoder(Action<string>? diagnostics) => _diagnostics = diagnostics;
+
     public string Name => "Common";
 
     public bool CanDecode(string path) => SupportedExtensions.Contains(Path.GetExtension(path));
@@ -58,7 +72,12 @@ public sealed class CommonImageDecoder : IImageDecoder
         return false;
     }
 
-    public DecodedImage Decode(Stream stream) => SkiaImageReader.DecodeToRgb24(stream);
+    public DecodedImage Decode(Stream stream) => Decode(stream, new DecodeContext());
 
-    public DecodedImage Decode(Stream stream, DecodeContext context) => SkiaImageReader.Decode(stream, context.BitDepth);
+    public DecodedImage Decode(Stream stream, DecodeContext context)
+    {
+        // Names the file, since batch mode interleaves files.
+        string prefix = string.IsNullOrEmpty(context.SourcePath) ? "Common decoder: " : $"Common decoder: {Path.GetFileName(context.SourcePath)}: ";
+        return SkiaImageReader.Decode(stream, context, note => _diagnostics?.Invoke(prefix + note));
+    }
 }
