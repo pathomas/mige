@@ -33,7 +33,7 @@ internal sealed class TiffPage
         YCbCrSubSampling, ReferenceBlackWhite, IccProfile,
     ];
 
-    private const ushort Short = 3, Long = 4, Undefined = 7;
+    private const ushort Short = 3, Long = 4, Undefined = 7, Long8 = 16;
     private const int None = 1, Fax3 = 3, Fax4 = 4, Lzw = 5, Jpeg = 7, AdobeDeflate = 8, PackBits = 32773, Deflate = 32946;
     private const int WhiteIsZero = 0, BlackIsZero = 1, Rgb = 2, Palette = 3, TransparencyMask = 4, Separated = 5, YCbCr = 6, Cfa = 32803, LinearRaw = 34892;
 
@@ -48,6 +48,9 @@ internal sealed class TiffPage
 
     /// <summary>The size of such a piece, at least one row. What is not compressed is always read in pieces.</summary>
     private const int MaxPiece = 1 << 20;
+
+    /// <summary>How many bytes a strip or tile may share with others, besides as many as it has unpacked: a small JPEG is mostly headers.</summary>
+    private const int MaxShared = 1024;
 
     // A camera RAW has up to four.
     private const int MaxSubIfds = 16;
@@ -348,8 +351,14 @@ internal sealed class TiffPage
         }
 
         double rows = _tiled ? (double)unitHeight * units : (double)height * _planes;
-        // The strips can be the same bytes many times, so not more than the file has.
-        double stored = compression == None ? _file.Length : Math.Min(_file.Length, counts!.Sum(count => (double)count));
+        double sum = compression == None ? 0 : counts!.Sum(count => (double)count);
+        // Blank tiles can share their bytes, and those are fewer than the tile has unpacked, but for some headers. If many
+        // could share more than that, reading them again and again would take hours. With this limit the work grows only
+        // with the size of the file and of the picture.
+        if (sum > _file.Length + units * (MaxShared + (double)rowBytes * unitHeight)) throw Damaged("its strips or tiles share too much data");
+
+        // They can be the same bytes, so not more than the file has.
+        double stored = compression == None ? _file.Length : Math.Min(_file.Length, sum);
         if (compression is Fax3 or Fax4 ? rows > stored * 8 || unitWidth > MaxFaxWidth : rowBytes * rows > stored * (compression == None ? 1 : MaxRatio))
         {
             throw Damaged($"it is too short for a picture of {width}x{height} pixels");
@@ -689,6 +698,7 @@ internal sealed class TiffPage
     /// </summary>
     private byte[] Directory()
     {
+        ushort place = _bigTiff ? Long8 : Long; // for a place or a size in the file
         var tags = new SortedDictionary<ushort, (ushort Type, long[] Values)>
         {
             [Width] = (Long, [_width]),
@@ -699,8 +709,8 @@ internal sealed class TiffPage
             [FillOrder] = (Short, [One(FillOrder, 1) == 2 ? 2 : 1]),
             [SamplesPerPixel] = (Short, [_samples]),
             [PlanarConfiguration] = (Short, [_planes > 1 ? 2 : 1]),
-            [_tiled ? TileOffsets : StripOffsets] = (Long, Values(_tiled ? TileOffsets : StripOffsets, _units)!),
-            [_tiled ? TileByteCounts : StripByteCounts] = (Long, Values(_tiled ? TileByteCounts : StripByteCounts, _units)!),
+            [_tiled ? TileOffsets : StripOffsets] = (place, Values(_tiled ? TileOffsets : StripOffsets, _units)!),
+            [_tiled ? TileByteCounts : StripByteCounts] = (place, Values(_tiled ? TileByteCounts : StripByteCounts, _units)!),
         };
         if (_tiled) (tags[TileWidth], tags[TileLength]) = ((Long, [_unitWidth]), (Long, [_unitHeight]));
         else tags[RowsPerStrip] = (Long, [_unitHeight]);
@@ -723,7 +733,7 @@ internal sealed class TiffPage
             // JPEGTables comes after ColorMap and the tiles, and before YCbCrSubSampling.
             if (tag > JpegTables) AddTables();
             var data = new MemoryStream();
-            foreach (long number in numbers) Put(data, number, type == Short ? 2 : 4);
+            foreach (long number in numbers) Put(data, number, type switch { Short => 2, Long8 => 8, _ => 4 });
             Add(tag, type, numbers.Length, data.ToArray());
         }
 
@@ -757,7 +767,7 @@ internal sealed class TiffPage
 
     private void Put(MemoryStream to, long value, int size)
     {
-        // Only a file over 4 GB, which must be a BigTIFF, has such a place.
+        // Only a BigTIFF can have places over 4 GB, and there they have 8 bytes.
         if (size < 8 && value >> (8 * size) != 0) throw Damaged($"{value} does not fit in a tag");
         for (int i = 0; i < size; i++) to.WriteByte((byte)(value >> (8 * (_big ? size - 1 - i : i))));
     }

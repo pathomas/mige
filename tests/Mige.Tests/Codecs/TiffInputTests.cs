@@ -793,19 +793,20 @@ public sealed class TiffInputTests : IDisposable
 
     // ---- Oddities of good files ----
 
-    private static TiffPart Packed(int compression, int bits, int channels, int photometric)
+    private static TiffPart Packed(int compression, int bits, int channels, int photometric, int tile = 0)
     {
         const int width = 24, height = 20, rows = 8;
         ushort[] samples = bits == 1 ? [.. Enumerable.Range(0, width * height).Select(i => (ushort)(i / 5 % 2))] : Smooth(width, height, channels);
-        byte[] file = TiffFiles.Compressed(width, height, channels, bits, samples, (Compression)compression, (Photometric)photometric, rowsPerStrip: rows);
+        byte[] file = TiffFiles.Compressed(width, height, channels, bits, samples, (Compression)compression, (Photometric)photometric, tile: tile, rowsPerStrip: rows);
         using var tiff = Tiff.ClientOpen("test", "r", new MemoryStream(file), new TiffStream());
-        byte[][] strips = [.. Enumerable.Range(0, 3).Select(i =>
+        byte[][] units = [.. Enumerable.Range(0, tile > 0 ? tiff.NumberOfTiles() : tiff.NumberOfStrips()).Select(i =>
         {
-            byte[] strip = new byte[tiff.RawStripSize(i)];
-            Assert.Equal(strip.Length, tiff.ReadRawStrip(i, strip, 0, strip.Length));
-            return strip;
+            byte[] unit = new byte[tile > 0 ? tiff.RawTileSize(i) : tiff.RawStripSize(i)];
+            Assert.Equal(unit.Length, tile > 0 ? tiff.ReadRawTile(i, unit, 0, unit.Length) : tiff.ReadRawStrip(i, unit, 0, unit.Length));
+            return unit;
         })];
-        TiffPart part = TiffPart.Picture(width, height, bits, channels, photometric, strips).Set(259, Short, compression).Set(278, Long, rows);
+        TiffPart part = TiffPart.Picture(width, height, bits, channels, photometric, units).Set(259, Short, compression).Set(278, Long, rows);
+        if (tile > 0) part.Set(278, Long).Set(322, Long, tile).Set(323, Long, tile);
         if (compression == 7) part.Set(JpegTables, tiff.GetField(TiffTag.JPEGTABLES)[1].GetBytes());
         return part;
     }
@@ -846,6 +847,124 @@ public sealed class TiffInputTests : IDisposable
         else part.Set(tag, (ushort)type, values);
         TaggedInputTests.AssertSame(plain, Decode(TiffFiles.Build(part)));
         Assert.Empty(_notes);
+    }
+
+    /// <summary>A file with nothing but zeros between its start and its end, which are the only parts in memory.</summary>
+    private sealed class SparseStream(byte[] start, long endAt, byte[] end) : Stream
+    {
+        public override long Position { get; set; }
+        public override long Length => endAt + end.Length;
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            count = (int)Math.Min(count, Length - Position);
+            for (int i = 0; i < count; i++, Position++)
+            {
+                buffer[offset + i] = Position < start.Length ? start[Position] : Position >= endAt ? end[Position - endAt] : (byte)0;
+            }
+
+            return Math.Max(count, 0);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            Position = offset + (origin == SeekOrigin.Begin ? 0 : origin == SeekOrigin.Current ? Position : Length);
+
+        public override void Flush() => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(4, 0)]
+    [InlineData(4, 16)]
+    [InlineData(5, 0)]
+    [InlineData(5, 16)]
+    [InlineData(7, 0)]
+    [InlineData(7, 16)]
+    [InlineData(8, 0)]
+    [InlineData(8, 16)]
+    public void Data_after_the_first_5_gigabytes_is_read(int compression, int tile)
+    {
+        const long far = 5L << 30;
+        bool fax = compression == 4;
+        TiffPart part = Packed(compression, fax ? 1 : 8, fax ? 1 : 3, fax ? White : Rgb, tile);
+        DecodedImage expected = Decode(TiffFiles.Build(part));
+
+        long next = far;
+        long[] offsets = [.. part.Units.Select(unit => (next += unit.Length) - unit.Length)];
+        part.Set((ushort)(tile > 0 ? 324 : 273), Long8, offsets);
+        part.Set((ushort)(tile > 0 ? 325 : 279), Long8, [.. part.Units.Select(unit => (long)unit.Length)]);
+        using var file = new SparseStream(TiffFiles.Build(false, true, part), far, [.. part.Units.SelectMany(unit => unit)]);
+        TaggedInputTests.AssertSame(expected, new TiffImageDecoder().Decode(file));
+    }
+
+    [Theory]
+    [InlineData(32773)]
+    [InlineData(8)]
+    public void Strips_that_share_much_data_are_refused_quickly(int compression)
+    {
+        // Each strip is one pixel, and says that it needs all of the data.
+        const int count = 100_000;
+        byte[] data = new byte[1_000_000];
+        using (var packed = new MemoryStream(data))
+        {
+            // Good data for one pixel, and much behind it.
+            if (compression == 32773) packed.Write([0, 77]);
+            else using (var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, leaveOpen: true)) zlib.WriteByte(77);
+        }
+
+        TiffPart part = TiffPart.Picture(1, count, 8, 1, Black, data).Set(259, Short, compression).Set(278, Long, 1);
+        part.Set(273, Long, [.. Enumerable.Repeat(8L, count)]).Set(279, Long, [.. Enumerable.Repeat((long)data.Length, count)]);
+        byte[] file = TiffFiles.Build(part);
+        AssertCheap(() => AssertRefused(file, Damaged, "share"));
+    }
+
+    [Fact]
+    public void The_most_that_strips_can_share_is_read_quickly()
+    {
+        // One pixel each, and 1000 bytes that say it.
+        const int count = 200_000;
+        byte[] data = new byte[1000];
+        data[1] = 77;
+        TiffPart part = TiffPart.Picture(1, count, 8, 1, Black, data).Set(259, Short, 32773).Set(278, Long, 1);
+        part.Set(273, Long, [.. Enumerable.Repeat(8L, count)]).Set(279, Long, [.. Enumerable.Repeat(1000L, count)]);
+        byte[] file = TiffFiles.Build(part);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.All(Decode(file).Pixels, v => Assert.Equal(77, v));
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 10);
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(1024)] // the blank tile has 16 KB
+    public void Blank_tiles_can_share_their_data(int tile)
+    {
+        const int across = 6;
+        byte[] blank = [.. Enumerable.Repeat((byte[])[0x81, 200], tile * tile / 128).SelectMany(run => run)];
+        byte[] other = [.. Enumerable.Range(0, tile * tile / 128).SelectMany(i => (byte[])[0x81, (byte)i])];
+        TiffPart part = TiffPart.Picture(across * tile, across * tile, 8, 1, Black, blank, other).Set(259, Short, 32773).Set(278, Long);
+        part.Set(322, Long, tile).Set(323, Long, tile);
+        long[] offsets = [.. Enumerable.Repeat(8L, across * across)];
+        offsets[8] = 8 + blank.Length; // the third of the second row
+        part.Set(324, Long, offsets).Set(325, Long, [.. Enumerable.Repeat((long)blank.Length, offsets.Length)]);
+        byte[] file = TiffFiles.Build(part);
+        Assert.True(blank.Length * offsets.Length > file.Length);
+
+        byte[] pixels = Decode(file).Pixels;
+        int width = across * tile;
+        for (int y = 0; y < width; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int inX = x - 2 * tile, inY = y - tile;
+                bool isOther = inX >= 0 && inX < tile && inY >= 0 && inY < tile;
+                int expected = isOther ? (byte)((inY * tile + inX) / 128) : 200;
+                if (pixels[(y * width + x) * 3] != expected) Assert.Fail($"{x}, {y}: {pixels[(y * width + x) * 3]} instead of {expected}");
+            }
+        }
     }
 
     [Fact]
