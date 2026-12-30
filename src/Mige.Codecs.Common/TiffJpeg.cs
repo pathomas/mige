@@ -16,6 +16,7 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
     private const int MaxTables = 8192;
 
     private readonly MemoryStream _tables = new();
+    private bool _hasCodes;
 
     // Used again for each strip.
     private byte[] _rgba = [];
@@ -30,15 +31,18 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
         {
             byte marker = Next(data, ref at, out ReadOnlySpan<byte> segment);
             if (marker == End) break;
-            if (IsNeeded(marker)) _tables.Write(segment);
+            // A restart interval ends with the JPEG that it stands in, so this one is not for the strips.
+            if (IsNeeded(marker) && marker != RestartInterval) _tables.Write(segment);
+            _hasCodes |= marker == HuffmanTables;
         }
 
         if (_tables.Length > MaxTables) throw TiffUnpacker.Damaged("its JPEG tables are too long");
     }
 
     /// <param name="height">The rows that are needed.</param>
-    /// <param name="mostHeight">How many it may have.</param>
-    public TiffUnpacker Open(byte[] data, int width, int height, int mostHeight)
+    /// <param name="unitHeight">The rows of a whole strip or tile within the picture.</param>
+    /// <param name="mostHeight">The rows of a whole strip or tile as the file says it, which can be any number.</param>
+    public TiffUnpacker Open(byte[] data, int width, int height, int unitHeight, int mostHeight)
     {
         var jpeg = new MemoryStream(data.Length + (int)_tables.Length + 32);
         jpeg.Write([0xFF, Start]);
@@ -49,7 +53,7 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
         // From marker to marker up to the end, without which the data was cut. Data that is missing before a good
         // end is not seen, as in an ordinary .jpg: Skia fills the rest with grey, and only another decoder could tell.
         int at = FirstMarker(data), rows = 0;
-        bool scanned = false;
+        bool scanned = false, hasCodes = _hasCodes;
         while (true)
         {
             byte marker = Next(data, ref at, out ReadOnlySpan<byte> segment);
@@ -57,11 +61,13 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
             if (marker is >= 0xC0 and <= 0xCF and not HuffmanTables)
             {
                 if (rows > 0) throw Wrong();
-                rows = CheckFrame(marker, segment[4..], width, height, mostHeight);
+                rows = CheckFrame(marker, segment[4..], width, height, unitHeight, mostHeight);
             }
             else if (marker == Scan)
             {
                 if (rows == 0) throw Wrong();
+                // Skia would take those of the standard, and give wrong pixels without a word.
+                if (!hasCodes) throw TiffUnpacker.Damaged("the Huffman tables of its JPEG data are missing");
                 scanned = true;
                 int start = at - segment.Length;
                 at = EndOfScan(data, at);
@@ -72,6 +78,7 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
                 continue;
             }
 
+            hasCodes |= marker == HuffmanTables;
             jpeg.Write(segment);
         }
 
@@ -125,14 +132,17 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
     }
 
     /// <summary>Checks the kind and the size, and gives the number of rows.</summary>
-    private int CheckFrame(byte marker, ReadOnlySpan<byte> body, int width, int height, int mostHeight)
+    private int CheckFrame(byte marker, ReadOnlySpan<byte> body, int width, int height, int unitHeight, int mostHeight)
     {
         string? kind = marker switch { <= 0xC2 => null, 0xC3 => "lossless JPEG", >= 0xC9 => "JPEG with arithmetic coding", _ => "hierarchical JPEG" };
         if (kind is not null) throw new InvalidDataException($"{kind} is not supported");
-        if (body.Length < 6) throw Wrong();
+        if (body.Length < 6 || body.Length != 6 + 3 * body[5]) throw Wrong();
         if (body[0] != 8) throw new InvalidDataException($"JPEG with {body[0]} bits per sample is not supported");
         int rows = body[1] << 8 | body[2], columns = body[3] << 8 | body[4];
-        // Some writers give the last strip as many rows as the others.
+        // Some writers give the last strip as many rows as the others, or fill the last row of blocks below the picture.
+        int block = 8;
+        for (int i = 7; i < body.Length; i += 3) block = Math.Max(block, 8 * (body[i] & 15));
+        mostHeight = (int)Math.Min(mostHeight, ((long)unitHeight + block - 1) / block * block);
         return columns == width && rows >= height && rows <= mostHeight && body[5] == components ? rows : throw TiffUnpacker.Damaged(
             $"a JPEG of {columns}x{rows} pixels with {body[5]} components in a strip or tile of {width}x{height} with {components}");
     }

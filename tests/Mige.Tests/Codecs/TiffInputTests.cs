@@ -549,7 +549,6 @@ public sealed class TiffInputTests : IDisposable
             Refused(good with { Precision = 12 }, "12 bits");
             Refused(good with { Frame = 0xC9 }, "arithmetic", "not supported");
             Refused(good with { Frame = 0xC3 }, "lossless JPEG", "not supported");
-            AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, good.Make(tables: false))), Damaged);
             AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, [])), Damaged);
             AssertRefused(TiffFiles.Build(JpegPart(good, Rgb).Set(JpegTables, Short, 1)), Damaged);
         });
@@ -562,6 +561,56 @@ public sealed class TiffInputTests : IDisposable
         Assert.Equal([.. stored, .. stored[..(5 * 90)]], Decode(TiffFiles.Build(two)).Pixels);
         // But not another one.
         AssertRefused(TiffFiles.Build(TiffPart.Picture(30, 21, 8, 3, Rgb, good.Make(), strip.Make()).Set(259, Short, 7).Set(278, Long, 16)), Damaged);
+    }
+
+    [Theory]
+    [InlineData(1, 0xFFFFFFFF)]
+    [InlineData(1, 0)]
+    [InlineData(1, 48)]
+    [InlineData(2, 48)]
+    public void A_jpeg_with_rows_below_the_picture_is_read(int subsampling, long rowsPerStrip)
+    {
+        var jpeg = new FlatJpeg(61, 48, (1, subsampling, subsampling), (2, 1, 1), (3, 1, 1));
+        TiffPart Part(FlatJpeg data, int height) => JpegPart(jpeg with { Height = height }, YCbCr, data.Make()).Set(278, Long, rowsPerStrip);
+        byte[] whole = Decode(TiffFiles.Build(JpegPart(jpeg, YCbCr))).Pixels;
+        Assert.Equal(whole[..(43 * 61 * 3)], Decode(TiffFiles.Build(Part(jpeg, 43))).Pixels);
+
+        // Only as many as the last row of blocks needs, and not more than a strip has.
+        int block = 8 * subsampling;
+        AssertRefused(TiffFiles.Build(Part(jpeg, 48 - block)), Damaged);
+        AssertRefused(TiffFiles.Build(Part(jpeg with { Height = 49 }, 43)), Damaged);
+        AssertRefused(TiffFiles.Build(Part(jpeg with { Height = 65000 }, 43)), Damaged);
+        AssertRefused(TiffFiles.Build(Part(jpeg, 43).Set(278, Long, 43)), Damaged);
+    }
+
+    [Fact]
+    public void A_restart_interval_in_the_common_tables_does_not_count()
+    {
+        // It is valid up to the end of the JPEG that it stands in, and the tables are one of their own.
+        foreach (int restart in new[] { 0, 3 })
+        {
+            var jpeg = new FlatJpeg(90, 41, Three) { Restart = restart };
+            TiffPart part = JpegPart(jpeg, Rgb, jpeg.Make(tables: false));
+            part.Set(JpegTables, [0xFF, 0xD8, .. FlatJpeg.Tables, .. FlatJpeg.Segment(0xDD, 0, 2), 0xFF, 0xD9]);
+            Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(part)).Pixels);
+        }
+    }
+
+    [Fact]
+    public void A_jpeg_without_one_kind_of_tables_is_refused()
+    {
+        byte[] quantisation = FlatJpeg.Tables[..69], codes = FlatJpeg.Tables[69..];
+        var jpeg = new FlatJpeg(30, 21, Three);
+        TiffPart Part(byte[] common, byte[] own) =>
+            JpegPart(jpeg, Rgb, (jpeg with { First = own }).Make(tables: false)).Set(JpegTables, [0xFF, 0xD8, .. common, 0xFF, 0xD9]);
+        Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(Part(codes, quantisation))).Pixels);
+        Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(Part(quantisation, codes))).Pixels);
+
+        // Skia would take the codes of the standard.
+        AssertRefused(TiffFiles.Build(Part(quantisation, [])), Damaged, "Huffman");
+        AssertRefused(TiffFiles.Build(Part([], quantisation)), Damaged, "Huffman");
+        AssertRefused(TiffFiles.Build(Part(codes, [])), Damaged);
+        AssertRefused(TiffFiles.Build(Part([], codes)), Damaged);
     }
 
     [Fact]

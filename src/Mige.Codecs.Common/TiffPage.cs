@@ -58,7 +58,7 @@ internal sealed class TiffPage
     private readonly Dictionary<ushort, Entry> _entries = [];
 
     // Set by Check. A unit is a strip or a tile.
-    private int _compression, _width, _height, _bits, _samples, _colours, _photometric, _planes, _alpha, _unitWidth, _unitHeight, _units, _rowBytes;
+    private int _compression, _width, _height, _bits, _samples, _colours, _photometric, _planes, _alpha, _unitWidth, _unitHeight, _rowsPerStrip, _units, _rowBytes;
     private bool _tiled, _rgbFromJpeg;
 
     private TiffPage(Stream file, bool big, bool bigTiff) => (_file, _big, _bigTiff) = (file, big, bigTiff);
@@ -305,7 +305,8 @@ internal sealed class TiffPage
         _tiled = _entries.ContainsKey(TileWidth);
         long unitWidth = _tiled ? One(TileWidth, 0) : width;
         // 0 rows per strip are as good as no such tag: all are in one strip.
-        long unitHeight = _tiled ? One(TileLength, 0) : One(RowsPerStrip, 0) is > 0 and var given ? Math.Min(given, height) : height;
+        _rowsPerStrip = One(RowsPerStrip, 0) is > 0 and < int.MaxValue and var given ? (int)given : int.MaxValue;
+        long unitHeight = _tiled ? One(TileLength, 0) : Math.Min(_rowsPerStrip, height);
         if (new[] { width, height, unitWidth, unitHeight }.Any(side => side is < 1 or > int.MaxValue)) throw Damaged($"a size of {width}x{height} pixels, in parts of {unitWidth}x{unitHeight}");
 
         ushort offsetsTag = _tiled ? TileOffsets : StripOffsets, countsTag = _tiled ? TileByteCounts : StripByteCounts;
@@ -578,7 +579,7 @@ internal sealed class TiffPage
     private TiffUnpacker Open(byte[] data, int rows, TiffJpeg? jpeg, bool reversed)
     {
         // The bits of a JPEG are always in their usual order.
-        if (jpeg is not null) return jpeg.Open(data, _unitWidth, _tiled ? _unitHeight : rows, _unitHeight);
+        if (jpeg is not null) return jpeg.Open(data, _unitWidth, _tiled ? _unitHeight : rows, _unitHeight, _tiled ? _unitHeight : _rowsPerStrip);
         if (reversed) ReverseBits(data);
         return _compression switch { Lzw => new TiffLzw(data), PackBits => new TiffPackBits(data), _ => new TiffDeflate(data) };
     }
