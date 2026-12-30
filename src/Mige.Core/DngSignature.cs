@@ -74,12 +74,12 @@ internal static class DngSignature
         return false;
     }
 
-    private static ushort UInt16(ReadOnlySpan<byte> bytes, bool big) =>
+    internal static ushort UInt16(ReadOnlySpan<byte> bytes, bool big) =>
         big ? BinaryPrimitives.ReadUInt16BigEndian(bytes) : BinaryPrimitives.ReadUInt16LittleEndian(bytes);
 
-    private static uint UInt32(ReadOnlySpan<byte> bytes, bool big) =>
+    internal static uint UInt32(ReadOnlySpan<byte> bytes, bool big) =>
         big ? BinaryPrimitives.ReadUInt32BigEndian(bytes) : BinaryPrimitives.ReadUInt32LittleEndian(bytes);
 
-    private static ulong UInt64(ReadOnlySpan<byte> bytes, bool big) =>
+    internal static ulong UInt64(ReadOnlySpan<byte> bytes, bool big) =>
         big ? BinaryPrimitives.ReadUInt64BigEndian(bytes) : BinaryPrimitives.ReadUInt64LittleEndian(bytes);
 }

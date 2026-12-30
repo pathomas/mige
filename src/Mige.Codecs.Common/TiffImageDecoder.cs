@@ -41,10 +41,11 @@ public sealed class TiffImageDecoder : IMultiImageDecoder
 
     public DecodedImage Decode(Stream stream, DecodeContext context) => Run(() =>
     {
-        List<TiffPage> pages = TiffPage.ReadImages(stream);
+        List<TiffPage> pages = TiffPage.ReadImages(stream, out string? problem);
         pages[0].Check();
         DecodedImage image = Decode(pages[0], context);
-        if (pages.Count > 1) NoteFor(context)?.Invoke($"the file holds {pages.Count} images; converted the first one");
+        if (problem is not null) NoteFor(context)?.Invoke($"the file is damaged after the first image: {problem}; converted the first one");
+        else if (pages.Count > 1) NoteFor(context)?.Invoke($"the file holds {pages.Count} images; converted the first one");
         return image;
     });
 
@@ -52,7 +53,8 @@ public sealed class TiffImageDecoder : IMultiImageDecoder
     {
         List<TiffPage> pages = Run(() =>
         {
-            List<TiffPage> all = TiffPage.ReadImages(stream);
+            List<TiffPage> all = TiffPage.ReadImages(stream, out string? problem);
+            if (problem is not null) throw new InvalidDataException($"the file is damaged: {problem}");
             for (int i = 0; i < all.Count; i++)
             {
                 try

@@ -1,9 +1,9 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using BitMiracle.LibTiff.Classic;
 using Mige.Core;
 using SkiaSharp;
+using static Mige.Core.DngSignature;
 
 namespace Mige.Codecs.Common;
 
@@ -12,24 +12,28 @@ namespace Mige.Codecs.Common;
 /// tiles.
 /// </summary>
 /// <remarks>
-/// LibTiff.NET reserves memory for whatever a tag asks for, and goes on with zeros when it cannot read one. So it never
-/// sees the directory of the file, but one with only the tags it needs, which have been checked.
+/// LibTiff.NET reserves memory for whatever a tag asks for, goes on with zeros when it cannot read one, and warns of tags
+/// that do no harm. So it never sees the directory of the file, but one that is made of the values that were checked.
 /// <para>What is wrong with the file is an <see cref="InvalidDataException"/> with a message for the user.</para>
 /// </remarks>
 internal sealed class TiffPage
 {
-    private const ushort Width = 256, Height = 257, BitsPerSample = 258, CompressionTag = 259, PhotometricTag = 262, FillOrder = 266, StripOffsets = 273,
-        SamplesPerPixel = 277, RowsPerStrip = 278, StripByteCounts = 279, PlanarConfiguration = 284, PredictorTag = 317, ColorMap = 320,
-        TileWidth = 322, TileLength = 323, TileOffsets = 324, TileByteCounts = 325, InkSet = 332, ExtraSamples = 338, SampleFormat = 339,
-        YCbCrCoefficients = 529, YCbCrSubSampling = 530, ReferenceBlackWhite = 532, IccProfile = 34675;
+    private const ushort SubfileType = 254, OldSubfileType = 255, Width = 256, Height = 257, BitsPerSample = 258, CompressionTag = 259,
+        PhotometricTag = 262, FillOrder = 266, StripOffsets = 273, Orientation = 274, SamplesPerPixel = 277, RowsPerStrip = 278,
+        StripByteCounts = 279, PlanarConfiguration = 284, Fax3Options = 292, Fax4Options = 293, PredictorTag = 317, ColorMap = 320,
+        TileWidth = 322, TileLength = 323, TileOffsets = 324, TileByteCounts = 325, SubIfds = 330, InkSet = 332, ExtraSamples = 338,
+        SampleFormat = 339, JpegTables = 347, YCbCrCoefficients = 529, YCbCrSubSampling = 530, ReferenceBlackWhite = 532, IccProfile = 34675;
 
-    /// <summary>What LibTiff.NET needs to unpack an image: the tags for that, with the options of the two fax kinds and JPEGTables.</summary>
-    private static readonly HashSet<ushort> ForLibrary =
+    /// <summary>Only these are kept of a directory.</summary>
+    private static readonly HashSet<ushort> Used =
     [
-        Width, Height, BitsPerSample, CompressionTag, PhotometricTag, FillOrder, StripOffsets, SamplesPerPixel, RowsPerStrip, StripByteCounts,
-        PlanarConfiguration, 292, 293, PredictorTag, ColorMap, TileWidth, TileLength, TileOffsets, TileByteCounts, 347, YCbCrSubSampling,
+        SubfileType, OldSubfileType, Width, Height, BitsPerSample, CompressionTag, PhotometricTag, FillOrder, StripOffsets, Orientation,
+        SamplesPerPixel, RowsPerStrip, StripByteCounts, PlanarConfiguration, Fax3Options, Fax4Options, PredictorTag, ColorMap, TileWidth,
+        TileLength, TileOffsets, TileByteCounts, SubIfds, InkSet, ExtraSamples, SampleFormat, JpegTables, YCbCrCoefficients,
+        YCbCrSubSampling, ReferenceBlackWhite, IccProfile,
     ];
 
+    private const ushort Short = 3, Long = 4, Undefined = 7;
     private const int None = 1, Fax3 = 3, Fax4 = 4, Lzw = 5, Jpeg = 7, AdobeDeflate = 8, PackBits = 32773, Deflate = 32946;
     private const int WhiteIsZero = 0, BlackIsZero = 1, Rgb = 2, Palette = 3, TransparencyMask = 4, Separated = 5, YCbCr = 6, Cfa = 32803, LinearRaw = 34892;
 
@@ -48,20 +52,22 @@ internal sealed class TiffPage
     // A camera RAW has up to four.
     private const int MaxSubIfds = 16;
 
+    // An empty directory has 6 bytes, and much more in memory.
+    private const int MaxImages = 65535;
+
     /// <param name="Count">The number of values; more than any file holds when it does not fit in 60 bits.</param>
     /// <param name="At">Where the values are, in the entry or elsewhere.</param>
-    /// <param name="Raw">The entry as it is in the file.</param>
-    private readonly record struct Entry(ushort Type, long Count, long At, byte[] Raw)
+    private readonly record struct Entry(ushort Type, long Count, long At)
     {
         public int Size => Type switch { 1 or 2 or 6 or 7 => 1, 3 or 8 => 2, 4 or 9 or 11 or 13 => 4, 5 or 10 or 12 or 16 or 17 or 18 => 8, _ => 0 };
     }
 
     private readonly Stream _file;
     private readonly bool _big, _bigTiff;
-    private readonly SortedDictionary<ushort, Entry> _entries = [];
+    private readonly Dictionary<ushort, Entry> _entries = [];
 
     // Set by Check. A unit is a strip or a tile.
-    private int _compression, _width, _height, _bits, _samples, _colours, _photometric, _planes, _alpha, _unitWidth, _unitHeight, _rowBytes;
+    private int _compression, _width, _height, _bits, _samples, _colours, _photometric, _planes, _alpha, _unitWidth, _unitHeight, _units, _rowBytes;
     private bool _tiled, _rgbFromLibrary;
 
     private TiffPage(Stream file, bool big, bool bigTiff) => (_file, _big, _bigTiff) = (file, big, bigTiff);
@@ -75,7 +81,8 @@ internal sealed class TiffPage
         || (header.Length >= 16 && (header.StartsWith("II+\0\u0008\0\0\0"u8) || header.StartsWith("MM\0+\0\u0008\0\0"u8)));
 
     /// <summary>The full images of a file, at least one: not the small copies and the masks.</summary>
-    public static List<TiffPage> ReadImages(Stream file)
+    /// <param name="problem">Why the list of images ends too early, after at least one full image; else null.</param>
+    public static List<TiffPage> ReadImages(Stream file, out string? problem)
     {
         file.Position = 0;
         byte[] header = new byte[16];
@@ -90,87 +97,116 @@ internal sealed class TiffPage
         bool raw = !bigTiff && next == 16 && header.AsSpan(8).StartsWith("CR"u8);
         if (next == 0) throw Damaged("it holds no image");
 
+        problem = null;
         var pages = new List<TiffPage>();
         var seen = new HashSet<long>();
+        long left = file.Length;
         while (next != 0)
         {
-            if (!seen.Add(next)) throw Damaged("its list of images has no end");
             var page = new TiffPage(file, big, bigTiff);
-            if (!page.TryRead(next, out next)) throw Damaged("the directory of an image is not complete");
+            problem = !seen.Add(next) ? "its list of images has no end"
+                : pages.Count == MaxImages ? $"it has more than {MaxImages} images"
+                : page.TryRead(next, ref left, out next);
+            if (problem is not null) break;
             pages.Add(page);
         }
 
-        if (raw || pages.Any(page => page.IsRaw || page.SubIfds().Any(sub => sub.IsRaw)))
+        if (raw || pages.Any(page => page.IsRaw || page.HasRawSubIfd(ref left)))
         {
             throw new InvalidDataException("this is a camera RAW file, not a picture; mige reads one by the extension of its kind (.cr2, .nef, .arw, ...)");
         }
 
         List<TiffPage> images = pages.FindAll(page => page.IsFull);
-        return images.Count > 0 ? images
-            : throw new InvalidDataException("the file holds no full picture, only small copies or masks; it may be a camera RAW file with another extension");
+        return images.Count > 0 ? images : throw (problem is not null ? Damaged(problem)
+            : new InvalidDataException("the file holds no full picture, only small copies or masks; it may be a camera RAW file with another extension"));
     }
 
-    private bool TryRead(long at, out long next)
+    private const string Overlap = "its directories overlap";
+
+    /// <summary>Reads the tags at a place in the file, and where the next image is. What is wrong with them, or null.</summary>
+    /// <param name="left">
+    /// How many bytes all directories that are still to come may have. They cannot overlap, so together they have fewer
+    /// than the file; a file made to waste time and memory uses the same ones again and again.
+    /// </param>
+    private string? TryRead(long at, ref long left, out long next)
     {
+        const string incomplete = "the directory of an image is not complete";
         next = 0;
         int countSize = _bigTiff ? 8 : 2, slot = _bigTiff ? 8 : 4, entrySize = 4 + 2 * slot;
-        if (at > _file.Length - countSize) return false;
+        if (at > _file.Length - countSize) return incomplete;
         long count = Number(Read(at, countSize));
         at += countSize;
-        if (count > ushort.MaxValue || count * entrySize > _file.Length - at) return false;
+        if (count > ushort.MaxValue || count * entrySize > _file.Length - at) return incomplete;
 
-        byte[] table = Read(at, (int)count * entrySize);
-        for (int i = 0; i < count; i++)
+        int length = (int)count * entrySize;
+        // Some writers leave the last offset, 0, away.
+        bool hasNext = at + length <= _file.Length - slot;
+        int size = countSize + length + (hasNext ? slot : 0);
+        if (size > left) return Overlap;
+        left -= size;
+
+        byte[] table = Read(at, length);
+        for (int i = 0; i < table.Length; i += entrySize)
         {
-            byte[] raw = table.AsSpan(i * entrySize, entrySize).ToArray();
-            var entry = new Entry(UInt16(raw.AsSpan(2), _big), Number(raw.AsSpan(4, slot)), at + i * entrySize + 4 + slot, raw);
-            if (entry.Count * entry.Size > slot) entry = entry with { At = Number(raw.AsSpan(4 + slot)) };
-            _entries.TryAdd(UInt16(raw, _big), entry);
+            ReadOnlySpan<byte> raw = table.AsSpan(i, entrySize);
+            ushort tag = UInt16(raw, _big);
+            if (!Used.Contains(tag)) continue;
+            var entry = new Entry(UInt16(raw[2..], _big), Number(raw.Slice(4, slot)), at + i + 4 + slot);
+            if (entry.Count * entry.Size > slot) entry = entry with { At = Number(raw[(4 + slot)..]) };
+            _entries.TryAdd(tag, entry);
         }
 
-        // Some writers leave the last offset, 0, away.
-        at += table.Length;
-        if (at <= _file.Length - slot) next = Number(Read(at, slot));
-        return true;
+        if (hasNext) next = Number(Read(at + length, slot));
+        return null;
     }
 
     private bool IsRaw => First(PhotometricTag) is Cfa or LinearRaw;
 
-    // NewSubfileType: 1 is a smaller copy, 4 a mask. SubfileType, the old one: 2 is a smaller copy.
-    private bool IsFull => ((First(254) ?? 0) & 5) == 0 && First(255) != 2 && First(PhotometricTag) != TransparencyMask;
+    // 1 is a smaller copy, 4 a mask. In the old tag 2 is a smaller copy.
+    private bool IsFull => ((First(SubfileType) ?? 0) & 5) == 0 && First(OldSubfileType) != 2 && First(PhotometricTag) != TransparencyMask;
 
-    // Those that cannot be read are no reason to refuse the picture.
-    private IEnumerable<TiffPage> SubIfds()
+    // One that cannot be read is no reason to refuse the picture.
+    private bool HasRawSubIfd(ref long left)
     {
-        foreach (long at in (TryValues(330) ?? []).Take(MaxSubIfds))
+        foreach (long at in TryValues(SubIfds, MaxSubIfds) ?? [])
         {
             var sub = new TiffPage(_file, _big, _bigTiff);
-            if (at > 0 && sub.TryRead(at, out _)) yield return sub;
+            if (at == 0) continue;
+            string? problem = sub.TryRead(at, ref left, out _);
+            if (problem == Overlap) throw Damaged(problem); // else such a file could hide its camera RAW
+            if (problem is null && sub.IsRaw) return true;
         }
+
+        return false;
     }
 
     // ---- The tags ----
 
     private bool IsInFile(Entry entry) => entry.At <= _file.Length && entry.Count * entry.Size <= _file.Length - entry.At;
 
-    /// <summary>The whole numbers of a tag; null when it is not there, holds other values or lies outside the file.</summary>
-    private long[]? TryValues(ushort tag)
+    private long Count(ushort tag) => _entries.TryGetValue(tag, out Entry entry) ? entry.Count : 0;
+
+    /// <summary>
+    /// The first whole numbers of a tag, not more than <paramref name="most"/>, which is what the caller needs: a file can
+    /// have millions. Null when it is not there, holds other values or lies outside the file.
+    /// </summary>
+    private long[]? TryValues(ushort tag, int most)
     {
         if (!_entries.TryGetValue(tag, out Entry entry) || entry.Type is not (1 or 3 or 4 or 13 or 16 or 18) || entry.Count == 0 || !IsInFile(entry)) return null;
-        byte[] bytes = Read(entry.At, checked((int)(entry.Count * entry.Size)));
-        var values = new long[entry.Count];
+        var values = new long[Math.Min(entry.Count, most)];
+        byte[] bytes = Read(entry.At, checked(values.Length * entry.Size));
         for (int i = 0; i < values.Length; i++) values[i] = Number(bytes.AsSpan(i * entry.Size, entry.Size));
         return values;
     }
 
-    private long? First(ushort tag) => TryValues(tag)?[0];
+    private long? First(ushort tag) => TryValues(tag, 1)?[0];
 
-    /// <summary>The whole numbers of a tag, or null when it is not there.</summary>
-    private long[]? Values(ushort tag) => TryValues(tag) ?? (_entries.ContainsKey(tag) ? throw Damaged($"tag {tag} cannot be read") : null);
+    /// <summary>Like <see cref="TryValues"/>, but null only when the tag is not there.</summary>
+    private long[]? Values(ushort tag, int most) => TryValues(tag, most) ?? (_entries.ContainsKey(tag) ? throw Damaged($"tag {tag} cannot be read") : null);
 
-    private long One(ushort tag, long missing) => Values(tag)?[0] ?? missing;
+    private long One(ushort tag, long missing) => Values(tag, 1)?[0] ?? missing;
 
-    private long Required(ushort tag, string name) => Values(tag)?[0] ?? throw Damaged($"{name} is missing");
+    private long Required(ushort tag, string name) => Values(tag, 1)?[0] ?? throw Damaged($"{name} is missing");
 
     /// <summary>The fractions of a tag; <paramref name="missing"/> when there are not as many good ones.</summary>
     private double[] Fractions(ushort tag, double[] missing)
@@ -182,7 +218,7 @@ internal sealed class TiffPage
     }
 
     /// <summary>The length of the ICC profile, or 0 without one.</summary>
-    public long ProfileLength => _entries.TryGetValue(IccProfile, out Entry entry) ? entry.Count : 0;
+    public long ProfileLength => Count(IccProfile);
 
     /// <summary>The ICC profile, or null without one. One that lies outside the file is empty, so it counts as damaged.</summary>
     public byte[]? ReadProfile() =>
@@ -205,15 +241,6 @@ internal sealed class TiffPage
         _ => Clamp(UInt64(bytes, _big)),
     };
 
-    private static ushort UInt16(ReadOnlySpan<byte> bytes, bool big) =>
-        big ? BinaryPrimitives.ReadUInt16BigEndian(bytes) : BinaryPrimitives.ReadUInt16LittleEndian(bytes);
-
-    private static uint UInt32(ReadOnlySpan<byte> bytes, bool big) =>
-        big ? BinaryPrimitives.ReadUInt32BigEndian(bytes) : BinaryPrimitives.ReadUInt32LittleEndian(bytes);
-
-    private static ulong UInt64(ReadOnlySpan<byte> bytes, bool big) =>
-        big ? BinaryPrimitives.ReadUInt64BigEndian(bytes) : BinaryPrimitives.ReadUInt64LittleEndian(bytes);
-
     // More than any file has, and still eight times that fits in a long.
     private static long Clamp(ulong value) => (long)Math.Min(value, 1UL << 59);
 
@@ -229,28 +256,31 @@ internal sealed class TiffPage
     public void Check()
     {
         long width = Required(Width, "the width"), height = Required(Height, "the height");
-        _photometric = (int)Math.Min(int.MaxValue, Values(PhotometricTag)?[0] ?? throw NotSupported("a picture without a photometric interpretation"));
+        _photometric = (int)Math.Min(int.MaxValue, Values(PhotometricTag, 1)?[0] ?? throw NotSupported("a picture without a photometric interpretation"));
         if (_photometric is not (WhiteIsZero or BlackIsZero or Rgb or Palette or YCbCr)) throw NotSupported(PhotometricName());
 
         long compression = One(CompressionTag, None);
         if (compression is not (None or Fax3 or Fax4 or Lzw or Jpeg or AdobeDeflate or PackBits or Deflate)) throw NotSupported(CompressionName(compression));
         if (compression is Lzw or AdobeDeflate or Deflate && One(PredictorTag, 1) is not (1 or 2) and var predictor) throw NotSupported($"predictor {predictor}");
 
-        // 4 is "undefined", which the standard says to read as if the tag were not there.
-        foreach (long format in Values(SampleFormat) ?? [])
-        {
-            if (format is not (1 or 4)) throw NotSupported(format switch { 2 => "signed samples", 3 => "floating point samples", _ => $"sample format {format}" });
-        }
-
         _compression = (int)compression;
         CheckSamples(compression);
         CheckSize(width, height, compression);
-        if (_photometric == Palette && Values(ColorMap)?.Length != 3 << _bits) throw Damaged("its palette is missing or not complete");
+        if (_photometric == Palette && (Count(ColorMap) != 3 << _bits || TryValues(ColorMap, 1) is null)) throw Damaged("its palette is missing or not complete");
     }
 
     private void CheckSamples(long compression)
     {
-        long[] depths = Values(BitsPerSample) ?? [1];
+        // Some files have only the depth of each.
+        long samples = One(SamplesPerPixel, Math.Max(1, Count(BitsPerSample)));
+        int most = (int)Math.Clamp(samples, 1, short.MaxValue);
+        // 4 is "undefined", which the standard says to read as if the tag were not there.
+        foreach (long format in Values(SampleFormat, most) ?? [])
+        {
+            if (format is not (1 or 4)) throw NotSupported(format switch { 2 => "signed samples", 3 => "floating point samples", _ => $"sample format {format}" });
+        }
+
+        long[] depths = Values(BitsPerSample, most) ?? [1];
         if (depths.Any(bits => bits != depths[0])) throw NotSupported("samples of different depths");
         bool deep = _photometric is not (Palette or YCbCr), shallow = _photometric is not (Rgb or YCbCr);
         if (!(depths[0] == 8 || (deep && depths[0] == 16) || (shallow && depths[0] is 1 or 2 or 4)))
@@ -260,7 +290,6 @@ internal sealed class TiffPage
 
         _bits = (int)depths[0];
         _colours = _photometric is Rgb or YCbCr ? 3 : 1;
-        long samples = One(SamplesPerPixel, 1);
         if (samples < _colours || samples > short.MaxValue || (_photometric == YCbCr && samples != 3)) throw NotSupported($"{samples} samples per pixel in such a picture");
         _samples = (int)samples;
         if (compression is Fax3 or Fax4 && (_bits != 1 || _samples != 1)) throw NotSupported("fax compression of a picture with more than 1 bit per pixel");
@@ -273,12 +302,12 @@ internal sealed class TiffPage
         _planes = planar == 2 ? _samples : 1;
 
         // A colour that is multiplied by its alpha. The index in a palette cannot be.
-        int alpha = _photometric == Palette ? -1 : Array.IndexOf(Values(ExtraSamples) ?? [], 1L);
+        int alpha = _photometric == Palette ? -1 : Array.IndexOf(Values(ExtraSamples, _samples) ?? [], 1L);
         _alpha = alpha >= 0 && _colours + alpha < _samples ? _colours + alpha : -1;
 
         // The JPEG decoder makes RGB of it, whatever its subsampling is.
         _rgbFromLibrary = _photometric == YCbCr && compression == Jpeg && _planes == 1;
-        if (_photometric == YCbCr && !_rgbFromLibrary && Values(YCbCrSubSampling) is not [1, 1])
+        if (_photometric == YCbCr && !_rgbFromLibrary && Values(YCbCrSubSampling, 2) is not [1, 1])
         {
             throw NotSupported("YCbCr with subsampled colours that is not a JPEG");
         }
@@ -287,15 +316,20 @@ internal sealed class TiffPage
     private void CheckSize(long width, long height, long compression)
     {
         _tiled = _entries.ContainsKey(TileWidth);
-        long unitWidth = _tiled ? One(TileWidth, 0) : width, unitHeight = _tiled ? One(TileLength, 0) : Math.Min(One(RowsPerStrip, height), height);
+        long unitWidth = _tiled ? One(TileWidth, 0) : width;
+        // 0 rows per strip are as good as no such tag: all are in one strip.
+        long unitHeight = _tiled ? One(TileLength, 0) : One(RowsPerStrip, 0) is > 0 and var given ? Math.Min(given, height) : height;
         if (new[] { width, height, unitWidth, unitHeight }.Any(side => side is < 1 or > int.MaxValue)) throw Damaged($"a size of {width}x{height} pixels, in parts of {unitWidth}x{unitHeight}");
 
-        long[] offsets = Values(_tiled ? TileOffsets : StripOffsets) ?? throw Damaged("the places of its data are missing");
-        long[]? counts = Values(_tiled ? TileByteCounts : StripByteCounts);
+        ushort offsetsTag = _tiled ? TileOffsets : StripOffsets, countsTag = _tiled ? TileByteCounts : StripByteCounts;
         long across = (width + unitWidth - 1) / unitWidth, down = (height + unitHeight - 1) / unitHeight;
         // Numbers of any size, so not a long.
         double units = (double)across * down * _planes;
-        if (units > offsets.Length || units > (counts ?? offsets).Length) throw Damaged($"it has {offsets.Length} strips or tiles instead of {units}");
+        if (Count(offsetsTag) == 0) throw Damaged("the places of its data are missing");
+        if (units > Count(offsetsTag) || (_entries.ContainsKey(countsTag) && units > Count(countsTag))) throw Damaged($"it has {Count(offsetsTag)} strips or tiles instead of {units}");
+        _units = checked((int)units);
+        long[] offsets = Values(offsetsTag, _units)!;
+        long[]? counts = Values(countsTag, _units);
         if (compression != None && counts is null) throw Damaged("the sizes of its data are missing");
 
         long rowBytes = (unitWidth * (_planes == 1 ? _samples : 1) * _bits + 7) / 8;
@@ -305,9 +339,9 @@ internal sealed class TiffPage
             if (compression == None)
             {
                 double needed = (double)rowBytes * (_tiled ? unitHeight : Math.Min(unitHeight, height - i % down * unitHeight));
-                // Some writers leave the sizes of such data away, or give 0.
+                // Some writers leave the sizes of such data away, or give 0 or too much.
                 if (size > 0 && size < needed) throw Damaged($"strip or tile {i + 1} is too short");
-                size = Math.Max(size, needed);
+                size = needed;
             }
 
             if (offsets[i] > _file.Length || size > _file.Length - offsets[i]) throw Damaged($"strip or tile {i + 1} goes on after the end of the file");
@@ -315,7 +349,7 @@ internal sealed class TiffPage
 
         double rows = _tiled ? (double)unitHeight * units : (double)height * _planes;
         // The strips can be the same bytes many times, so not more than the file has.
-        double stored = compression == None ? _file.Length : Math.Min(_file.Length, counts!.Take((int)units).Sum(count => (double)count));
+        double stored = compression == None ? _file.Length : Math.Min(_file.Length, counts!.Sum(count => (double)count));
         if (compression is Fax3 or Fax4 ? rows > stored * 8 || unitWidth > MaxFaxWidth : rowBytes * rows > stored * (compression == None ? 1 : MaxRatio))
         {
             throw Damaged($"it is too short for a picture of {width}x{height} pixels");
@@ -375,7 +409,7 @@ internal sealed class TiffPage
         byte[] narrow = _bits == 16 ? [] : new byte[_width * _height * 3];
         ushort[] wide = _bits == 16 ? new ushort[_width * _height * 3] : [];
 
-        int turn = First(274) is >= 1 and <= 8 and var value ? (int)value : 1;
+        int turn = First(Orientation) is >= 1 and <= 8 and var value ? (int)value : 1;
         var origin = (SKEncodedOrigin)turn;
         var (first, stepX, stepY) = SkiaImageReader.Placement(origin, _width, _height);
 
@@ -470,7 +504,7 @@ internal sealed class TiffPage
     {
         int count = 1 << _bits, max = count - 1;
         var table = new byte[count * 3];
-        long[]? map = _photometric == Palette ? Values(ColorMap) : null;
+        long[]? map = _photometric == Palette ? Values(ColorMap, 3 * count) : null;
         // Some old writers put 8-bit numbers in the palette.
         bool narrow = map is not null && map.All(v => v < 256);
         for (int i = 0; i < count; i++)
@@ -517,11 +551,12 @@ internal sealed class TiffPage
 
     private void ReadUnits(Place place)
     {
-        long[] offsets = Values(_tiled ? TileOffsets : StripOffsets)!;
+        long[] offsets = Values(_tiled ? TileOffsets : StripOffsets, _units)!;
+        long[]? counts = _compression == PackBits ? Values(_tiled ? TileByteCounts : StripByteCounts, _units) : null;
         int perUnit = Math.Max(1, (int)Math.Min(_unitHeight, MaxPiece / _rowBytes));
-        bool pieces = _compression == None || (!_tiled && (long)_rowBytes * _unitHeight > MaxStrip);
+        bool own = _compression is None or PackBits, pieces = own || (!_tiled && (long)_rowBytes * _unitHeight > MaxStrip);
         byte[] buffer = new byte[_rowBytes * (pieces ? perUnit : _unitHeight)];
-        using Tiff? library = _compression == None ? null : Open();
+        using Tiff? library = own ? null : Open();
 
         int across = (_width - 1) / _unitWidth + 1, down = (_height - 1) / _unitHeight + 1;
         for (int plane = 0; plane < _planes; plane++)
@@ -540,37 +575,90 @@ internal sealed class TiffPage
                     continue;
                 }
 
+                PackBitsData? packed = counts is null ? null : new PackBitsData(Straighten(Read(offsets[unit], checked((int)counts[unit]))));
                 for (int row = 0; row < rows; row += perUnit)
                 {
                     int count = Math.Min(perUnit, rows - row);
-                    if (library is null) ReadStored(offsets[unit] + (long)row * _rowBytes, buffer.AsSpan(0, count * _rowBytes));
-                    else ReadRows(library, buffer, top + row, count, plane);
+                    Span<byte> part = buffer.AsSpan(0, count * _rowBytes);
+                    if (library is not null)
+                    {
+                        for (int i = 0; i < count; i++) CheckMessages(library.ReadScanline(buffer, i * _rowBytes, top + row + i, (short)plane));
+                    }
+                    else if (packed is not null)
+                    {
+                        packed.Read(part);
+                        SwapSamples(part);
+                    }
+                    else
+                    {
+                        _file.Position = offsets[unit] + (long)row * _rowBytes;
+                        _file.ReadExactly(part);
+                        Straighten(buffer, part.Length);
+                        SwapSamples(part);
+                    }
+
                     place(x, top + row, columns, count, plane, buffer);
                 }
             }
         }
     }
 
-    /// <summary>Reads samples that are not compressed. LibTiff.NET is not needed for them.</summary>
-    private void ReadStored(long at, Span<byte> bytes)
+    /// <summary>Turns the bits of each stored byte round when the file has them in reverse order.</summary>
+    private byte[] Straighten(byte[] bytes, int length = int.MaxValue)
     {
-        _file.Position = at;
-        _file.ReadExactly(bytes);
         if (One(FillOrder, 1) == 2)
         {
-            foreach (ref byte b in bytes) b = (byte)((b * 0x0202020202UL & 0x010884422010UL) % 1023); // its bits the other way round
+            foreach (ref byte b in bytes.AsSpan(0, Math.Min(length, bytes.Length))) b = (byte)((b * 0x0202020202UL & 0x010884422010UL) % 1023);
         }
 
-        if (_bits == 16 && _big == BitConverter.IsLittleEndian)
-        {
-            Span<ushort> samples = MemoryMarshal.Cast<byte, ushort>(bytes);
-            BinaryPrimitives.ReverseEndianness(samples, samples);
-        }
+        return bytes;
     }
 
-    private void ReadRows(Tiff library, byte[] buffer, int top, int count, int plane)
+    /// <summary>Gives 16-bit samples the byte order of this machine.</summary>
+    private void SwapSamples(Span<byte> bytes)
     {
-        for (int i = 0; i < count; i++) CheckMessages(library.ReadScanline(buffer, i * _rowBytes, top + i, (short)plane));
+        if (_bits != 16 || _big != BitConverter.IsLittleEndian) return;
+        Span<ushort> samples = MemoryMarshal.Cast<byte, ushort>(bytes);
+        BinaryPrimitives.ReverseEndianness(samples, samples);
+    }
+
+    /// <summary>
+    /// Unpacks PackBits. LibTiff.NET does not see when the data ends within a run: it goes on with what was in its buffer
+    /// before.
+    /// </summary>
+    private sealed class PackBitsData(byte[] data)
+    {
+        private int _at, _left; // of the run
+        private bool _repeat;
+
+        public void Read(Span<byte> to)
+        {
+            while (to.Length > 0)
+            {
+                if (_left == 0)
+                {
+                    int code = (sbyte)Next(1)[0];
+                    if (code == -128) continue;
+                    _repeat = code < 0;
+                    _left = Math.Abs(code) + 1;
+                }
+
+                // A run can go on after the end of the strip. The rest of it is not needed.
+                int count = Math.Min(_left, to.Length);
+                if (_repeat) to[..count].Fill(Next(1)[0]);
+                else Next(count).CopyTo(to);
+                _left -= count;
+                if (_repeat && _left > 0) _at--; // its byte is needed again
+                to = to[count..];
+            }
+        }
+
+        private ReadOnlySpan<byte> Next(int count)
+        {
+            if (count > data.Length - _at) throw Damaged("its data ends early");
+            _at += count;
+            return data.AsSpan(_at - count, count);
+        }
     }
 
     // ---- LibTiff.NET ----
@@ -578,10 +666,10 @@ internal sealed class TiffPage
     private Tiff Open()
     {
         TiffMessages.Start();
-        Tiff? tiff = Tiff.ClientOpen("image", "rh", _file, new PageStream(_file, Directory()));
+        Tiff? tiff = Tiff.ClientOpen("image", "rh", _file, new TiffPageStream(_file, Directory()));
         try
         {
-            CheckMessages(tiff is not null && tiff.SetSubDirectory(PageStream.DirectoryAt(_file)));
+            CheckMessages(tiff is not null && tiff.SetSubDirectory(TiffPageStream.DirectoryAt(_file)));
             // The numbers are made RGB, and all colours as large as the picture.
             if (_rgbFromLibrary) CheckMessages(tiff!.SetField(TiffTag.JPEGCOLORMODE, JpegColorMode.RGB));
             // It must agree on the size of a row, or it would write past its end.
@@ -595,39 +683,83 @@ internal sealed class TiffPage
         }
     }
 
-    /// <summary>The bytes of a directory with only the tags that LibTiff.NET needs, in the format of the file.</summary>
+    /// <summary>
+    /// A directory for LibTiff.NET, in the format of the file, and the values that belong to it: only what it needs, from
+    /// the values that were checked, each with the type and the count of the standard.
+    /// </summary>
     private byte[] Directory()
     {
-        // Strips and tiles go to the same fields of the library.
-        ushort[] others = _tiled ? [StripOffsets, RowsPerStrip, StripByteCounts] : [TileLength, TileOffsets, TileByteCounts];
-        var kept = new SortedDictionary<ushort, byte[]>();
-        foreach (var (tag, entry) in _entries)
+        var tags = new SortedDictionary<ushort, (ushort Type, long[] Values)>
         {
-            if (!ForLibrary.Contains(tag) || others.Contains(tag)) continue;
-            if (entry.Size == 0 || !IsInFile(entry)) throw Damaged($"tag {tag} cannot be read");
-            kept[tag] = entry.Raw;
+            [Width] = (Long, [_width]),
+            [Height] = (Long, [_height]),
+            [BitsPerSample] = (Short, [.. Enumerable.Repeat((long)_bits, _samples)]),
+            [CompressionTag] = (Short, [_compression]),
+            [PhotometricTag] = (Short, [_photometric]),
+            [FillOrder] = (Short, [One(FillOrder, 1) == 2 ? 2 : 1]),
+            [SamplesPerPixel] = (Short, [_samples]),
+            [PlanarConfiguration] = (Short, [_planes > 1 ? 2 : 1]),
+            [_tiled ? TileOffsets : StripOffsets] = (Long, Values(_tiled ? TileOffsets : StripOffsets, _units)!),
+            [_tiled ? TileByteCounts : StripByteCounts] = (Long, Values(_tiled ? TileByteCounts : StripByteCounts, _units)!),
+        };
+        if (_tiled) (tags[TileWidth], tags[TileLength]) = ((Long, [_unitWidth]), (Long, [_unitHeight]));
+        else tags[RowsPerStrip] = (Long, [_unitHeight]);
+        if (_compression == Fax3) tags[Fax3Options] = (Long, [One(Fax3Options, 0)]);
+        if (_compression == Fax4) tags[Fax4Options] = (Long, [One(Fax4Options, 0)]);
+        if (_compression is Lzw or AdobeDeflate or Deflate) tags[PredictorTag] = (Short, [One(PredictorTag, 1)]);
+        if (_photometric == Palette) tags[ColorMap] = (Short, Values(ColorMap, 3 << _bits)!);
+        if (_photometric == YCbCr && Values(YCbCrSubSampling, 2) is [1 or 2 or 4, 1 or 2 or 4] sampling) tags[YCbCrSubSampling] = (Short, sampling);
+        byte[] tables = _compression == Jpeg && _entries.TryGetValue(JpegTables, out Entry entry)
+            ? entry.Size == 1 && IsInFile(entry) ? Read(entry.At, checked((int)entry.Count)) : throw Damaged($"tag {JpegTables} cannot be read")
+            : [];
+
+        int slot = _bigTiff ? 8 : 4, count = tags.Count + (tables.Length > 0 ? 1 : 0);
+        var directory = new MemoryStream();
+        var values = new MemoryStream();
+        long valuesAt = TiffPageStream.DirectoryAt(_file) + (_bigTiff ? 8 : 2) + count * (4 + 2 * slot) + slot;
+        Put(directory, count, _bigTiff ? 8 : 2);
+        foreach (var (tag, (type, numbers)) in tags)
+        {
+            // JPEGTables comes after ColorMap and the tiles, and before YCbCrSubSampling.
+            if (tag > JpegTables) AddTables();
+            var data = new MemoryStream();
+            foreach (long number in numbers) Put(data, number, type == Short ? 2 : 4);
+            Add(tag, type, numbers.Length, data.ToArray());
         }
 
-        int slot = _bigTiff ? 8 : 4, countSize = _bigTiff ? 8 : 2;
-        if (!_tiled)
+        AddTables();
+        Put(directory, 0, slot); // no other image
+        return [.. directory.ToArray(), .. values.ToArray()];
+
+        void AddTables()
         {
-            // It divides by this number, and it does not know what a missing one means.
-            byte[] entry = new byte[4 + 2 * slot];
-            Put(entry, RowsPerStrip, 2);
-            Put(entry.AsSpan(2), 4, 2);
-            Put(entry.AsSpan(4), 1, slot);
-            Put(entry.AsSpan(4 + slot), _unitHeight, 4);
-            kept[RowsPerStrip] = entry;
+            if (tables.Length > 0) Add(JpegTables, Undefined, tables.Length, tables);
+            tables = [];
         }
 
-        byte[] count = new byte[countSize];
-        Put(count, kept.Count, countSize);
-        return [.. count, .. kept.Values.SelectMany(entry => entry), .. new byte[slot]];
+        void Add(ushort tag, ushort type, int length, byte[] data)
+        {
+            Put(directory, tag, 2);
+            Put(directory, type, 2);
+            Put(directory, length, slot);
+            if (data.Length <= slot)
+            {
+                Array.Resize(ref data, slot);
+                directory.Write(data);
+                return;
+            }
+
+            Put(directory, valuesAt + values.Length, slot);
+            values.Write(data);
+            if (values.Length % 2 != 0) values.WriteByte(0);
+        }
     }
 
-    private void Put(Span<byte> to, int value, int size)
+    private void Put(MemoryStream to, long value, int size)
     {
-        for (int i = 0; i < size && i < 4; i++) to[_big ? size - 1 - i : i] = (byte)(value >> (8 * i));
+        // Only a file over 4 GB, which must be a BigTIFF, has such a place.
+        if (size < 8 && value >> (8 * size) != 0) throw Damaged($"{value} does not fit in a tag");
+        for (int i = 0; i < size; i++) to.WriteByte((byte)(value >> (8 * (_big ? size - 1 - i : i))));
     }
 
     /// <summary>
@@ -642,111 +774,5 @@ internal sealed class TiffPage
             || (_rgbFromLibrary && (text.Contains("Improper JPEG sampling factors", StringComparison.Ordinal)
                 || text.Contains("Decompressor will try", StringComparison.Ordinal))));
         if (!success || message is not null) throw Damaged(message ?? "its data cannot be unpacked");
-    }
-
-    /// <summary>The file with a directory added behind it. The file stays open.</summary>
-    private sealed class PageStream(Stream file, byte[] directory) : TiffStream
-    {
-        private readonly long _end = DirectoryAt(file);
-        private long _position;
-
-        public static long DirectoryAt(Stream file) => file.Length + (file.Length & 1);
-
-        public override int Read(object clientData, byte[] buffer, int offset, int count)
-        {
-            int read = 0;
-            if (_position < file.Length)
-            {
-                read = (int)Math.Min(count, file.Length - _position);
-                file.Position = _position;
-                file.ReadExactly(buffer, offset, read);
-            }
-            else if (_position >= _end && _position < _end + directory.Length)
-            {
-                int from = (int)(_position - _end);
-                read = Math.Min(count, directory.Length - from);
-                directory.AsSpan(from, read).CopyTo(buffer.AsSpan(offset));
-            }
-
-            _position += read;
-            return read;
-        }
-
-        public override long Seek(object clientData, long offset, SeekOrigin origin) => _position = origin switch
-        {
-            SeekOrigin.Begin => offset,
-            SeekOrigin.Current => _position + offset,
-            _ => _end + directory.Length + offset,
-        };
-
-        public override long Size(object clientData) => _end + directory.Length;
-
-        public override void Write(object clientData, byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override void Close(object clientData)
-        {
-        }
-    }
-
-    /// <summary>
-    /// Keeps what LibTiff.NET says about a file. It has one handler for the whole process, which writes to the console by
-    /// default. So this one is put in its place once and never changed: it keeps the messages of a thread that decodes
-    /// here, and gives all others to the handler that was there. The library works on the thread that calls it, so the
-    /// messages of files that are read at once do not mix.
-    /// </summary>
-    private sealed class TiffMessages : TiffErrorHandler
-    {
-        [ThreadStatic]
-        private static List<string>? _messages;
-
-        private static readonly TiffMessages Handler = new();
-        private readonly TiffErrorHandler _before;
-
-        private TiffMessages() => _before = Tiff.SetErrorHandler(this) ?? new TiffErrorHandler(); // none: the default was not needed yet
-
-        /// <summary>Starts to keep the messages of this thread.</summary>
-        public static void Start()
-        {
-            GC.KeepAlive(Handler); // puts the handler in place
-            _messages = [];
-        }
-
-        public static void Stop() => _messages = null;
-
-        /// <summary>The first message that matters, and forgets them all.</summary>
-        public static string? Take(Func<string, bool> harmless)
-        {
-            string? message = _messages?.Find(text => !harmless(text));
-            _messages?.Clear();
-            return message;
-        }
-
-        // A damaged file can give one for every row.
-        private static bool Keep(string module, string format, object[] values)
-        {
-            if (_messages is null) return false;
-            if (_messages.Count < 100) _messages.Add($"{module}: {string.Format(CultureInfo.InvariantCulture, format, values)}");
-            return true;
-        }
-
-        public override void ErrorHandler(Tiff tif, string method, string format, params object[] args)
-        {
-            if (!Keep(method, format, args)) _before.ErrorHandler(tif, method, format, args);
-        }
-
-        public override void WarningHandler(Tiff tif, string method, string format, params object[] args)
-        {
-            if (!Keep(method, format, args)) _before.WarningHandler(tif, method, format, args);
-        }
-
-        public override void ErrorHandlerExt(Tiff tif, object clientData, string method, string format, params object[] args)
-        {
-            if (_messages is null) _before.ErrorHandlerExt(tif, clientData, method, format, args);
-        }
-
-        public override void WarningHandlerExt(Tiff tif, object clientData, string method, string format, params object[] args)
-        {
-            if (_messages is null) _before.WarningHandlerExt(tif, clientData, method, format, args);
-        }
     }
 }

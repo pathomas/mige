@@ -29,6 +29,14 @@ internal sealed class TiffPart(params byte[][] units)
         return this;
     }
 
+    /// <summary>The same with one strip or tile more.</summary>
+    public TiffPart With(byte[] unit)
+    {
+        var part = new TiffPart([.. Units, unit]) { SubIfds = SubIfds };
+        foreach (var (tag, value) in Tags) part.Tags.Add(tag, value);
+        return part;
+    }
+
     public TiffPart Set(ushort tag, byte[] data) => Set(tag, Undefined, [.. data.Select(b => (long)b)]);
 }
 

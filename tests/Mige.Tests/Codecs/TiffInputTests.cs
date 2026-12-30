@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using BitMiracle.LibTiff.Classic;
 using Mige.Cli;
 using Mige.Codecs.Common;
@@ -661,15 +662,231 @@ public sealed class TiffInputTests : IDisposable
         // An IFD, a tag and a list of images that go on for ever.
         AssertRefused([.. "II+\0"u8, 8, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x7F, .. new byte[50]], Damaged);
         AssertRefused(TiffFiles.Build(Flat(1).Set(259, Short, 5).Set(JpegTables, Undefined, 1)).Replace([91, 1, 7, 0, 1, 0, 0, 0], [91, 1, 7, 0, 255, 255, 255, 127]), Damaged);
-        byte[] loop = TiffFiles.Build(Flat(1));
-        loop.AsSpan(4, 4).CopyTo(loop.AsSpan(loop.Length - 4));
-        AssertRefused(loop, Damaged);
-
         Assert.InRange(watch.Elapsed.TotalSeconds, 0, 5);
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 50_000_000);
     }
 
     private const ushort JpegTables = 347;
+
+    /// <summary>Little-endian IFDs with these entries behind a header and <paramref name="data"/>, which starts at 8.</summary>
+    private static byte[] Chain(byte[] data, int count, params (int Tag, int Type, int Count, int Value)[] entries)
+    {
+        var file = new MemoryStream();
+        var writer = new BinaryWriter(file);
+        int first = 8 + data.Length, size = 6 + 12 * entries.Length;
+        writer.Write("II*\0"u8);
+        writer.Write(first);
+        writer.Write(data);
+        for (int i = 0; i < count; i++)
+        {
+            writer.Write((ushort)entries.Length);
+            foreach (var (tag, type, values, value) in entries)
+            {
+                writer.Write((ushort)tag);
+                writer.Write((ushort)type);
+                writer.Write(values);
+                writer.Write(value);
+            }
+
+            writer.Write(i == count - 1 ? 0 : first + (i + 1) * size);
+        }
+
+        return file.ToArray();
+    }
+
+    /// <summary>The limits are generous, for a slow machine: the decoder needs a small part of them.</summary>
+    private static void AssertCheap(Action action)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        action();
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 60_000_000);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 5);
+    }
+
+    [Fact]
+    public void Many_images_that_share_long_values_are_read_quickly()
+    {
+        const int million = 1_000_000;
+        // One black pixel. Each tag that is not needed as a whole has a million values, all of them 0.
+        (int, int, int, int)[] entries =
+        [
+            (254, 1, million, 8), (255, 1, million, 8), (256, 4, 1, 1), (257, 4, 1, 1), (258, 3, 1, 8), (259, 3, 1, 1), (262, 1, million, 8),
+            (273, 4, 1, 8), (274, 1, million, 8), (277, 3, 1, 1), (279, 4, 1, 1), (330, 1, million, 8), (338, 1, million, 8),
+        ];
+        byte[] file = Chain(new byte[million], 200, entries);
+        AssertCheap(() => Assert.Equal([255, 255, 255], Decode(file).Pixels)); // 0 in tag 262 is "white is zero"
+        AssertCheap(() => Assert.Equal(200, DecodeAll(file).Count));
+
+        // As many depths as the picture has samples are needed, and no more.
+        entries[4] = (258, 1, million, 8);
+        AssertCheap(() => AssertRefused(Chain(new byte[million], 200, entries), "0 bits"));
+    }
+
+    [Fact]
+    public void Directories_that_overlap_are_refused()
+    {
+        const int count = 40, entries = 65535;
+        byte[] file = new byte[8 + 12 * count + 2 + 12 * entries + 4];
+        "II*\0\u0008\0\0\0"u8.CopyTo(file);
+        for (int i = 0; i < entries + count; i++)
+        {
+            int at = 10 + 12 * i;
+            // The tag. 50706 would make it a DNG.
+            if (at + 2 <= file.Length && i != 50706) BitConverter.TryWriteBytes(file.AsSpan(at), (ushort)i);
+        }
+
+        // Each directory starts in the last two bytes of an entry of the one before.
+        for (int i = 0; i < count; i++)
+        {
+            BitConverter.TryWriteBytes(file.AsSpan(8 + 12 * i), (ushort)entries);
+            BitConverter.TryWriteBytes(file.AsSpan(10 + 12 * i + 12 * entries), i == count - 1 ? 0 : 8 + 12 * (i + 1));
+        }
+
+        AssertCheap(() => AssertRefused(file, Damaged));
+        AssertCheap(() => Assert.Contains("overlap", Assert.Throws<MigeConversionException>(() => DecodeAll(file)).Message));
+    }
+
+    [Fact]
+    public void A_list_of_very_many_images_ends()
+    {
+        byte[] file = TiffFiles.Build(Flat(5));
+        int at = file.Length;
+        // Behind the picture, 100,000 empty directories.
+        file = [.. file, .. Enumerable.Range(1, 100_000).SelectMany(i => (byte[])[0, 0, .. BitConverter.GetBytes(i == 100_000 ? 0 : at + 6 * i)])];
+        BitConverter.GetBytes(at).CopyTo(file, at - 4);
+        Assert.Equal(Grey([5, 5]), Decode(file).Pixels);
+        Assert.Contains("more than 65535 images", Assert.Single(_notes));
+        Assert.Contains("more than 65535 images", Assert.Throws<MigeConversionException>(() => DecodeAll(file)).Message);
+    }
+
+    public static TheoryData<string, uint, string> BadLinks => new()
+    {
+        { "after the end", 99999999, "not complete" }, { "to itself", 0, "no end" }, { "to the second", 1, "no end" }, { "to the header", 4, "" },
+    };
+
+    [Theory, MemberData(nameof(BadLinks))]
+    public void A_bad_link_ends_the_list_after_a_full_image(string kind, uint link, string reason)
+    {
+        byte[] Linked(params TiffPart[] parts)
+        {
+            byte[] file = TiffFiles.Build(parts);
+            int first = BitConverter.ToInt32(file, 4);
+            uint second = BitConverter.ToUInt32(file, first + 2 + 12 * BitConverter.ToUInt16(file, first));
+            BitConverter.GetBytes(link == 0 ? (uint)first : link == 1 && second != 0 ? second : link).CopyTo(file, file.Length - 4);
+            return file;
+        }
+
+        byte[] three = Linked(Flat(1), Flat(2), Flat(3));
+        Assert.Equal(Grey([1, 1]), Decode(three).Pixels);
+        string note = Assert.Single(_notes);
+        Assert.StartsWith("Tiff decoder: scan.tif: ", note);
+        Assert.Contains("converted the first one", note);
+        Assert.Contains(reason, note);
+        Assert.Contains(Damaged, Assert.Throws<MigeConversionException>(() => DecodeAll(three)).Message);
+        _notes.Clear();
+
+        Assert.Equal(Grey([9, 9]), Decode(Linked(Flat(1).Set(Subfile, Long, 1), Flat(9))).Pixels);
+        AssertRefused(Linked(Flat(1), Flat(2).Set(262, Short, Cfa)), "camera RAW"); // also with a list that is damaged
+        if (kind != "to the header") AssertRefused(Linked(Flat(1).Set(Subfile, Long, 1), Flat(2).Set(Subfile, Long, 1)), Damaged);
+    }
+
+    // ---- Oddities of good files ----
+
+    private static TiffPart Packed(int compression, int bits, int channels, int photometric)
+    {
+        const int width = 24, height = 20, rows = 8;
+        ushort[] samples = bits == 1 ? [.. Enumerable.Range(0, width * height).Select(i => (ushort)(i / 5 % 2))] : Smooth(width, height, channels);
+        byte[] file = TiffFiles.Compressed(width, height, channels, bits, samples, (Compression)compression, (Photometric)photometric, rowsPerStrip: rows);
+        using var tiff = Tiff.ClientOpen("test", "r", new MemoryStream(file), new TiffStream());
+        byte[][] strips = [.. Enumerable.Range(0, 3).Select(i =>
+        {
+            byte[] strip = new byte[tiff.RawStripSize(i)];
+            Assert.Equal(strip.Length, tiff.ReadRawStrip(i, strip, 0, strip.Length));
+            return strip;
+        })];
+        TiffPart part = TiffPart.Picture(width, height, bits, channels, photometric, strips).Set(259, Short, compression).Set(278, Long, rows);
+        if (compression == 7) part.Set(JpegTables, tiff.GetField(TiffTag.JPEGTABLES)[1].GetBytes());
+        return part;
+    }
+
+    public static TheoryData<int, int, ushort, long[]> Oddities()
+    {
+        var data = new TheoryData<int, int, ushort, long[]>();
+        foreach (int compression in new[] { 3, 4, 5, 7, 8, 32773 })
+        {
+            if (compression is not (5 or 8)) data.Add(compression, Short, 317, [1]); // Predictor
+            else data.Add(compression, Long, 317, [1]);
+            if (compression != 3) data.Add(compression, Long, 292, [0]); // T4Options
+            if (compression != 4) data.Add(compression, Long, 293, [0]); // T6Options
+            if (compression != 7) data.Add(compression, Undefined, JpegTables, [1, 2, 3, 4, 5, 6]);
+            data.Add(compression, Short, ColorMap, [1, 2, 3, 4, 5]);
+            data.Add(compression, Long, Planar, [1]);
+            data.Add(compression, Long, 266, [1]); // FillOrder
+            data.Add(compression, Short, 530, [2, 2]);
+            data.Add(compression, 0, 273, []);
+            data.Add(compression, Short, 258, compression is 3 or 4 ? [1, 1] : [8, 8, 8, 8]);
+        }
+
+        return data;
+    }
+
+    [Theory, MemberData(nameof(Oddities))]
+    public void A_tag_that_the_picture_does_not_need_does_no_harm(int compression, int type, ushort tag, long[] values)
+    {
+        bool fax = compression is 3 or 4;
+        TiffPart Part() => Packed(compression, fax ? 1 : 8, fax ? 1 : 3, fax ? White : Rgb);
+        byte[] expected = fax ? Grey(Enumerable.Range(0, 480).Select(i => (byte)(i / 5 % 2 == 1 ? 0 : 255))) : [.. Smooth(24, 20, 3).Select(s => (byte)s)];
+        DecodedImage plain = Decode(TiffFiles.Build(Part()));
+        if (compression == 7) Assert.InRange(expected.Zip(plain.Pixels, (e, a) => Math.Abs(e - a)).Max(), 0, 12);
+        else Assert.Equal(expected, plain.Pixels);
+
+        TiffPart part = Part();
+        if (tag == 273) part = part.With([1, 2, 3, 4]); // one strip more than the picture needs
+        else part.Set(tag, (ushort)type, values);
+        TaggedInputTests.AssertSame(plain, Decode(TiffFiles.Build(part)));
+        Assert.Empty(_notes);
+    }
+
+    [Fact]
+    public void A_predictor_of_another_type_is_still_used()
+    {
+        // 10, and then the differences; as codes of old-style LZW a file by hand would be long, so Deflate.
+        using var packed = new MemoryStream();
+        using (var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Compress, leaveOpen: true)) zlib.Write([10, 5, 5, 250]);
+        TiffPart part = TiffPart.Picture(4, 1, 8, 1, Black, packed.ToArray()).Set(259, Short, 8).Set(317, Long, 2);
+        Assert.Equal(Grey([10, 15, 20, 14]), Decode(TiffFiles.Build(part)).Pixels);
+    }
+
+    [Fact]
+    public void Wrong_numbers_that_do_not_matter_are_put_right()
+    {
+        TiffPart Part() => TiffPart.Picture(3, 2, 8, 1, Black, [1, 2, 3, 4, 5, 6]);
+        byte[] expected = Grey([1, 2, 3, 4, 5, 6]);
+        Assert.Equal(expected, Decode(TiffFiles.Build(Part().Set(279, Long, 1_000_000))).Pixels); // the size of its data
+        Assert.Equal(expected, Decode(TiffFiles.Build(Part().Set(278, Long, 0))).Pixels); // rows per strip
+        AssertRefused(TiffFiles.Build(Part().Set(279, Long, 5)), Damaged);
+
+        // No number of samples, but three depths.
+        TiffPart rgb = TiffPart.Picture(2, 1, 8, 3, Rgb, [1, 2, 3, 4, 5, 6]).Set(277, Short);
+        Assert.Equal([1, 2, 3, 4, 5, 6], Decode(TiffFiles.Build(rgb)).Pixels);
+        AssertRefused(TiffFiles.Build(rgb.Set(258, Short, 8, 8, 16)), "different depths");
+    }
+
+    [Fact]
+    public void A_packbits_run_past_the_end_of_the_strip_is_cut()
+    {
+        TiffPart Part(params byte[] data) => TiffPart.Picture(4, 1, 8, 1, Black, data).Set(259, Short, 32773);
+        Assert.Equal(Grey([7, 7, 7, 7]), Decode(TiffFiles.Build(Part(0xFB, 7))).Pixels); // six times 7
+        Assert.Equal(Grey([1, 2, 3, 4]), Decode(TiffFiles.Build(Part(5, 1, 2, 3, 4, 5, 6))).Pixels);
+        AssertRefused(TiffFiles.Build(Part(0xFE, 7)), Damaged); // three times 7
+
+        // A strip that is unpacked in pieces, with runs that go over the ends of rows and pieces.
+        const int width = 5000, height = 4000;
+        byte[] runs = [.. Enumerable.Range(0, width * height / 125).SelectMany(i => (byte[])[0x84, (byte)i])];
+        DecodedImage large = Decode(TiffFiles.Build(TiffPart.Picture(width, height, 8, 1, Black, [1, 0, 0, .. runs]).Set(259, Short, 32773)));
+        Assert.True(Enumerable.Range(2, width * height - 2).All(i => large.Pixels[i * 3] == (byte)((i - 2) / 125)));
+    }
 
     [Fact]
     public void A_tif_that_is_no_tiff_always_gives_the_same_error()
@@ -778,7 +995,7 @@ public sealed class DamagedTiffTests : IDisposable
     private static byte[] File(string kind)
     {
         const int width = 24, height = 20;
-        ushort[] Smooth(int channels, int max) => [.. Enumerable.Range(0, width * height * channels).Select(i => (ushort)(i / channels / 3 % max))];
+        ushort[] Smooth(int channels, int max) => [.. Enumerable.Range(0, width * height * channels).Select(i => (ushort)(i / channels * (i / channels) / 500 % max))];
         byte[] Make(Compression compression, int channels, int bits, Photometric photometric, int tile = 0, string mode = "w", Action<Tiff>? more = null) =>
             TiffFiles.Compressed(width, height, channels, bits, Smooth(channels, 1 << Math.Min(bits, 8)), compression, photometric, false, tile, 8, mode, more: more);
         return kind switch
@@ -831,25 +1048,45 @@ public sealed class DamagedTiffTests : IDisposable
     {
         // The size of the last strip or tile becomes smaller, as if a program had stopped writing.
         byte[] file = File(kind);
-        using (var tiff = Tiff.ClientOpen("test", "r", new MemoryStream(file), new TiffStream()))
+        DecodedImage whole = Try(file)!;
+        Span<byte> entry = LastSize(file);
+        bool big = file[0] == 'M';
+        int size = big ? BinaryPrimitives.ReadInt32BigEndian(entry) : BinaryPrimitives.ReadInt32LittleEndian(entry);
+        Assert.InRange(size, 9, file.Length);
+        int kept = 0;
+        for (int cut = 1; cut < size; cut++)
         {
-            bool tiled = tiff.IsTiled();
-            int units = tiled ? tiff.NumberOfTiles() : tiff.NumberOfStrips(), size = (int)tiff.RawStripSize(units - 1);
-            byte[] entry = [(byte)(tiled ? 69 : 23), 1];
-            Assert.True(size > 8);
-            int changed = 0;
-            for (int at = 0; at + 4 <= file.Length; at++)
-            {
-                if (BitConverter.ToInt32(file, at) != size || at < file.Length / 3) continue;
-                byte[] cut = [.. file];
-                BitConverter.GetBytes(size / 2).CopyTo(cut, at);
-                if (Try(cut) is null) changed++;
-            }
-
-            if (kind != "deflate") Assert.True(changed > 0, $"{entry[0]}: no entry changed"); // "deflate" is big-endian
+            if (big) BinaryPrimitives.WriteInt32BigEndian(entry, cut);
+            else BinaryPrimitives.WriteInt32LittleEndian(entry, cut);
+            if (Try(file) is not { } image) continue;
+            // Only what comes after the samples, such as a code for the end or a checksum, can be missing.
+            TaggedInputTests.AssertSame(whole, image);
+            Assert.InRange(cut, size - 8, size);
+            kept++;
         }
 
+        Assert.InRange(kept, 0, 8);
         Assert.Empty(_console.ToString());
+    }
+
+    /// <summary>The number in the file with the size of the last strip or tile. LibTiff.NET writes LONGs.</summary>
+    private static Span<byte> LastSize(byte[] file)
+    {
+        bool big = file[0] == 'M', bigTiff = file[2] == 43;
+        int slot = bigTiff ? 8 : 4, entrySize = 4 + 2 * slot;
+        int ifd = At(bigTiff ? 8 : 4), entries = big ? file[ifd] << 8 | file[ifd + 1] : file[ifd] | file[ifd + 1] << 8;
+        for (int i = 0; i < entries; i++)
+        {
+            int at = ifd + (bigTiff ? 8 : 2) + i * entrySize, tag = big ? file[at] << 8 | file[at + 1] : file[at] | file[at + 1] << 8;
+            if (tag is not (279 or 325)) continue;
+            int count = At(at + 4), type = file[at + (big ? 3 : 2)], width = type == TiffPart.Long8 ? 8 : 4;
+            Assert.True(type is TiffPart.Long or TiffPart.Long8);
+            return file.AsSpan((count * width > slot ? At(at + 4 + slot) : at + 4 + slot) + (count - 1) * width, 4);
+        }
+
+        throw new InvalidOperationException("no sizes");
+
+        int At(int at) => big ? BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(at)) : BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(at));
     }
 
     [Theory, MemberData(nameof(Kinds))]
@@ -889,5 +1126,46 @@ public sealed class DamagedTiffTests : IDisposable
         Try(File("lzw"));
         Assert.Null(Tiff.ClientOpen("other", "r", new MemoryStream(new byte[20]), new TiffStream()));
         Assert.Contains("other", _console.ToString());
+    }
+
+    private sealed class HostHandler(TiffErrorHandler? next) : TiffErrorHandler
+    {
+        public override void ErrorHandler(Tiff tif, string method, string format, params object[] args) => next?.ErrorHandler(tif, method, format, args);
+        public override void WarningHandler(Tiff tif, string method, string format, params object[] args) => next?.WarningHandler(tif, method, format, args);
+        public override void ErrorHandlerExt(Tiff tif, object clientData, string method, string format, params object[] args) { }
+        public override void WarningHandlerExt(Tiff tif, object clientData, string method, string format, params object[] args) { }
+    }
+
+    // This class runs alone, so no other test sees the handlers.
+    [Fact]
+    public void Without_its_messages_nothing_compressed_is_read()
+    {
+        byte[] good = File("lzw"), cut = File("lzw"), stored = File("none");
+        Span<byte> size = LastSize(cut);
+        BinaryPrimitives.WriteInt32LittleEndian(size, BinaryPrimitives.ReadInt32LittleEndian(size) / 2);
+        DecodedImage expected = Try(good)!; // mige's handler is in place now
+        TiffErrorHandler mige = Tiff.SetErrorHandler(new HostHandler(null));
+        try
+        {
+            foreach (byte[] file in new[] { good, cut })
+            {
+                var ex = Assert.Throws<MigeConversionException>(() => new TiffImageDecoder().Decode(new MemoryStream(file)));
+                Assert.Contains("error handler of LibTiff.NET", ex.Message);
+            }
+
+            Assert.NotNull(Try(stored)); // the library is not used for it
+
+            // One that passes them on does no harm.
+            Tiff.SetErrorHandler(new HostHandler(mige));
+            TaggedInputTests.AssertSame(expected, Try(good)!);
+            Assert.Null(Try(cut));
+        }
+        finally
+        {
+            Tiff.SetErrorHandler(mige);
+        }
+
+        TaggedInputTests.AssertSame(expected, Try(good)!);
+        Assert.Empty(_console.ToString());
     }
 }
