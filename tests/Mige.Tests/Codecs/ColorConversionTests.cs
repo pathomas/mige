@@ -124,6 +124,16 @@ public class ColorConversionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void An_image_whose_profile_is_not_used_says_that_there_is_a_note()
+    {
+        var image = new DecodedImage(1, 1, [60, 160, 70]);
+        var notes = new List<string>();
+        Assert.True(ColorConversion.FromIcc(image, [1, 2, 3], RgbColorSpace.DisplayP3, notes.Add).ColorSpaceNoted);
+        Assert.Single(notes);
+        Assert.False(ColorConversion.FromTagged(image, null, RgbColorSpace.DisplayP3, NoNote).ColorSpaceNoted);
+    }
+
+    [Fact]
     public void Without_a_profile_another_wanted_space_is_converted_from_sRGB()
     {
         var image = new DecodedImage(1, 1, [60, 160, 70]);

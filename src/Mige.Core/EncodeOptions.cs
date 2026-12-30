@@ -18,4 +18,9 @@ namespace Mige.Core;
 /// 16. <see cref="ImageConverter"/> also asks the decoder for this depth. An
 /// encoder writes the depth of the image it is given, not this one.
 /// </param>
-public sealed record EncodeOptions(int Quality = 90, bool Lossless = false, int BitDepth = 8);
+/// <param name="ColorSpace">
+/// The colour space of the output, or null for that of the source. <see cref="ImageConverter"/> asks the decoder for
+/// it. An encoder writes, and tags, the space of the image it is given, not this one.
+/// </param>
+public sealed record EncodeOptions(
+    int Quality = 90, bool Lossless = false, int BitDepth = 8, RgbColorSpace? ColorSpace = RgbColorSpace.Srgb);

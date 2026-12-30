@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Mige.Codecs.Common;
 using Mige.Core;
 
 namespace Mige.Codecs.LibRaw;
@@ -21,6 +22,7 @@ namespace Mige.Codecs.LibRaw;
 /// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by <c>dcraw_emu -w -Z &lt;out.ppm&gt;</c>
 /// (camera white balance, default sRGB/gamma rendering, 8-bit output, or 16-bit
 /// with <c>-6</c>), and the resulting binary PPM (P6) is parsed directly into RGB.
+/// Another colour space is converted from that sRGB.
 ///
 /// <para>Deliberately does <b>not</b> claim <c>.dng</c>/<c>.tif</c>/<c>.tiff</c>
 /// — those stay with <see cref="Mige.Codecs.Dng.DngImageDecoder"/>. LibRaw can
@@ -85,7 +87,9 @@ public sealed class LibRawImageDecoder : IImageDecoder
             }
 
             RunDcrawEmu(dcrawEmu, source ?? copyPath, ppmPath, context.BitDepth);
-            return ReadPpm(ppmPath, context.BitDepth);
+            // Always sRGB, so another space holds no more colours. sRGB itself keeps its numbers.
+            return ColorConversion.Convert(
+                ReadPpm(ppmPath, context.BitDepth), ColorConversion.Skia(RgbColorSpace.Srgb), context.ColorSpace ?? RgbColorSpace.Srgb);
         }
         finally
         {

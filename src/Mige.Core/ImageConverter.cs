@@ -26,7 +26,8 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
     /// <param name="options">Encode options, or defaults if null.</param>
     /// <param name="diagnostics">
     /// Optional sink for non-fatal notes, such as a source that decodes to
-    /// fewer bits than <see cref="EncodeOptions.BitDepth"/> asks for. Called on
+    /// fewer bits than <see cref="EncodeOptions.BitDepth"/> asks for, or to
+    /// another colour space than <see cref="EncodeOptions.ColorSpace"/>. Called on
     /// the calling thread, once the output is written. It must not throw: that
     /// would report a finished conversion as failed.
     /// </param>
@@ -56,6 +57,7 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
 
         Write(decoded, decoder, encoder, inputPath, outputPath, options);
         if (decoded.BitDepth < options.BitDepth) diagnostics?.Invoke(DepthNote(inputPath));
+        if (IsInUnnotedSpace(decoded, options)) diagnostics?.Invoke(SpaceNote(inputPath, options, [decoded.ColorSpace], 1));
 
         return Math.Min(decoded.BitDepth, encoder.MaxBitDepth);
     }
@@ -95,6 +97,7 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
 
         string[] paths = [outputPath];
         int written = 0, shallow = 0;
+        var otherSpaces = new List<RgbColorSpace>();
         DecodedImage? only = null;
         using (var input = File.OpenRead(inputPath))
         {
@@ -130,6 +133,7 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
             diagnostics?.Invoke(shallow == written ? DepthNote(inputPath)
                 : $"{Path.GetFileName(inputPath)}: {shallow} of {written} images decoded at 8 bits, so their output is 8-bit");
         }
+        if (otherSpaces.Count > 0) diagnostics?.Invoke(SpaceNote(inputPath, options, otherSpaces, written));
 
         return paths;
 
@@ -182,14 +186,28 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
             Write(image, decoder, encoder, inputPath, paths[written], options);
             written++;
             if (image.BitDepth < options.BitDepth) shallow++;
+            if (IsInUnnotedSpace(image, options)) otherSpaces.Add(image.ColorSpace);
         }
     }
 
     private static DecodeContext Context(string inputPath, EncodeOptions options) =>
-        new(Path.GetFullPath(inputPath), options.BitDepth);
+        new(Path.GetFullPath(inputPath), options.BitDepth, options.ColorSpace);
 
     private static string DepthNote(string inputPath) =>
         $"{Path.GetFileName(inputPath)}: decoded at 8 bits, so the output is 8-bit";
+
+    private static bool IsInUnnotedSpace(DecodedImage image, EncodeOptions options) =>
+        options.ColorSpace is { } wanted && image.ColorSpace != wanted && !image.ColorSpaceNoted;
+
+    /// <param name="spaces">The spaces of the images that are not in the one asked for.</param>
+    /// <param name="written">The number of all images.</param>
+    private static string SpaceNote(string inputPath, EncodeOptions options, List<RgbColorSpace> spaces, int written)
+    {
+        string wanted = options.ColorSpace!.Value.DisplayName(), given = string.Join(" or ", spaces.Distinct().Select(space => space.DisplayName()));
+        return $"{Path.GetFileName(inputPath)}: " + (spaces.Count == written
+            ? $"not converted to {wanted}, so the output is in {given}"
+            : $"{spaces.Count} of {written} images not converted to {wanted}, so their output is in {given}");
+    }
 
     /// <summary>Finds the decoder and the encoder, and checks all that can be checked before decoding.</summary>
     private (IImageDecoder Decoder, IImageEncoder Encoder) Resolve(

@@ -103,7 +103,7 @@ Mige.Codecs.Common     — IImageDecoder for jpg/png/webp/bmp/gif + IImageEncode
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
-Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--all-images] [--gpu <mode>]`
+Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--color-space <space>] [--all-images] [--gpu <mode>]`
 ```
 
 ### `Mige.Core`
@@ -112,23 +112,28 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
   encoder: `Width`, `Height`, and an interleaved R/G/B, row-major pixel buffer
   at one of two depths. `BitDepth` says which: 8 (`Pixels`, a `byte[]`) or 16
   (`Pixels16`, a `ushort[]`). Reading the buffer of the other depth throws, so
-  no code narrows an image unnoticed.
+  no code narrows an image unnoticed. `ColorSpace` says what the numbers mean:
+  sRGB (the default), Display P3, Adobe RGB, ProPhoto RGB or Rec.2020.
 - **`IImageDecoder`** — `CanDecode(string path)` / `CanDecode(ReadOnlySpan<byte> header)`
   for extension + magic-byte matching, and `Decode(Stream) → DecodedImage`.
   `Decode(Stream, DecodeContext)` also gets the source path and the bit depth
-  asked for; a decoder that cannot give 16 bits returns an 8-bit image.
+  and colour space asked for; a decoder that cannot give 16 bits returns an
+  8-bit image, and one that cannot give the colour space says in the image which
+  one it has.
 - **`IImageEncoder`** — `CanEncode(string format)` and
   `Encode(DecodedImage, EncodeOptions) → byte[]`, plus `MaxBitDepth`, the most
   bits per channel it can write (8 unless it says otherwise). An encoder with
   more than 8 must accept 16-bit images; it writes the depth of the image it is
-  given, up to its limit.
+  given, up to its limit, and tags an image that is not sRGB with its colour
+  space.
 - **`DecoderRegistry`** / **`EncoderRegistry`** — mutable registries
   (`Register(...)`) that hosts populate at startup; `Resolve(...)` picks a
   decoder by extension (falling back to TIFF/DNG magic-byte sniffing for
   ambiguous/extension-less files) or an encoder by format string.
 - **`ImageConverter`** — the single orchestration entry point: resolves a
   decoder and encoder from the registries, decodes, encodes, writes the file.
-  `EncodeOptions.BitDepth` (8 by default, or 16) is passed to the decoder.
+  `EncodeOptions.BitDepth` (8 by default, or 16) and `EncodeOptions.ColorSpace`
+  (sRGB by default; null for that of the source) are passed to the decoder.
   Throws `MigeConversionException` with a clear message when no decoder/
   encoder is registered for a given input/output. `Convert` returns the bits
   per channel written. `ConvertAll` converts every image of a file whose
@@ -136,7 +141,7 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
   returns the paths written.
 - **Diagnostics:** `ImageConverter`, `BatchConverter` and `BenchmarkRunner`
   take an optional callback for non-fatal notes, such as a source that decodes
-  to fewer bits than asked for. It must not throw, and must be thread-safe:
+  to fewer bits than asked for, or to another colour space. It must not throw, and must be thread-safe:
   `BatchConverter` calls it from several threads at once.
 
 ### `Mige.Codecs.Dng`
@@ -157,10 +162,22 @@ the Orientation tag or its XMP fallback).
 
 When 16 bits are asked for, the post-render steps work on 16-bit samples too.
 
+Another colour space than sRGB is rendered directly, not converted from sRGB, so
+it keeps colours that sRGB cannot hold. dngSharp gives every space the curve of
+sRGB, which is right for Display P3. For Adobe RGB, ProPhoto RGB and Rec.2020
+Mige renders at 16 bits, and puts the curve of the space in after the post-render
+steps, also when 8 bits are asked for.
+
 Output matches native `dng_validate` within 1 code (8-bit) on the 31 golden
 samples (14 DNG SDK sample files, 17 synthetic), on both CPU and GPU, except
-`24_synthetic_triple_illuminant` (within 4). As in native, a file with an HDR profile
-renders to linear light clipped to 0–1.
+`24_synthetic_triple_illuminant` (within 4). A file whose own camera profile is
+an HDR one is different on purpose: native writes linear light clipped to 0–1,
+which looks dark. Mige renders it as a normal SDR picture, on the CPU. When it
+holds values above white, tones up to 80% of white (in linear light) keep their
+value, those above are rolled off softly, and the brightest value becomes white.
+The note is
+`HDR profile: rendered as SDR, highlights above white rolled off`. This is
+checked on synthetic files only, since no real one was available.
 
 dngSharp's warnings (a transparency or semantic mask it had to skip) and
 GPU fallbacks are passed to an optional diagnostics callback; the CLI
@@ -201,7 +218,8 @@ repo to nuget.org.
 decoders never compete for the same file. It decodes via
 [LibRaw](https://www.libraw.org/)'s `dcraw_emu` sample tool, a near-complete
 `dcraw` emulator that reads hundreds of RAW formats and demosaics/renders them
-to sRGB.
+to sRGB. Another colour space is converted from that sRGB, so it holds no more
+colours.
 
 The repo holds no LibRaw source or binary; a release archive carries
 `dcraw_emu` as a separate program. See **"Getting LibRaw"** below for how it is
@@ -275,7 +293,9 @@ sample tool. `heif-dec` only writes PNG output, so the pipeline is: input file
 `heif-dec --png-compression-level 0 <in> <out.png>` → PNG bytes →
 `Mige.Codecs.Common.SkiaImageReader.Decode` (a small shared helper) → RGB
 `DecodedImage`. `heif-dec` turns the image as the file says, so an EXIF
-orientation is not applied a second time.
+orientation is not applied a second time. It does not pass on every colour tag,
+so mige reads the colour boxes (`colr`, an ICC profile or `nclx` codes) of each
+image from the HEIC itself; see [Colour space](#colour-space).
 
 Of a file over 8 bits, `heif-dec` writes a 16-bit PNG, with the samples shifted up
 to 16 bits: white in a 10-bit file is 65472, not 65535. With `--bit-depth 16`
@@ -385,7 +405,8 @@ decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's
 A JPEG or WebP with an EXIF orientation (a photo taken with the phone turned) is
 turned or mirrored upright, so the output's width and height can be swapped
 against the stored ones. The output carries no EXIF data. An orientation in a
-PNG (rare) is not applied, because SkiaSharp does not report it.
+PNG (rare) is not applied, because SkiaSharp does not report it. A colour
+profile is used, see [Colour space](#colour-space).
 
 Also includes `TiffImageEncoder`, a hand-written baseline/uncompressed TIFF
 6.0 writer for the `"tif"`/`"tiff"` output formats — **not** SkiaSharp-based,
@@ -416,7 +437,8 @@ source, and where
 the application, `PATH`, then `tools\jpegli\<rid>\` in a folder above
 it; see **Install**).
 `DecodedImage`'s RGB24 buffer is written to a temporary PPM (P6) file — one
-of `cjpegli`'s supported inputs — `cjpegli --quality=<N>` is run on it, and
+of `cjpegli`'s supported inputs — `cjpegli --quality=<N>` is run on it (with
+`-x icc_pathname=<file>` for an image that is not sRGB), and
 the resulting JPEG bytes are read back and the temp files cleaned up.
 Encoding fails with a clear `JpegliNotAvailableException` if `cjpegli` can't
 be found or exits non-zero.
@@ -462,7 +484,8 @@ Requires `git`, `cmake` on PATH, and — on Windows — Visual Studio with the
 [libjxl](https://github.com/libjxl/libjxl)'s `cjxl` command-line encoder.
 `DecodedImage`'s buffer is written to a temporary binary PPM (P6; a 16-bit
 image with maxval 65535), which `cjxl` accepts, then
-`cjxl -q <N> <in>.ppm <out>.jxl` is run. The
+`cjxl -q <N> <in>.ppm <out>.jxl` is run (with `-x color_space=DisplayP3` or
+`-x icc_pathname=<file>` for an image that is not sRGB). The
 resulting JXL bytes are read back and the temp files cleaned up;
 `EncodeOptions.Quality` maps to cjxl's 1–100 quality scale, where 100 is
 lossless.
@@ -500,7 +523,8 @@ run on it (`EncodeOptions.Quality`, 0–100, maps directly onto avifenc's own
 0–100 quality scale; 100 is the highest quality, but not lossless, because the
 RGB to YUV conversion rounds, at 8 bits too), and the resulting AVIF bytes are
 read back and the temp files cleaned up. For a 16-bit image the PNG has 16 bits
-and `--depth 12` is added, 12 being the most AVIF holds.
+and `--depth 12` is added, 12 being the most AVIF holds. An image that is not
+sRGB adds `--cicp` or `--icc <file>`.
 
 The repo holds no libavif source or binary; a release archive carries
 `avifenc` as a separate program. See **"Getting AVIF support"** below for how it
@@ -579,14 +603,15 @@ Windows only; Mige does not wait for them on any system.) The
 ### `Mige.Cli`
 
 ```
-mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--all-images]
+mige <input> <output> [--format <fmt>] [--bit-depth 8|16]
+     [--color-space srgb|p3|adobergb|prophoto|rec2020|source] [--all-images]
      [--gpu auto|cuda|opencl|off] [--xmp-develop] [--exposure <stops>]
      [--recover-highlights] [--linear-negative-exposure] [--set Name=value]...
      [--look-dir <dir>]...
 mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]
-     [--all-images] [--gpu <mode>] [render options]
+     [--color-space <space>] [--all-images] [--gpu <mode>] [render options]
 mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]
-     [--gpu <mode>] [render options]
+     [--color-space <space>] [--gpu <mode>] [render options]
 mige --version
 ```
 
@@ -595,6 +620,8 @@ jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at start
 then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension.
 `--bit-depth 16` keeps more than 8 bits per channel; see **Bit depth** below.
+`--color-space` chooses the colour space of the output; see **Colour space**
+below.
 `--gpu` (every mode, default `auto`) picks where DNG colour rendering runs:
 `auto` tries CUDA then OpenCL and otherwise uses the CPU, `off` is CPU only.
 The Camera Raw options are described under **Camera Raw settings**.
@@ -639,7 +666,9 @@ colour-render time on the CPU and on the GPU and the speed-up (CPU time over
 GPU time). Both render the same prepared file with the settings of the
 conversion, and only that call is timed: the GPU time includes copying the
 image to the device and back, and neither includes decode (`Prepare`),
-rotation, post steps or encoding. Each figure is the median of 3 renders after
+rotation, post steps or encoding. With `--color-space` the render goes into that
+space, with the change to its curve, and the render of an HDR profile includes
+the roll-off. Each figure is the median of 3 renders after
 untimed ones for at least 1 second (device start-up, kernel compilation, the
 JIT), so a DNG costs one more `Prepare` and, on each side (CPU and GPU), about
 1 second plus up to 4 renders. Without a time the cell is a dash with the reason:
@@ -650,6 +679,56 @@ render that fell back to the CPU is never shown as a GPU time. The table is
 left out when no input is a DNG. With `--bit-depth 16` both times are those of
 the 16-bit render, and the first table has a `Bits` column with the depth of
 each file written (8 for an 8-bit source).
+
+#### Colour space
+
+`--color-space <space>` (every mode, once, matched in any case) sets the colour
+space of the output:
+
+| `<space>` | Output |
+|---|---|
+| `srgb` (default) | sRGB, without a tag |
+| `p3` | Display P3, for screens that show more than sRGB |
+| `adobergb` | Adobe RGB (1998) |
+| `prophoto` | ProPhoto RGB (ROMM) |
+| `rec2020` | Rec.2020, with its own SDR curve |
+| `source` | the space of the input when it is one of these five, else sRGB with a note; sRGB for DNG and camera RAW |
+
+- **By default everything becomes sRGB.** A JPEG, PNG, WebP or HEIC with a colour
+  profile, such as most iPhone photos (Display P3), is converted, so its colours
+  look right everywhere; colours outside sRGB are clipped. A file without a
+  profile is taken as sRGB, and it and a file tagged as sRGB keep their numbers.
+- **sRGB output has no tag:** programs take a file without one as sRGB. Output in
+  any other space always has one:
+
+  | Format | Tag |
+  |---|---|
+  | `jpg`, `png`, `webp`, `tiff`, `jpegli` | an ICC profile |
+  | `avif` | codes (CICP) for `p3` and `rec2020`, an ICC profile for the others |
+  | `jxl` | codes for `p3`, an ICC profile for the others; `cjxl` itself turns that of `adobergb` and `rec2020` into codes in a lossy file |
+
+  Some viewers read the code for Rec.2020's curve as gamma 2.4, so the dark tones
+  of a Rec.2020 AVIF or lossy JPEG XL can look a little different in them.
+- **A profile that cannot be used never stops a conversion.** The numbers are kept
+  as they are, as sRGB, also with another `--color-space`, and a note names the
+  file and the reason: a damaged profile, a CMYK one, an HDR one (PQ or HLG), or
+  one with tables instead of a matrix and a curve.
+- **Not seen:** Adobe RGB that a camera names only in the EXIF data of a JPEG, a
+  profile in a BMP or GIF, and colour that a HEIC names only inside its video
+  stream, not in a colour box. Such files are taken as sRGB.
+- **DNGs are rendered straight into the space**, so they can use all its colours.
+  **Camera RAW is not:** `dcraw_emu` gives sRGB, which is then converted, so the
+  file holds no more colours than sRGB.
+- **`prophoto` and `rec2020` need 16 bits.** Their steps at 8 bits are so wide that
+  smooth areas can show bands. It works, with one note per run that recommends
+  `--bit-depth 16`.
+- **Some Camera Raw settings look different in a wide space**, because they were
+  fitted for sRGB. A note names them: the red, green and blue point curves in
+  every space but sRGB, `Dehaze` in Adobe RGB, ProPhoto RGB and Rec.2020, and
+  colour grading in ProPhoto RGB.
+- **There is no HDR output.** A DNG with an HDR camera profile, and an HDR edit of
+  Lightroom (`HDREditMode`), are rendered as SDR in every space; no file is
+  written with a PQ or HLG curve.
 
 #### Bit depth
 
@@ -667,7 +746,8 @@ as many as the format holds, up to 16:
   bits in Mige, and so is an interlaced 16-bit PNG. It is still converted, to an
   8-bit file, with a note that names it. Camera RAW is rendered by `dcraw_emu`
   (`-6`), and its high bytes are the 8-bit render. Of a 16-bit PNG the samples
-  are kept as stored: alpha is dropped and a colour profile is ignored. A
+  are kept as stored, unless its colour profile calls for a conversion (at 16
+  bits too); alpha is dropped. A
   damaged one is an error, where at 8 bits a file that is cut off still gives
   the part that is there. A HEIC over 8 bits reaches Mige as such a PNG from
   `heif-dec`; this is untested with real files.
@@ -676,7 +756,8 @@ as many as the format holds, up to 16:
   1 code of 65535, and by up to 59 on photos with develop settings.
 - **`mige benchmark --bit-depth 16`** writes the formats that hold 8 bits at 8,
   with one note that lists them, and the others as in the table.
-- The colours are the same sRGB as at 8 bits; there is no wide gamut or HDR.
+- The colours are the same as at 8 bits; `--color-space` changes them, not the
+  depth.
 - Measured (`docs/16-bit-output-2026-12.md`): reduced to 8 bits, a render is
   within 1 code of the 8-bit one on the 31 golden samples. With strong develop
   settings the two differ more (mean about 1 code, at most 16), because the

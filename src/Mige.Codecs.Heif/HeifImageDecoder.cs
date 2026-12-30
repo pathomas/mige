@@ -223,7 +223,7 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
         var result = SkiaImageReader.Decode(pngStream, context, Note, applyOrientation, image =>
         {
             unknown = problem is not null;
-            return unknown ? image : ColorConversion.FromIcc(image, colour?.Icc, context.ColorSpace, Note);
+            return unknown ? image with { ColorSpaceNoted = true } : ColorConversion.FromIcc(image, colour?.Icc, context.ColorSpace, Note);
         });
         if (unknown && !noted)
         {

@@ -49,10 +49,10 @@
 - Produces: `static class IccProfile { static byte[] For(RgbColorSpace space); }`: deterministic bytes, D50 connection space, a description and a public-domain copyright text.
 - Produces: `static class ColorConversion { static SKColorSpace Skia(RgbColorSpace space); static DecodedImage Convert(DecodedImage image, SKColorSpace from, RgbColorSpace to); static DecodedImage FromTagged(DecodedImage image, SKColorSpace? tagged, RgbColorSpace? wanted, Action<string> note); }`. `FromTagged` holds the rules: no profile is sRGB; equal spaces keep the same array; `source` keeps one of the five, and converts any other to sRGB with a note.
 
-- [ ] **Step 1: Write the failing tests:** a colour chart (primaries, greys, skin tones, saturated greens) between every pair of spaces against matrices and curves worked out in the test, within 1 code at 8 bits and 16 codes at 16; out-of-gamut colours clip; P3 (60, 160, 70) becomes sRGB (0, 163, 55); equal spaces keep the array; Skia reads each generated profile and calls it equal to the space it is for; sizes 1x1 and wider than a parallel stripe.
-- [ ] **Step 2: Run them, see them fail.**
-- [ ] **Step 3: Implement.** Rows in parallel, a strip at a time, so that no second full copy with alpha is held.
-- [ ] **Step 4: Measure** 24 MP at 8 and 16 bits in Release (expected: well under a second); full suite; commit.
+- [x] **Step 1: Write the failing tests:** a colour chart (primaries, greys, skin tones, saturated greens) between every pair of spaces against matrices and curves worked out in the test, within 1 code at 8 bits and 16 codes at 16; out-of-gamut colours clip; P3 (60, 160, 70) becomes sRGB (0, 163, 55); equal spaces keep the array; Skia reads each generated profile and calls it equal to the space it is for; sizes 1x1 and wider than a parallel stripe.
+- [x] **Step 2: Run them, see them fail.**
+- [x] **Step 3: Implement.** Rows in parallel, a strip at a time, so that no second full copy with alpha is held.
+- [x] **Step 4: Measure** 24 MP at 8 and 16 bits in Release (expected: well under a second); full suite; commit.
 
 ### Task 2: Tagged JPEG, PNG and WebP inputs
 
@@ -64,10 +64,10 @@
 - Consumes: `ColorConversion.FromTagged`.
 - Produces: `CommonImageDecoder(Action<string>? diagnostics)` besides the parameterless constructor, registered with the diagnostics in `Program.RegisterBuiltIns`.
 
-- [ ] **Step 1: Write the failing tests:** each format with a P3, Adobe RGB and sRGB profile and without one; 8 and 16 bits; a 16-bit PNG with `iCCP`, `cICP` (P3 and PQ), `sRGB`, and `gAMA`/`cHRM`; precedence `cICP`, `iCCP`, `sRGB`, `gAMA`; unusable profiles (PQ, broken, CMYK) give a note and today's pixels; Review Focus 1 to 3; bytes of untagged and sRGB files as before. `gAMA` alone does nothing, as today.
-- [ ] **Step 2: Run them, see them fail.**
-- [ ] **Step 3: Implement.** 8-bit pixels are still read without a colour space and converted afterwards, so that the untagged path keeps its bytes.
-- [ ] **Step 4: Full suite; commit.**
+- [x] **Step 1: Write the failing tests:** each format with a P3, Adobe RGB and sRGB profile and without one; 8 and 16 bits; a 16-bit PNG with `iCCP`, `cICP` (P3 and PQ), `sRGB`, and `gAMA`/`cHRM`; precedence `cICP`, `iCCP`, `sRGB`, `gAMA`; unusable profiles (PQ, broken, CMYK) give a note and today's pixels; Review Focus 1 to 3; bytes of untagged and sRGB files as before. `gAMA` alone does nothing, as today.
+- [x] **Step 2: Run them, see them fail.**
+- [x] **Step 3: Implement.** 8-bit pixels are still read without a colour space and converted afterwards, so that the untagged path keeps its bytes.
+- [x] **Step 4: Full suite; commit.**
 
 ### Task 3: HEIC colour
 
@@ -76,10 +76,10 @@
 - Modify: `src/Mige.Codecs.Heif/HeifMainImage.cs` (share the box reading), `HeifImageDecoder.cs`
 - Test: `tests/Mige.Tests/Codecs/HeifColourTests.cs`, `tests/Mige.Tests/Support/HeifBoxes.cs`
 
-- [ ] **Step 1: Write the failing tests:** `colr` of type `prof`, `rICC` and `nclx` (P3, Rec.2020, sRGB codes, unspecified, PQ, HLG); a file with several images, main image and all images; a grid image; a file whose boxes cannot be read falls back to the profile in the PNG, else no conversion; a damaged box is never an error of its own; 8 and 16 bits; no second conversion when the PNG has a profile too.
-- [ ] **Step 2: Run them, see them fail.**
-- [ ] **Step 3: Implement.** For `--all-images`, heif-dec's order is the order of the items that are not hidden; when the counts do not agree, use the PNG's profile and add a note if there is none.
-- [ ] **Step 4: End to end** with the real tool on a P3 file made for the test run (outside the repo); full suite; commit.
+- [x] **Step 1: Write the failing tests:** `colr` of type `prof`, `rICC` and `nclx` (P3, Rec.2020, sRGB codes, unspecified, PQ, HLG); a file with several images, main image and all images; a grid image; a file whose boxes cannot be read falls back to the profile in the PNG, else no conversion; a damaged box is never an error of its own; 8 and 16 bits; no second conversion when the PNG has a profile too.
+- [x] **Step 2: Run them, see them fail.**
+- [x] **Step 3: Implement.** For `--all-images`, heif-dec's order is the order of the items that are not hidden; when the counts do not agree, use the PNG's profile and add a note if there is none.
+- [x] **Step 4: End to end** with the real tool on a P3 file made for the test run (outside the repo); full suite; commit.
 
 ### Task 4: Tagged outputs
 
@@ -89,10 +89,10 @@
 
 **Rules:** the encoder reads `DecodedImage.ColorSpace`. JPEG, PNG, WebP and TIFF (tag 34675) carry `IccProfile.For(space)`; jpegli and JPEG XL get it through `-x icc_pathname`, JPEG XL with `color_space=DisplayP3` for P3; AVIF gets `--cicp 12/13/6` for P3 and `9/1/6` for Rec.2020, and `--icc` for the other two. An intermediate PNG or PPM stays untagged. sRGB: no tag, today's bytes and arguments.
 
-- [ ] **Step 1: Write the failing tests:** each format and space: a second reader (Skia; for TIFF the test's own reader; for AVIF, JPEG XL and jpegli the real tool where present) finds the right space, and the pixels are not converted twice; sRGB bytes and arguments as before; the TIFF stays readable with an odd profile length; the temporary profile file is deleted, also after an error.
-- [ ] **Step 2: Run them, see them fail.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Full suite; commit.**
+- [x] **Step 1: Write the failing tests:** each format and space: a second reader (Skia; for TIFF the test's own reader; for AVIF, JPEG XL and jpegli the real tool where present) finds the right space, and the pixels are not converted twice; sRGB bytes and arguments as before; the TIFF stays readable with an odd profile length; the temporary profile file is deleted, also after an error.
+- [x] **Step 2: Run them, see them fail.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Full suite; commit.**
 
 ### Task 5: DNG in another space, and HDR profiles (#4)
 
@@ -102,10 +102,10 @@
 
 **Rules:** `RenderSettings.ColorSpace` is the wanted space, on the CPU and the GPU; for Adobe RGB, ProPhoto and Rec.2020 the curve is changed after the post steps (see Facts). A profile with `IsHdrOutput` is rendered with `RenderLinear` in linear light, values above a knee of 0.8 are rolled off smoothly so that the brightest value of the render (at least 1) reaches 1, keeping the ratio of R, G and B, and then encoded with the curve of the space, at both depths, with the note `HDR profile: rendered as SDR, highlights above white rolled off`. HSL, Saturation and Vibrance on such a profile get the note that is missing today.
 
-- [ ] **Step 1: Write the failing tests:** each space on a golden sample: converted back to sRGB with `ColorConversion` it agrees with the sRGB render within 2 codes on pixels inside sRGB; GPU against CPU as in the parity tests; 8 bits from 16 is rounded once; develop steps with a P3 output; a synthetic DNG with an HDR profile: mid grey keeps its sRGB value, no value is clipped below the brightest, neutral stays neutral, the note appears once; `DeviceMemoryLimit` still right for the 16-bit render.
-- [ ] **Step 2: Run them, see them fail.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Full suite and the Release speed tests; commit.**
+- [x] **Step 1: Write the failing tests:** each space on a golden sample: converted back to sRGB with `ColorConversion` it agrees with the sRGB render within 2 codes on pixels inside sRGB; GPU against CPU as in the parity tests; 8 bits from 16 is rounded once; develop steps with a P3 output; a synthetic DNG with an HDR profile: mid grey keeps its sRGB value, no value is clipped below the brightest, neutral stays neutral, the note appears once; `DeviceMemoryLimit` still right for the 16-bit render.
+- [x] **Step 2: Run them, see them fail.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Full suite and the Release speed tests; commit.**
 
 ### Task 6: The option, RAW and the documentation
 
@@ -116,8 +116,8 @@
 
 **Rules:** `--color-space srgb|p3|adobergb|prophoto|rec2020|source`, once, for single files, batch mode and `benchmark`. ProPhoto and Rec.2020 at 8 bits print one note per run that recommends `--bit-depth 16`. A decoder that answers in another space than asked gets a note from `ImageConverter`, as for the bit depth.
 
-- [ ] **Step 1: Write the failing tests** through `Program.RunAsync` with fake codecs: each value reaches the decoder; unknown value and repetition are usage errors; the notes; batch and benchmark; combined with `--all-images` and `--bit-depth`.
-- [ ] **Step 2: Run them, see them fail.**
-- [ ] **Step 3: Implement; documentation.**
-- [ ] **Step 4: End to end** with the real tools: a P3 JPEG, a P3 PNG at 16 bits, a HEIC and a DNG to every format in sRGB and P3, and check the numbers of a known patch.
-- [ ] **Step 5: Full suite; tick #3, #4, #24 in TODO.md and the open-issues plan; commit.**
+- [x] **Step 1: Write the failing tests** through `Program.RunAsync` with fake codecs: each value reaches the decoder; unknown value and repetition are usage errors; the notes; batch and benchmark; combined with `--all-images` and `--bit-depth`.
+- [x] **Step 2: Run them, see them fail.**
+- [x] **Step 3: Implement; documentation.**
+- [x] **Step 4: End to end** with the real tools: a P3 JPEG, a P3 PNG at 16 bits, a HEIC and a DNG to every format in sRGB and P3, and check the numbers of a known patch.
+- [x] **Step 5: Full suite; tick #3, #4, #24 in TODO.md and the open-issues plan; commit.**

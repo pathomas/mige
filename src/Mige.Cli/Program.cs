@@ -16,8 +16,9 @@ namespace Mige.Cli;
 
 /// <summary>
 /// mige — Multi-Image Converter. Usage:
-/// <c>mige &lt;input&gt; &lt;output&gt; [--format &lt;fmt&gt;] [--bit-depth 8|16] [--all-images]</c> for a single file, or
-/// <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt; [--jobs &lt;n&gt;] [--bit-depth 8|16] [--all-images]</c> to batch-convert
+/// <c>mige &lt;input&gt; &lt;output&gt; [--format &lt;fmt&gt;] [--bit-depth 8|16] [--color-space &lt;space&gt;] [--all-images]</c>
+/// for a single file, or <c>mige &lt;input-glob&gt; [output-dir] --format &lt;fmt&gt; [--jobs &lt;n&gt;] [--bit-depth 8|16]
+/// [--color-space &lt;space&gt;] [--all-images]</c> to batch-convert
 /// every file matching a wildcard.
 /// </summary>
 internal static class Program
@@ -90,6 +91,13 @@ internal static class Program
             return 2;
         }
 
+        if (!ColorSpaceOption.TryExtract(ref args, out RgbColorSpace? colorSpace, out string? colorSpaceError))
+        {
+            Console.Error.WriteLine($"error: {colorSpaceError}");
+            PrintUsage();
+            return 2;
+        }
+
         bool allImages = args.Contains("--all-images");
         args = [.. args.Where(arg => arg != "--all-images")];
 
@@ -102,7 +110,7 @@ internal static class Program
                 PrintUsage();
                 return 2;
             }
-            return RunBenchmark(args[1..], bitDepth, decoders, encoders, renderWarmUp);
+            return RunBenchmark(args[1..], bitDepth, colorSpace, decoders, encoders, renderWarmUp);
         }
 
         if (!TryParseArgs(args, out string input, out string? output, out string? format, out string? error))
@@ -128,8 +136,9 @@ internal static class Program
             return 2;
         }
         if (depthNote is not null) WriteNote(depthNote);
+        if (ColorSpaceOption.BandingNote(colorSpace, bitDepth, encoders) is { } bandingNote) WriteNote(bandingNote);
 
-        var options = new EncodeOptions(BitDepth: bitDepth);
+        var options = new EncodeOptions(BitDepth: bitDepth, ColorSpace: colorSpace);
         return IsWildcard(input)
             ? await RunBatchAsync(input, output, format, options, jobs ?? JobsOption.Default, allImages, new BatchConverter(decoders, encoders))
             : RunSingle(input, output, format, options, allImages, new ImageConverter(decoders, encoders));
@@ -271,7 +280,7 @@ internal static class Program
     }
 
     private static int RunBenchmark(
-        string[] args, int bitDepth, DecoderRegistry decoders, EncoderRegistry encoders, TimeSpan? renderWarmUp)
+        string[] args, int bitDepth, RgbColorSpace? colorSpace, DecoderRegistry decoders, EncoderRegistry encoders, TimeSpan? renderWarmUp)
     {
         if (!TryParseBenchmarkArgs(args, out List<string> patterns, out string? outputDirectory, out string? error))
         {
@@ -338,12 +347,13 @@ internal static class Program
         foreach (string token in formats)
         {
             bool holdsMore = BitDepthOption.Check(bitDepth, token, encoders, out _, out string? depthNote);
-            formatOptions[token] = new EncodeOptions(BitDepth: holdsMore ? bitDepth : 8);
+            formatOptions[token] = new EncodeOptions(BitDepth: holdsMore ? bitDepth : 8, ColorSpace: colorSpace);
             if (!holdsMore) shallow.Add(token);
             if (depthNote is not null) depthNotes.Add(depthNote);
         }
         if (shallow.Count > 0) WriteNote($"benchmarked at 8 bits, the most they hold: {string.Join(", ", shallow)}");
         depthNotes.ForEach(WriteNote);
+        if (ColorSpaceOption.BandingNote(colorSpace, bitDepth, encoders) is { } bandingNote) WriteNote(bandingNote);
 
         var items = new List<BenchmarkWorkItem>();
         var usedSubfolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -404,7 +414,8 @@ internal static class Program
             diagnostics: message => { if (noted.Add((items[completed].InputPath, message))) WriteNote(message); });
 
         stopwatch.Stop();
-        List<string[]> renderRows = RenderBenchmark.Rows(TimeRenders(inputFiles, bitDepth, decoders, renderWarmUp));
+        RgbColorSpace renderSpace = colorSpace ?? RgbColorSpace.Srgb; // as the DNG decoder takes it
+        List<string[]> renderRows = RenderBenchmark.Rows(TimeRenders(inputFiles, bitDepth, renderSpace, decoders, renderWarmUp));
 
         bool multipleInputs = inputFiles.Count > 1;
         PrintBenchmarkTable(results, multipleInputs, includeBitDepth: bitDepth > 8);
@@ -413,7 +424,8 @@ internal static class Program
         {
             Console.WriteLine();
             Console.WriteLine(
-                $"DNG colour render only{(bitDepth > 8 ? $" at {bitDepth} bits" : string.Empty)} (no decode, post steps or encoding): median of {RenderBenchmark.Repeats} " +
+                $"DNG colour render only{(bitDepth > 8 ? $" at {bitDepth} bits" : string.Empty)}" +
+                $"{(renderSpace != RgbColorSpace.Srgb ? $" in {renderSpace.DisplayName()}" : string.Empty)} (no decode, post steps or encoding): median of {RenderBenchmark.Repeats} " +
                 $"after {RenderBenchmark.WarmUp.TotalSeconds:0.#} s of warm-up");
             WriteTable(RenderBenchmark.Headers, renderRows);
         }
@@ -430,7 +442,7 @@ internal static class Program
 
     /// <summary>The CPU and GPU colour-render times of each input, measured under a status line.</summary>
     private static List<(string Input, RenderTimes Times)> TimeRenders(
-        List<string> inputFiles, int bitDepth, DecoderRegistry decoders, TimeSpan? warmUp)
+        List<string> inputFiles, int bitDepth, RgbColorSpace space, DecoderRegistry decoders, TimeSpan? warmUp)
     {
         var results = new List<(string, RenderTimes)>(inputFiles.Count);
         foreach (string inputFile in inputFiles)
@@ -442,7 +454,7 @@ internal static class Program
                 _progressLineActive = true;
             }
 
-            results.Add((Path.GetFileName(inputFile), RenderBenchmark.Measure(inputFile, decoders, WriteNote, warmUp, bitDepth)));
+            results.Add((Path.GetFileName(inputFile), RenderBenchmark.Measure(inputFile, decoders, WriteNote, warmUp, bitDepth, space)));
         }
 
         lock (ConsoleLock)
@@ -699,12 +711,12 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine();
-        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--bit-depth 8|16] [--all-images]");
-        Console.Error.WriteLine("            [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("usage: mige <input> <output> [--format <fmt>] [--bit-depth 8|16]");
+        Console.Error.WriteLine("            [--color-space <space>] [--all-images] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]");
-        Console.Error.WriteLine("            [--all-images] [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("            [--color-space <space>] [--all-images] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]");
-        Console.Error.WriteLine("            [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("            [--color-space <space>] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige --version");
         Console.Error.WriteLine("render options: [--xmp-develop] [--exposure <n>] [--recover-highlights]");
         Console.Error.WriteLine("       [--linear-negative-exposure] [--set <Name>=<value>]... [--look-dir <dir>]...");
@@ -723,6 +735,11 @@ internal static class Program
         Console.Error.WriteLine("                   tiff and jxl, and at most 12 bits in avif; other formats are");
         Console.Error.WriteLine("                   an error (benchmark writes them at 8).");
         Console.Error.WriteLine("                   Sources that decode to 8 bits give 8-bit files, with a note.");
+        Console.Error.WriteLine("  --color-space <space>       colours of the output: srgb (default), p3, adobergb,");
+        Console.Error.WriteLine("                   prophoto, rec2020, or source (that of the input; sRGB for DNG");
+        Console.Error.WriteLine("                   and camera RAW). Inputs with a colour profile are converted.");
+        Console.Error.WriteLine("                   Any output but sRGB is tagged with its space. For prophoto");
+        Console.Error.WriteLine("                   and rec2020, use --bit-depth 16.");
         Console.Error.WriteLine("  --all-images     convert every image of a HEIC that holds several, to numbered");
         Console.Error.WriteLine("                   files: out.jpg gives out-1.jpg, out-2.jpg, ... Without it, only");
         Console.Error.WriteLine("                   the main image is converted. A file with one image keeps the");

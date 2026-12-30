@@ -33,7 +33,8 @@ detail.
 - [x] Refit local Highlights/Shadows on more of the reference set: [#2](https://github.com/pathomas/mige/issues/2).
   M23, 116 files instead of 39: the 168 files with tone sliders go 5.3401 -> 5.3043, all 243
   4.5744 -> 4.5497.
-- [ ] HDR profiles render to linear light but 8-bit encoders treat it as sRGB: [#4](https://github.com/pathomas/mige/issues/4)
+- [x] HDR profiles render to linear light but 8-bit encoders treat it as sRGB: [#4](https://github.com/pathomas/mige/issues/4).
+  Rendered as SDR now, with what is above white rolled off (M22). Synthetic files only: no real one was available.
 - [x] Local Highlights/Shadows: halo near bright edges: [#5](https://github.com/pathomas/mige/issues/5).
   `Local.ToneEdgeWeight` 1: with the refit, on the synthetic edge, the peak goes from 10.0 to 2.8
   codes and its reach from 29 to 14 px (`Local.ToneBlend` 1: 15.2 to 3.7, 29 to 15). An image with many strong edges gains less.
@@ -187,8 +188,10 @@ items), which the 266-file reference set does not have.
   HEIC over 8 bits is tested with a stand-in for `heif-dec` only: no real file was available.
 - [x] HEIC with several images: [#30](https://github.com/pathomas/mige/issues/30).
   The main image is converted, with a note; `--all-images` converts them all.
-- [ ] Wide gamut / HDR output: colour space on `DecodedImage`, tagged AVIF and JXL: [#3](https://github.com/pathomas/mige/issues/3)
-- [ ] Add a `--color-space` option: [#24](https://github.com/pathomas/mige/issues/24)
+- [x] Wide gamut / HDR output: colour space on `DecodedImage`, tagged AVIF and JXL: [#3](https://github.com/pathomas/mige/issues/3).
+  M22: profiles of JPEG, PNG, WebP and HEIC input are used, and every output but sRGB is tagged. PQ or HLG
+  output is left out (user decision, 2026-12-29): there is no Camera Raw HDR export to compare it with.
+- [x] Add a `--color-space` option: [#24](https://github.com/pathomas/mige/issues/24)
 - [x] **Pass a `DngHost`** (threads, allocation) so batch conversion can bound
   parallelism. Measured, not done: with four conversions at once, 4 or 8
   threads each gained at most 5% and lost up to 28%, with no clearly lower
@@ -251,7 +254,7 @@ ignore").
   auto|cuda|opencl|off` (default `auto`), GPU-vs-CPU parity tests.
 - **CLI options:** `--exposure`, `--recover-highlights`,
   `--linear-negative-exposure`, `--xmp-develop`, `--set`, `--look-dir`,
-  `--jobs`, `--bit-depth`.
+  `--jobs`, `--bit-depth`, `--color-space`, `--all-images`.
 - **Camera Raw develop (M2–M11):** every slider in the table below is applied,
   with "never silently ignore" reporting closed over the 266 reference DNGs
   (`CameraRawClosureTests`). Fitted so far: tone (M4, refitted in M11 Parts B,

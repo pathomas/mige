@@ -12,10 +12,10 @@
 |---|---|---|---|
 | – | **M20 Release polish**: done (`4b1db20`, draft run 52487517493) | leftovers of M19 (R1 to R8) | – |
 | – | Tag `v0.1.0`: pushed 2026-12-29 at the user's word, with M21 and M24 in it | #38, #39 | nothing |
-| 2 | [**M21 16-bit input**](2026-12-29-m21-16-bit-input.md) | #22, #23 | nothing |
-| 3 | [**M22 Colour space and HDR output**](../specs/2026-12-29-colour-space-design.md) | #3, #4, #24, N1 | nothing: approved 2026-12-29, [plan](2026-12-29-m22-colour-space.md) |
+| – | [**M21 16-bit input**](2026-12-29-m21-16-bit-input.md): done | #22, #23 | – |
+| – | [**M22 Colour space**](2026-12-29-m22-colour-space.md): done ([design](../specs/2026-12-29-colour-space-design.md)) | #3, #4, #24, N1 | – |
 | – | [**M23 Tone refit**](2026-12-29-m23-tone-refit.md): done | #1, #2, #5 | – |
-| 5 | [**M24 Export all images of a HEIC**](2026-12-29-m24-all-images.md) | #30 | nothing |
+| – | [**M24 Export all images of a HEIC**](2026-12-29-m24-all-images.md): done | #30 | – |
 | 6 | **M25 Distribution channels** | D1 to D4 | the user: GitHub Releases only for now (2026-12-29) |
 | – | Waiting on the user or on dngSharp | #6 to #11, #25 to #27, #29, J1 | see "Waiting" |
 
@@ -39,16 +39,16 @@ of anything else.
 
 | Issue | What | Checked against the code | Milestone |
 |---|---|---|---|
-| #22 | 16-bit camera RAW through LibRaw | Holds. `ReadPpm` refuses any maxval but 255; `dcraw_emu -6` sets 16 bits. | M21 |
-| #23 | 16-bit PNG input, HEIC over 8 bits | Holds. Its open question is answered: `heif-dec` writes a 16-bit PNG for a file over 8 bits (`heifio/encoder_png.cc`), so one 16-bit PNG reader serves both. | M21 |
-| #3 | Colour space on `DecodedImage`, tagged AVIF and JXL | Holds. `DecodedImage` has no colour space. | M22 |
-| #4 (bug) | HDR profiles render linear light, written as sRGB | Holds. Not yet seen by eye. | M22 |
-| #24 | `--color-space` option | Holds, after #3. | M22 |
-| N1 (new, bug) | **Embedded colour profiles are dropped without a note.** No code in `src` reads or writes an ICC profile or CICP. The numbers of a Display P3 HEIC (the usual iPhone photo) or an Adobe RGB JPEG are passed on and will be shown as sRGB, so its colours come out too dull. Found by reading the code, not measured. | – | M22 |
+| #22 | 16-bit camera RAW through LibRaw | Done: `dcraw_emu -6`. | M21 |
+| #23 | 16-bit PNG input, HEIC over 8 bits | Done. Its open question is answered: `heif-dec` writes a 16-bit PNG for a file over 8 bits (`heifio/encoder_png.cc`), so one 16-bit PNG reader serves both. | M21 |
+| #3 | Colour space on `DecodedImage`, tagged AVIF and JXL | Done, but for PQ and HLG output, which the user left out: `DecodedImage.ColorSpace`, and a tag in every format. | M22 |
+| #4 (bug) | HDR profiles render linear light, written as sRGB | Done: rendered as SDR with a roll-off above white. Synthetic files only. | M22 |
+| #24 | `--color-space` option | Done. | M22 |
+| N1 (bug) | **Embedded colour profiles were dropped without a note**, so a Display P3 HEIC (the usual iPhone photo) or an Adobe RGB JPEG came out too dull. | Done: such inputs become sRGB, or the space of `--color-space`. A profile that cannot be used is noted. | M22 |
 | #1 | Refit `Tone.ContrastStrength` | Done: alone its optimum is flat; 0.642 -> 0.36068 in the joint fit. | M23 |
 | #2 | Refit local Highlights/Shadows on more files | Done: 116 files, share 0.652 -> 0.73954, tone files 5.3401 -> 5.3043; radius 299 kept. | M23 |
 | #5 (bug) | Halo of the local step near bright edges | Done: `Local.ToneEdgeWeight` 1; with the refit, on the synthetic edge at the defaults, 10.0 -> 2.8 codes, 29 -> 14 px. Less in images with many strong edges. | M23 |
-| #30 | HEIC with several images | Step 1 (main image) is done in M17, `--all-images` in M24. | M24 |
+| #30 | HEIC with several images | Done: the main image in M17, `--all-images` in M24. | M24 |
 
 ### Leftovers of M19 (no issue yet)
 
@@ -90,7 +90,7 @@ release first.
 
 ## Later milestones in short
 
-**M21 16-bit input.** (a) `LibRawImageDecoder`: pass `-6` when
+**M21 16-bit input.** Done, as planned here: (a) `LibRawImageDecoder`: pass `-6` when
 `DecodeContext.BitDepth` is 16; `ReadPpm` takes maxval 65535, big-endian. Check
 first that `-6` changes only the depth: the 16-bit image reduced to 8 bits must be within
 1 code of today's. (b) `SkiaImageReader`: a 16-bit path for PNG files of 16 bits,
@@ -98,18 +98,16 @@ used by `CommonImageDecoder` and `HeifImageDecoder`; everything else stays 8-bit
 with today's note. 8-bit output stays byte-identical. Needs a HEIC of 10 bits: the
 tests make their own files, so its source has to be settled in the plan.
 
-**M22 Colour space and HDR output.** Starts with a design for the user to approve.
-Questions it must answer: convert every input to sRGB, or carry its colour space
-to the output; what 8-bit formats do with an HDR render; which tags each encoder
-writes. A small first step may stand alone: convert a tagged input to sRGB (N1),
-which corrects iPhone photos without any new option.
+**M22 Colour space.** Done: tagged inputs become sRGB, `--color-space` chooses
+another space and the output is tagged with it, and a DNG with an HDR profile is
+rendered as SDR. No PQ or HLG output (the user's decision), until there is an HDR
+export from Camera Raw to compare with. HDR profiles on the GPU stay open (#11).
 
 **M23 Tone refit.** Done: a base with a smaller halo, and seven tone coefficients
 refitted together on 116 files; all 243 files go 4.5744 -> 4.5497.
 
-**M24 Export all images of a HEIC.** `--all-images`, `photo-1.jpg`,
-`photo-2.jpg`. Needs a decoder that returns several images and a rule for
-existing files and batch mode.
+**M24 Export all images of a HEIC.** Done: `--all-images`, `photo-1.jpg`,
+`photo-2.jpg`, also in batch mode, where existing files are kept.
 
 **M25 Distribution channels.** The user decided on 2026-12-29: only the release on
 GitHub for now. The rest waits. D1 first.

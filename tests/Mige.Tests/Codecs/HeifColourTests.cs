@@ -326,7 +326,9 @@ public sealed class HeifColourTests : IDisposable
             Assert.Equal([$"Heif decoder: photo.heic: {NotRead}{reason}{Kept}"], _notes);
 
             // Kept in another space too, as the note says.
-            TaggedInputTests.AssertSame(Stored(Png8, 8), Decode(WriteFile(1, false, [new(1, 0, Png: Png8)], iprp), wanted: RgbColorSpace.DisplayP3));
+            DecodedImage kept = Decode(WriteFile(1, false, [new(1, 0, Png: Png8)], iprp), wanted: RgbColorSpace.DisplayP3);
+            TaggedInputTests.AssertSame(Stored(Png8, 8), kept);
+            Assert.True(kept.ColorSpaceNoted);
         }
     }
 

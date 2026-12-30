@@ -162,7 +162,7 @@ public static class ColorConversion
     public static DecodedImage NotUsed(DecodedImage image, string reason, Action<string> note)
     {
         note($"colour profile not used: {reason}; the numbers are kept as they are, as sRGB");
-        return image with { ColorSpace = RgbColorSpace.Srgb };
+        return image with { ColorSpace = RgbColorSpace.Srgb, ColorSpaceNoted = true };
     }
 
     // A space of mige's own has more digits in RgbNumbers than in Skia's object.

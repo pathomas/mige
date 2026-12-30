@@ -184,6 +184,65 @@ public class RenderBenchmarkTests
         Assert.Contains($"{render} requires", Assert.Single(notes));
     }
 
+    public static TheoryData<RgbColorSpace, int, bool, bool> TimedRenders
+    {
+        get
+        {
+            var data = new TheoryData<RgbColorSpace, int, bool, bool>();
+            foreach (RgbColorSpace space in Enum.GetValues<RgbColorSpace>())
+            foreach (int bitDepth in new[] { 8, 16 })
+            {
+                data.Add(space, bitDepth, false, false);
+                data.Add(space, bitDepth, false, true);
+                data.Add(space, bitDepth, true, false); // HDR profile, CPU only
+            }
+
+            return data;
+        }
+    }
+
+    // What is timed is what a conversion does: the curve of the space and the roll-off of an HDR profile too.
+    [Theory]
+    [MemberData(nameof(TimedRenders))]
+    public void The_timed_render_gives_the_pixels_of_a_conversion(RgbColorSpace space, int bitDepth, bool hdr, bool gpu)
+    {
+        ushort[] samples = [.. Enumerable.Range(0, 16 * 8 * 3).Select(i => (ushort)(i * 170))];
+        var negative = DngDevelop.Prepare(new MemoryStream(SyntheticDng.LinearRaw(16, 8, samples, hdrStops: hdr ? 2 : null)));
+        var backend = gpu ? new CpuDevice() : null;
+        var expected = DngDevelop.Render(negative, DevelopSettings.Empty, DngDecodeOptions.Default, null, _ => { }, bitDepth, space);
+        var settings = DngDevelop.In(space, DngDevelop.Plan(negative, DevelopSettings.Empty, DngDecodeOptions.Default).Settings);
+
+        Array pixels = RenderBenchmark.Render(negative, settings, backend, bitDepth, space);
+
+        Assert.Equal(bitDepth == 16 ? expected.Pixels16 : (Array)expected.Pixels, pixels);
+        Assert.Equal(gpu ? 1 : 0, backend?.Renders ?? 0);
+    }
+
+    /// <summary>A device that renders as the CPU does.</summary>
+    private sealed class CpuDevice : IRenderBackend
+    {
+        public int Renders;
+        public string Name => "Cpu";
+        public bool CanRender(PreparedNegative n, RenderSettings s) => true;
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) { Renders++; return DngRenderer.RenderRgb8(n, s); }
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) { Renders++; return DngRenderer.RenderRgb16(n, s); }
+    }
+
+    [Theory]
+    [InlineData(RgbColorSpace.DisplayP3, 0)]
+    [InlineData(RgbColorSpace.AdobeRgb, Renders)] // from 16 bits, for its curve
+    public void Both_columns_time_the_colour_space(RgbColorSpace space, int renders16)
+    {
+        var device = new FakeDevice();
+        using var gpu = device.Backend();
+
+        var times = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero, 8, space);
+
+        Assert.NotNull(times.SpeedUp);
+        Assert.Equal((Renders, renders16), (device.Seen.Count, device.Renders16));
+        Assert.All(device.Seen, seen => Assert.Equal(DngDevelop.In(space, Settings).ColorSpace, seen.ColorSpace));
+    }
+
     [Fact]
     public void No_device_is_named()
     {

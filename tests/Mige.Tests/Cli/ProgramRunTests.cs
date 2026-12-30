@@ -49,12 +49,16 @@ public sealed class ProgramRunTests : IDisposable
         Directory.Delete(_dir, true);
     }
 
-    /// <summary>Holds each decode until <paramref name="meet"/> run at once, and fails when they never do.</summary>
-    private sealed class Decoder(int depth = 16, int meet = 1) : IImageDecoder
+    /// <summary>
+    /// Holds each decode until <paramref name="meet"/> run at once, and fails when they never do. Its images are in the
+    /// space asked for, or in <paramref name="space"/>.
+    /// </summary>
+    private sealed class Decoder(int depth = 16, int meet = 1, RgbColorSpace? space = null) : IImageDecoder
     {
         private readonly Barrier _meeting = new(meet);
         private int _running, _mostAtOnce;
         public readonly ConcurrentQueue<int> Requested = [];
+        public readonly ConcurrentQueue<RgbColorSpace?> Spaces = [];
         public int MostAtOnce => _mostAtOnce;
         public string Name => "Fake";
         public bool CanDecode(string path) => path.EndsWith(".src");
@@ -64,12 +68,14 @@ public sealed class ProgramRunTests : IDisposable
         public DecodedImage Decode(Stream stream, DecodeContext context)
         {
             Requested.Enqueue(context.BitDepth);
+            Spaces.Enqueue(context.ColorSpace);
             int now = Interlocked.Increment(ref _running), most;
             while (now > (most = Volatile.Read(ref _mostAtOnce)) && Interlocked.CompareExchange(ref _mostAtOnce, now, most) != most) { }
             try
             {
                 if (!_meeting.SignalAndWait(TimeSpan.FromSeconds(10))) throw new InvalidOperationException("too few conversions at once");
-                return Math.Min(depth, context.BitDepth) == 16 ? new(1, 1, new ushort[3]) : new(1, 1, new byte[3]);
+                DecodedImage image = Math.Min(depth, context.BitDepth) == 16 ? new(1, 1, new ushort[3]) : new(1, 1, new byte[3]);
+                return image with { ColorSpace = space ?? context.ColorSpace ?? RgbColorSpace.Srgb };
             }
             finally { Interlocked.Decrement(ref _running); }
         }
@@ -78,6 +84,7 @@ public sealed class ProgramRunTests : IDisposable
     /// <summary>Decodes any file, which holds as many images as its first byte says. The first sample of each is its number.</summary>
     private sealed class Several : IMultiImageDecoder
     {
+        public readonly List<DecodeContext> Contexts = [];
         public string Name => "Several";
         public bool CanDecode(string path) => true;
         public bool CanDecode(ReadOnlySpan<byte> header) => false;
@@ -85,8 +92,14 @@ public sealed class ProgramRunTests : IDisposable
 
         public int DecodeAll(Stream stream, DecodeContext context, Action<int, int, DecodedImage> onImage)
         {
+            Contexts.Add(context);
             int count = stream.ReadByte();
-            for (int i = 1; i <= count; i++) onImage(i, count, context.BitDepth == 16 ? new(1, 1, new ushort[] { (ushort)i, 0, 0 }) : new(1, 1, [(byte)i, 0, 0]));
+            for (int i = 1; i <= count; i++)
+            {
+                DecodedImage image = context.BitDepth == 16 ? new(1, 1, new ushort[] { (ushort)i, 0, 0 }) : new(1, 1, [(byte)i, 0, 0]);
+                onImage(i, count, image with { ColorSpace = context.ColorSpace ?? RgbColorSpace.Srgb });
+            }
+
             return count;
         }
     }
@@ -139,9 +152,9 @@ public sealed class ProgramRunTests : IDisposable
         }
     }
 
-    private Decoder Use(int depth = 16, int meet = 1)
+    private Decoder Use(int depth = 16, int meet = 1, RgbColorSpace? space = null)
     {
-        var decoder = new Decoder(depth, meet);
+        var decoder = new Decoder(depth, meet, space);
         _decoders.Register(decoder);
         return decoder;
     }
@@ -502,10 +515,12 @@ public sealed class ProgramRunTests : IDisposable
     }
 
     /// <summary>Registers <see cref="Several"/> and writes an input for each name, with that many images.</summary>
-    private void UseSeveral(params (string Name, byte Images)[] inputs)
+    private Several UseSeveral(params (string Name, byte Images)[] inputs)
     {
-        _decoders.Register(new Several());
+        var decoder = new Several();
+        _decoders.Register(decoder);
         foreach (var (name, images) in inputs) File.WriteAllBytes(At(name), [images]);
+        return decoder;
     }
 
     private string[] Files() => [.. Directory.GetFiles(_dir).Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal)];
@@ -644,5 +659,172 @@ public sealed class ProgramRunTests : IDisposable
         Assert.Equal(0, await Run(At("photo.jpg"), At("photo.png")));
 
         Assert.StartsWith("note: Common decoder: photo.jpg: colour profile not used: it is damaged", Assert.Single(Lines("note:")));
+    }
+
+    private const string BandingNote =
+        "note: ProPhoto RGB at 8 bits per channel can show bands in smooth areas; use --bit-depth 16 (png, avif)";
+
+    public static TheoryData<RgbColorSpace?, string[]> ColorSpaces => new()
+    {
+        { RgbColorSpace.Srgb, [] },
+        { RgbColorSpace.Srgb, ["--color-space", "srgb"] },
+        { RgbColorSpace.DisplayP3, ["--color-space", "p3"] },
+        { RgbColorSpace.AdobeRgb, ["--color-space", "AdobeRGB"] },
+        { RgbColorSpace.ProPhotoRgb, ["--color-space", "prophoto", "--bit-depth", "16"] },
+        { RgbColorSpace.Rec2020, ["--color-space", "rec2020", "--bit-depth", "16"] },
+        { null, ["--color-space", "source"] },
+    };
+
+    [Theory]
+    [MemberData(nameof(ColorSpaces))]
+    public async Task Files_are_converted_to_the_colour_space_asked_for(RgbColorSpace? expected, string[] option)
+    {
+        var decoder = Use();
+        Inputs(2);
+
+        Assert.Equal(0, await Run([At("0.src"), At("single.png"), .. option]));
+        Assert.Equal(0, await Run([At("*.src"), "--format", "png", .. option]));
+
+        Assert.Equal([expected, expected, expected], decoder.Spaces);
+        Assert.Empty(_stderr.ToString());
+    }
+
+    [Theory]
+    [MemberData(nameof(ColorSpaces))]
+    public async Task A_benchmark_converts_every_format_to_the_colour_space_asked_for(RgbColorSpace? expected, string[] option)
+    {
+        var decoder = Use();
+        Inputs(1);
+
+        Assert.Equal(0, await Run(["benchmark", At("0.src"), "--output-dir", At("bench"), .. option]));
+
+        Assert.Equal([expected, expected, expected, expected], decoder.Spaces);
+        Assert.DoesNotContain(Lines("note:"), note => note.Contains("RGB") || note.Contains("Rec"));
+    }
+
+    [Fact]
+    public async Task All_images_are_converted_to_the_colour_space_and_depth_asked_for()
+    {
+        var decoder = UseSeveral(("a.src", 2));
+
+        Assert.Equal(0, await Run("--color-space", "rec2020", At("a.src"), "--all-images", At("out.png"), "--bit-depth", "16"));
+
+        DecodeContext context = Assert.Single(decoder.Contexts);
+        Assert.Equal((RgbColorSpace.Rec2020, 16), (context.ColorSpace, context.BitDepth));
+        Assert.Equal(["note: a.src: 2 images written"], Lines("note:"));
+        Assert.Equal(["a.src", "out-1.png", "out-2.png"], Files());
+    }
+
+    [Theory]
+    [InlineData("--color-space requires srgb, p3, adobergb, prophoto, rec2020 or source, e.g. --color-space p3", "--color-space", "cmyk")]
+    [InlineData("--color-space requires srgb, p3, adobergb, prophoto, rec2020 or source, e.g. --color-space p3", "--color-space")]
+    [InlineData("--color-space can be given only once", "--color-space", "p3", "--color-space", "p3")]
+    public async Task A_bad_colour_space_is_a_usage_error_in_every_mode(string error, params string[] option)
+    {
+        var decoder = Use();
+        Inputs(1);
+
+        Assert.Equal(2, await Run([At("0.src"), At("0.png"), .. option]));
+        Assert.Equal(2, await Run([At("*.src"), "--format", "png", .. option]));
+        Assert.Equal(2, await Run(["benchmark", At("0.src"), "--output-dir", At("bench"), .. option]));
+
+        Assert.Equal(Enumerable.Repeat($"error: {error}", 3), Lines("error:"));
+        Assert.Equal(3, Lines("usage:").Length);
+        Assert.Empty(decoder.Requested);
+        Assert.Equal(["0.src"], Files());
+    }
+
+    [Fact]
+    public async Task Bands_are_noted_once_per_run()
+    {
+        Use();
+        Inputs(3);
+
+        Assert.Equal(0, await Run(At("0.src"), At("single.jpg"), "--color-space", "prophoto"));
+        Assert.Equal([BandingNote], Lines("note:"));
+        Assert.Equal(0, await Run(At("*.src"), "--format", "png", "--color-space", "prophoto"));
+        Assert.Equal([BandingNote, BandingNote], Lines("note:"));
+        Assert.Equal(0, await Run("benchmark", At("*.src"), "--output-dir", At("bench"), "--color-space", "prophoto"));
+        Assert.Equal([BandingNote, BandingNote, BandingNote], Lines("note:"));
+    }
+
+    [Fact]
+    public async Task A_decoder_that_gives_another_space_is_noted_in_every_mode()
+    {
+        Use(space: RgbColorSpace.Srgb);
+        Inputs(1);
+        const string note = "note: 0.src: not converted to Display P3, so the output is in sRGB";
+
+        Assert.Equal(0, await Run(At("0.src"), At("single.png"), "--color-space", "p3"));
+        Assert.Equal([note], Lines("note:"));
+        Assert.Equal(0, await Run(At("*.src"), "--format", "png", "--color-space", "p3"));
+        Assert.Equal([note, note], Lines("note:"));
+        Assert.Equal(0, await Run("benchmark", At("0.src"), "--output-dir", At("bench"), "--color-space", "p3"));
+        Assert.Equal([note, note, note], Lines("note:"));
+        Assert.Equal(0, await Run(At("0.src"), At("single.png"), "--color-space", "source"));
+        Assert.Equal(3, Lines("note:").Length);
+    }
+
+    [Theory]
+    [InlineData("p3")]
+    [InlineData("source")]
+    public async Task A_profile_that_cannot_be_used_is_noted_once_with_another_colour_space(string space)
+    {
+        Program.RegisterBuiltIns(_decoders, _encoders, null, DngDecodeOptions.Default);
+        byte[] jpeg = Codecs.OrientedImages.Encode(4, 4, SkiaSharp.SKEncodedImageFormat.Jpeg);
+        File.WriteAllBytes(At("photo.jpg"), [.. jpeg[..2], 0xFF, 0xE2, 0, 20, .. "ICC_PROFILE\0"u8, 1, 1, 1, 2, 3, 4, .. jpeg[2..]]);
+
+        Assert.Equal(0, await Run(At("photo.jpg"), At("photo.png"), "--color-space", space));
+
+        Assert.StartsWith("note: Common decoder: photo.jpg: colour profile not used: it is damaged", Assert.Single(Lines("note:")));
+    }
+
+    // With the real codecs: a file that is in P3 and one without a profile, in one batch.
+    [Theory]
+    [InlineData("srgb", null, null)]
+    [InlineData("p3", RgbColorSpace.DisplayP3, RgbColorSpace.DisplayP3)]
+    [InlineData("source", RgbColorSpace.DisplayP3, null)]
+    public async Task A_batch_of_different_spaces_gives_each_file_its_numbers_and_tag(string space, RgbColorSpace? tagged, RgbColorSpace? plain)
+    {
+        var encoders = new EncoderRegistry();
+        encoders.Register(new Mige.Codecs.Common.PngImageEncoder());
+        _decoders.Register(new Mige.Codecs.Common.CommonImageDecoder());
+        Directory.CreateDirectory(At("in"));
+        Directory.CreateDirectory(At("out"));
+        var green = new DecodedImage(1, 1, [60, 160, 70]);
+        var encoder = new Mige.Codecs.Common.PngImageEncoder();
+        File.WriteAllBytes(Path.Combine(At("in"), "p3.png"), encoder.Encode(green with { ColorSpace = RgbColorSpace.DisplayP3 }, new EncodeOptions()));
+        File.WriteAllBytes(Path.Combine(At("in"), "plain.png"), encoder.Encode(green, new EncodeOptions()));
+
+        Assert.Equal(0, await Program.RunAsync(
+            [Path.Combine(At("in"), "*.png"), At("out"), "--format", "png", "--color-space", space], _decoders, encoders));
+
+        Assert.Empty(_stderr.ToString());
+        AssertGreen("p3.png", tagged, tagged is null ? [0, 163, 55] : [60, 160, 70]);
+        AssertGreen("plain.png", plain, plain is null ? [60, 160, 70] : [89, 158, 81]);
+
+        void AssertGreen(string name, RgbColorSpace? tag, byte[] numbers)
+        {
+            byte[] file = File.ReadAllBytes(Path.Combine(At("out"), name));
+            Assert.Equal(tag is not null, file.AsSpan().IndexOf("iCCP"u8) >= 0);
+            var image = new Mige.Codecs.Common.CommonImageDecoder().Decode(new MemoryStream(file), new DecodeContext(ColorSpace: null));
+            Assert.Equal(tag ?? RgbColorSpace.Srgb, image.ColorSpace);
+            for (int i = 0; i < 3; i++) Assert.InRange(image.Pixels[i], numbers[i] - 1, numbers[i] + 1);
+        }
+    }
+
+    [Theory]
+    [InlineData("p3", " in Display P3 (no decode")]
+    [InlineData("adobergb", " in Adobe RGB (no decode")]
+    [InlineData("source", " only (no decode")]
+    public async Task A_benchmark_says_the_space_of_the_render_it_times(string space, string text)
+    {
+        _decoders.Register(new DngImageDecoder());
+        File.WriteAllBytes(At("a.dng"), SmallDng());
+
+        Assert.Equal(0, await Run("benchmark", At("a.dng"), "--output-dir", At("bench"), "--color-space", space));
+
+        Assert.Contains(text, _stdout.ToString());
+        Assert.Empty(_stderr.ToString());
     }
 }

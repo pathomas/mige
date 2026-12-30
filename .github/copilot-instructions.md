@@ -85,7 +85,9 @@ and (with a device) the GPU and diffs both against dngSharp's native renders
 checked on 5 samples within 2 codes, and at 16 bits on 7 within 16 codes of
 65535. With no `--gpu` option Mige renders on the GPU when one is available
 (default `auto`), falling back to the CPU. 16-bit renders (`--bit-depth 16`)
-do the same through `RenderRgb16`, never through 8 bits.
+do the same through `RenderRgb16`, never through 8 bits. A file with an HDR
+profile is always rendered on the CPU with `RenderLinear`, rolled off
+(`HdrRollOff`) and then quantised, because `RenderRgb8/16` give linear light for it.
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
 conversion fail: no device, a declined file (`CanRender` false) or a GPU
@@ -408,6 +410,33 @@ runtime fix reaches users with the next release.
   CLI's `BitDepthOption.Check` reads that limit, so a new format needs only to
   be registered in `Program.RegisterBuiltIns` and listed in
   `Program.BuiltInFormats`.
+- **Colour space**: `EncodeOptions.ColorSpace` (sRGB by default; null for that of
+  the source) reaches the decoder in `DecodeContext.ColorSpace`.
+  - **The decoder converts, the encoder only tags.** A decoder gives the image in
+    the space asked for and says so in `DecodedImage.ColorSpace`; an encoder never
+    changes numbers, tags every space but sRGB (`IccProfile.For`, `ProfileTag`, or
+    codes), and writes sRGB with the same bytes and tool arguments as ever, without
+    a tag.
+  - `ImageConverter` notes an image in another space than asked for. A decoder that
+    has given a note of its own sets `DecodedImage.ColorSpaceNoted`.
+  - A profile that cannot be used never fails a conversion: `ColorConversion.NotUsed`
+    keeps the numbers as sRGB, with a note. An untagged or sRGB input keeps its
+    exact numbers. Read profiles with `ColorTag`, `FromIcc`, `FromCicp` and
+    `FromTagged` (`Mige.Codecs.Common`), which hold these rules.
+  - Mige makes its own ICC profiles; no profile file of others enters the repo or a
+    release. Conversions use mige's own numbers (`RgbNumbers`), because Skia's are
+    less exact. `ColorConversion.Skia` gives a new object per call, which the caller
+    may dispose; never share one.
+  - DNGs render into the space through `RenderSettings.ColorSpace`. dngSharp uses the
+    curve of sRGB for all, and the post steps were fitted for it, so a space with
+    another curve (`DngDevelop.HasOwnCurve`) renders at 16 bits and gets its curve
+    after the post steps (`ColorConversion.FromSrgbCurve`), the last thing done. A
+    post step that looks different in a wide space is named in the
+    `fitted for sRGB` note in `DngDevelop.Render`.
+  - The tests read AVIF and JPEG XL files with the tools' own libraries at fixed
+    struct offsets, for one version each: after a bump of `LibAvif` or `LibJxl`,
+    check the offsets and the versions in `tests/Mige.Tests/Support/ToolReaders.cs`,
+    or those tests only skip.
 - **All images**: a decoder of a format that can hold several images also
   implements `IMultiImageDecoder`, and gives them one at a time.
   `ImageConverter.ConvertAll` writes them to `<name>-1.<ext>`, `<name>-2.<ext>`, ...

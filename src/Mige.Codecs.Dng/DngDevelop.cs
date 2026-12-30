@@ -96,12 +96,11 @@ public static class DngDevelop
         if (plan.Unapplied.Count > 0) note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
         if (plan.Unrecognised.Count > 0) note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
 
-        var render = plan.Settings with { ColorSpace = OutputSpace(colorSpace) };
+        var render = In(colorSpace, plan.Settings);
         if (DngRenderer.IsHdrOutput(plan.Negative, render)) note("HDR profile: rendered as SDR, highlights above white rolled off");
 
-        // dngSharp gives every space the curve of sRGB, for which the post steps were fitted too. A space with
-        // another curve gets its own after them, from 16 bits, so that the result is rounded once.
-        bool ownCurve = colorSpace is not (RgbColorSpace.Srgb or RgbColorSpace.DisplayP3);
+        // The post steps were fitted for the curve of sRGB, so a space with another one gets it after them.
+        bool ownCurve = HasOwnCurve(colorSpace);
 
         // These steps work on the numbers of the space as they are. The tints of colour grading are converted for a
         // mid grey, which leaves a visible difference only in ProPhoto.
@@ -112,7 +111,7 @@ public static class DngDevelop
             ColorGradeStep { HasTint: true } when colorSpace == RgbColorSpace.ProPhotoRgb => [step.Name],
             _ => (IReadOnlyList<string>)[],
         })];
-        if (different.Length > 0) note($"{string.Join(", ", different)}: fitted for sRGB, look different in {NameOf(colorSpace)}");
+        if (different.Length > 0) note($"{string.Join(", ", different)}: fitted for sRGB, look different in {colorSpace.DisplayName()}");
         var steps = plan.PostSteps.Select(step => step is ColorGradeStep grade ? grade.In(colorSpace) : step).ToList();
 
         int width = (int)plan.Negative.Stage3.Bounds.W;
@@ -125,17 +124,13 @@ public static class DngDevelop
         DecodedImage image;
         if (bitDepth == 16 || ownCurve)
         {
-            ushort[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb16(n, s),
-                static (n, s) => DngRenderer.IsHdrOutput(n, s)
-                    ? DngRenderer.Quantize16(HdrRollOff.Apply(DngRenderer.RenderLinear(n, s)), n.Mask) : DngRenderer.RenderRgb16(n, s));
+            ushort[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb16(n, s), RenderCpu16);
             if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
         else
         {
-            byte[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb8(n, s),
-                static (n, s) => DngRenderer.IsHdrOutput(n, s)
-                    ? DngRenderer.Quantize8(HdrRollOff.Apply(DngRenderer.RenderLinear(n, s)), n.Mask) : DngRenderer.RenderRgb8(n, s));
+            byte[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb8(n, s), RenderCpu8);
             if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
@@ -145,23 +140,35 @@ public static class DngDevelop
         return ownCurve ? ColorConversion.FromSrgbCurve(image, colorSpace, bitDepth) : image with { ColorSpace = colorSpace };
     }
 
-    private static OutputColorSpace OutputSpace(RgbColorSpace space) => space switch
-    {
-        RgbColorSpace.Srgb => OutputColorSpace.Srgb,
-        RgbColorSpace.DisplayP3 => OutputColorSpace.DisplayP3,
-        RgbColorSpace.AdobeRgb => OutputColorSpace.AdobeRgb,
-        RgbColorSpace.ProPhotoRgb => OutputColorSpace.ProPhotoRgb,
-        RgbColorSpace.Rec2020 => OutputColorSpace.Rec2020,
-        _ => throw new ArgumentOutOfRangeException(nameof(space), space, null),
-    };
+    /// <summary>
+    /// Whether <paramref name="space"/> has another curve than sRGB, which dngSharp gives every space. Such a space is
+    /// rendered at 16 bits and gets its curve last (<see cref="ColorConversion.FromSrgbCurve"/>), so that the result is
+    /// rounded once.
+    /// </summary>
+    internal static bool HasOwnCurve(RgbColorSpace space) => space is not (RgbColorSpace.Srgb or RgbColorSpace.DisplayP3);
 
-    private static string NameOf(RgbColorSpace space) => space switch
+    /// <summary>The colour render on the CPU, at 8 bits. With an HDR profile, what is above white is rolled off.</summary>
+    internal static byte[] RenderCpu8(PreparedNegative negative, RenderSettings settings) => DngRenderer.IsHdrOutput(negative, settings)
+        ? DngRenderer.Quantize8(HdrRollOff.Apply(DngRenderer.RenderLinear(negative, settings)), negative.Mask)
+        : DngRenderer.RenderRgb8(negative, settings);
+
+    /// <summary>As <see cref="RenderCpu8"/>, at 16 bits.</summary>
+    internal static ushort[] RenderCpu16(PreparedNegative negative, RenderSettings settings) => DngRenderer.IsHdrOutput(negative, settings)
+        ? DngRenderer.Quantize16(HdrRollOff.Apply(DngRenderer.RenderLinear(negative, settings)), negative.Mask)
+        : DngRenderer.RenderRgb16(negative, settings);
+
+    /// <summary>The settings that render into <paramref name="space"/>.</summary>
+    internal static RenderSettings In(RgbColorSpace space, RenderSettings settings) => settings with
     {
-        RgbColorSpace.DisplayP3 => "Display P3",
-        RgbColorSpace.AdobeRgb => "Adobe RGB",
-        RgbColorSpace.ProPhotoRgb => "ProPhoto RGB",
-        RgbColorSpace.Rec2020 => "Rec.2020",
-        _ => "sRGB",
+        ColorSpace = space switch
+        {
+            RgbColorSpace.Srgb => OutputColorSpace.Srgb,
+            RgbColorSpace.DisplayP3 => OutputColorSpace.DisplayP3,
+            RgbColorSpace.AdobeRgb => OutputColorSpace.AdobeRgb,
+            RgbColorSpace.ProPhotoRgb => OutputColorSpace.ProPhotoRgb,
+            RgbColorSpace.Rec2020 => OutputColorSpace.Rec2020,
+            _ => throw new ArgumentOutOfRangeException(nameof(space), space, null),
+        },
     };
 
     /// <summary>The plan <see cref="Render"/> executes: <paramref name="settings"/> with the overrides on top.</summary>

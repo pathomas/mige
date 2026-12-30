@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Mige.Codecs.Common;
 using Mige.Codecs.LibRaw;
 using Mige.Core;
 using Mige.Tests.Support;
@@ -7,7 +8,7 @@ using Mige.Tests.Support;
 namespace Mige.Tests.Codecs;
 
 /// <summary>
-/// The bit depth of camera RAW. The stand-in returns its input, so each test gives the PPM that dcraw_emu would write.
+/// The bit depth and the colour space of camera RAW. The stand-in returns its input, so each test gives the PPM that dcraw_emu would write.
 /// </summary>
 [Collection(ToolPathCollection.Name)]
 public sealed class LibRawBitDepthTests
@@ -140,6 +141,39 @@ public sealed class LibRawBitDepthTests
         DecodedImage image = Decode([.. Encoding.ASCII.GetBytes($"P6\n{width} {height}\n65535\n"), .. data], 16);
 
         Assert.Equal(samples, image.Pixels16);
+    }
+
+    [Theory]
+    [InlineData(8, RgbColorSpace.DisplayP3)]
+    [InlineData(8, RgbColorSpace.AdobeRgb)]
+    [InlineData(8, RgbColorSpace.ProPhotoRgb)]
+    [InlineData(8, RgbColorSpace.Rec2020)]
+    [InlineData(16, RgbColorSpace.DisplayP3)]
+    [InlineData(16, RgbColorSpace.Rec2020)]
+    public void Another_space_is_converted_from_the_sRGB_that_the_tool_gives(int bitDepth, RgbColorSpace space)
+    {
+        using var tool = new WorkingTool();
+        byte[] ppm = bitDepth == 16 ? Ppm16() : Ppm(255, Bytes);
+        DecodedImage srgb = Decode(ppm, bitDepth);
+
+        DecodedImage image = new LibRawImageDecoder().Decode(new MemoryStream(ppm), new DecodeContext(BitDepth: bitDepth, ColorSpace: space));
+
+        DecodedImage expected = ColorConversion.Convert(srgb, ColorConversion.Skia(RgbColorSpace.Srgb), space);
+        Assert.Equal((space, bitDepth), (image.ColorSpace, image.BitDepth));
+        if (bitDepth == 16) Assert.Equal(expected.Pixels16, image.Pixels16);
+        else Assert.Equal(expected.Pixels, image.Pixels);
+        Assert.Equal(tool.Runs[0].Length, tool.Runs[1].Length); // no other argument
+    }
+
+    [Fact]
+    public void The_space_of_the_source_is_sRGB()
+    {
+        using var tool = new WorkingTool();
+
+        DecodedImage image = new LibRawImageDecoder().Decode(new MemoryStream(Ppm(255, Bytes)), new DecodeContext(ColorSpace: null));
+
+        Assert.Equal(RgbColorSpace.Srgb, image.ColorSpace);
+        Assert.Equal(Bytes, image.Pixels);
     }
 
     // The real dcraw_emu on Bayer DNGs: the decoder takes them, whatever their extension says.

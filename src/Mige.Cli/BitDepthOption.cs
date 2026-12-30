@@ -48,12 +48,15 @@ internal static class BitDepthOption
         int most = encoder.MaxBitDepth;
         if (most <= 8)
         {
-            var deeper = Program.BuiltInFormats.Where(f => encoders.Resolve(f) is { MaxBitDepth: > 8 });
-            error = $"--bit-depth {bitDepth} needs a format that holds more than 8 bits ({string.Join(", ", deeper)}), not {name}";
+            error = $"--bit-depth {bitDepth} needs a format that holds more than 8 bits ({string.Join(", ", DeepFormats(encoders))}), not {name}";
             return false;
         }
 
         if (most < bitDepth) note = $"{name} holds at most {most} bits per channel; writing at most {most}";
         return true;
     }
+
+    /// <summary>The built-in formats that hold more than 8 bits.</summary>
+    internal static IEnumerable<string> DeepFormats(EncoderRegistry encoders) =>
+        Program.BuiltInFormats.Where(f => encoders.Resolve(f) is { MaxBitDepth: > 8 });
 }
