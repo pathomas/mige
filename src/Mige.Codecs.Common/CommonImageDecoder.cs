@@ -9,9 +9,9 @@ namespace Mige.Codecs.Common;
 /// these formats as both input and output.
 /// </summary>
 /// <remarks>
-/// Deliberately does <b>not</b> claim <c>.tif</c>/<c>.tiff</c> — those stay
-/// with <see cref="Mige.Codecs.Dng.DngImageDecoder"/>, which also handles
-/// TIFF-structured DNGs, preserving the existing decoder-overlap rule.
+/// Deliberately does <b>not</b> claim <c>.tif</c>/<c>.tiff</c>: an ordinary
+/// picture goes to <see cref="TiffImageDecoder"/>, a DNG with such a name to
+/// the DNG decoder.
 /// </remarks>
 public sealed class CommonImageDecoder : IImageDecoder
 {

@@ -647,6 +647,8 @@ internal static class Program
     internal static void RegisterBuiltIns(
         DecoderRegistry decoders, EncoderRegistry encoders, GpuDngRenderBackend? gpu, DngDecodeOptions decodeOptions)
     {
+        // Before the DNG decoder: a .tif that is neither goes to the first one that claims the name, for its error.
+        decoders.Register(new TiffImageDecoder(WriteNote));
         decoders.Register(new DngImageDecoder(gpu, WriteNote, decodeOptions));
         decoders.Register(new LibRawImageDecoder());
         decoders.Register(new HeifImageDecoder(WriteNote));

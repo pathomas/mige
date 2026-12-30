@@ -11,13 +11,13 @@ namespace Mige.Core;
 /// </summary>
 public sealed class DecoderRegistry
 {
-    private readonly ConcurrentBag<IImageDecoder> _decoders = [];
+    private readonly ConcurrentQueue<IImageDecoder> _decoders = [];
 
     /// <summary>The process-wide default registry, populated by host startup code.</summary>
     public static DecoderRegistry Default { get; } = new();
 
     /// <summary>Registers a decoder. Safe to call multiple times with different decoders.</summary>
-    public void Register(IImageDecoder decoder) => _decoders.Add(decoder);
+    public void Register(IImageDecoder decoder) => _decoders.Enqueue(decoder);
 
     /// <summary>All currently-registered decoders, in registration order.</summary>
     public IReadOnlyCollection<IImageDecoder> Decoders => _decoders;

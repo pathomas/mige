@@ -95,12 +95,13 @@ public static class ColorConversion
     /// Like <see cref="FromTagged"/>, with the ICC profile of the file as it is stored; null without one. One that
     /// cannot be used leaves the numbers as they are, as sRGB, with a note.
     /// </summary>
-    public static DecodedImage FromIcc(DecodedImage image, byte[]? icc, RgbColorSpace? wanted, Action<string>? note)
+    /// <param name="grey">Whether the image is a grey one, which a profile for grey fits too.</param>
+    public static DecodedImage FromIcc(DecodedImage image, byte[]? icc, RgbColorSpace? wanted, Action<string>? note, bool grey = false)
     {
         SKColorSpace? tagged;
         try
         {
-            tagged = icc is null ? null : ReadIcc(icc, grey: false);
+            tagged = icc is null ? null : ReadIcc(icc, grey);
         }
         catch (InvalidDataException ex)
         {

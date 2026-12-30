@@ -190,7 +190,7 @@ public static class SkiaImageReader
     /// Where the pixels of a stored image of this size go in the upright one, counted in pixels: the first one,
     /// and the distance to the next in a stored row and in a stored column.
     /// </summary>
-    private static (int First, int StepX, int StepY) Placement(SKEncodedOrigin origin, int width, int height)
+    internal static (int First, int StepX, int StepY) Placement(SKEncodedOrigin origin, int width, int height)
     {
         int last = width * height - 1;
         return origin switch

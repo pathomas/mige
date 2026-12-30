@@ -13,7 +13,7 @@ namespace Mige.Codecs.Common;
 internal static class ColorTag
 {
     /// <summary>A profile longer than this is not read. The largest usual ones, for printers, have a few megabytes.</summary>
-    private const int MaxProfile = 16 << 20;
+    internal const int MaxProfile = 16 << 20;
 
     /// <summary>
     /// The colour space, or null when the file says nothing (also when it is of another format or cut off before the
