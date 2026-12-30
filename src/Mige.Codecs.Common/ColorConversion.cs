@@ -154,6 +154,10 @@ public static class ColorConversion
             : space;
     }
 
+    /// <summary>Whether the numbers of a space are linear light.</summary>
+    internal static bool IsLinear(SKColorSpace space) =>
+        Numbers(space) is { } numbers && Enumerable.Range(0, 65).All(i => Math.Abs(numbers.Decode(i / 64.0) - i / 64.0) <= 0.0005);
+
     internal const string DamagedProfile = "it is damaged";
 
     /// <summary>The reason for a good profile whose curves or colours are tables, or whose curves differ.</summary>

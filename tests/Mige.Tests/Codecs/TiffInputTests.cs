@@ -1009,8 +1009,8 @@ public sealed class TiffInputTests : IDisposable
         Refused(Part().Set(262, Short), "photometric interpretation");
         Refused(Part().Set(262, Short, Separated).Set(332, Short, 2), "inks");
         Refused(Part().Set(SampleFormat, Short, 2, 2, 2), "signed");
-        Refused(Part().Set(SampleFormat, Short, 3), "floating point");
-        Refused(Part().Set(SampleFormat, Short, 1, 3, 1), "floating point");
+        Refused(Part().Set(SampleFormat, Short, 3), "8-bit floating point");
+        Refused(Part().Set(SampleFormat, Short, 1, 3, 1), "samples of different formats");
         Refused(Part().Set(SampleFormat, Short, 5, 5, 5), "sample format 5");
         Refused(Part().Set(Planar, Short, 3), "planar configuration 3");
         foreach (var (code, name) in new[] { (6, "old-style JPEG"), (34712, "JPEG 2000"), (34887, "LERC"), (50000, "Zstandard"), (50001, "WebP"), (50002, "JPEG XL"), (61000, "") })

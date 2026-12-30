@@ -1,9 +1,11 @@
 using Mige.Core;
+using SkiaSharp;
 
 namespace Mige.Codecs.Common;
 
 /// <summary>
-/// Decodes ordinary TIFF pictures: grey, RGB, palette and YCbCr, of up to 16 bits. A DNG, which is a TIFF too, goes to
+/// Decodes ordinary TIFF pictures: grey, RGB, palette and YCbCr, of up to 16 bits, and floating point
+/// ones of 16 or 32 bits, which it gives at 16. A DNG, which is a TIFF too, goes to
 /// the DNG decoder, and a camera RAW built like one is refused.
 /// </summary>
 public sealed class TiffImageDecoder : IMultiImageDecoder
@@ -18,7 +20,7 @@ public sealed class TiffImageDecoder : IMultiImageDecoder
 
     /// <param name="diagnostics">
     /// Receives a human-readable note when the colour profile of a file cannot be used, its colour space cannot be kept,
-    /// or it holds more images than the one that is converted. Can be called from several threads at once.
+    /// floating point samples are too light, or it holds more images than the one that is converted. Can be called from several threads at once.
     /// </param>
     public TiffImageDecoder(Action<string>? diagnostics) => _diagnostics = diagnostics;
 
@@ -82,13 +84,45 @@ public sealed class TiffImageDecoder : IMultiImageDecoder
 
     private DecodedImage Decode(TiffPage page, DecodeContext context)
     {
-        DecodedImage image = page.Decode();
         Action<string>? note = NoteFor(context);
-        image = page.ProfileLength > ColorTag.MaxProfile
-            ? ColorConversion.NotUsed(image, "it is too large", note)
-            : ColorConversion.FromIcc(image, page.ReadProfile(), context.ColorSpace, note, page.IsGrey);
+        DecodedImage image = page.IsFloat ? DecodeFloat(page, context.ColorSpace, note)
+            : page.ProfileLength > ColorTag.MaxProfile ? ColorConversion.NotUsed(page.Decode(), "it is too large", note)
+            : ColorConversion.FromIcc(page.Decode(), page.ReadProfile(), context.ColorSpace, note, page.IsGrey);
         // Last, so that the colours are converted with all their bits.
         return image.BitDepth == 16 && context.BitDepth == 8 ? Reduce(image) : image;
+    }
+
+    /// <summary>Floating point samples are linear light, as other programs take them, unless a profile gives them a curve.</summary>
+    private static DecodedImage DecodeFloat(TiffPage page, RgbColorSpace? wanted, Action<string>? note)
+    {
+        SKColorSpace? tagged = null;
+        string? unusable = page.ProfileLength > ColorTag.MaxProfile ? "it is too large" : null;
+        try
+        {
+            if (unusable is null && page.ReadProfile() is { } icc) tagged = ColorConversion.ReadIcc(icc, page.IsGrey);
+        }
+        catch (InvalidDataException ex)
+        {
+            unusable = ex.Message;
+        }
+
+        bool linear = tagged is null || ColorConversion.IsLinear(tagged);
+        DecodedImage image = page.DecodeFloat(linear, out double over);
+        if (over > 0)
+        {
+            string share = over < 0.001 ? "less than 0.1%" : FormattableString.Invariant($"{over * 100:0.#}%");
+            note?.Invoke($"{share} of its samples are above 1, the lightest that can be kept, and become white");
+        }
+
+        if (unusable is not null)
+        {
+            note?.Invoke($"colour profile not used: {unusable}; the samples are read as linear light in the colours of sRGB");
+            return image with { ColorSpaceNoted = note is not null };
+        }
+
+        // The image has the curve of sRGB now, and still the colours of the profile.
+        if (linear && tagged is not null) tagged = SKColorSpace.CreateRgb(SKColorSpaceTransferFn.Srgb, tagged.ToColorSpaceXyz());
+        return ColorConversion.FromTagged(image, tagged, wanted, note);
     }
 
     private static DecodedImage Reduce(DecodedImage image)

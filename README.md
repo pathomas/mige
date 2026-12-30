@@ -437,12 +437,18 @@ to the DNG decoder.
 | | Read | Refused, with an error that names it |
 |---|---|---|
 | Colours | grey, RGB, palette, YCbCr | CMYK and other inks, Lab, LogLuv, camera RAW data; YCbCr with subsampled colours that is not a JPEG |
-| Bits per sample | grey 1, 2, 4, 8, 16; palette 1, 2, 4, 8; RGB 8, 16; YCbCr 8 | other depths, floating point, signed numbers |
+| Bits per sample | grey 1, 2, 4, 8, 16; palette 1, 2, 4, 8; RGB 8, 16; YCbCr 8; floating point 16 and 32 in grey and RGB | other depths, signed numbers |
 | Compression | none, LZW, Deflate, PackBits, JPEG (also progressive) | CCITT fax, old-style LZW and JPEG, Zstandard, WebP, LERC and others; JPEG with transparency, unless each channel is stored apart |
 | Layout | strips and tiles, channels together or apart, both byte orders | – |
 
 - **Bit depth:** with `--bit-depth 16` a 16-bit TIFF keeps its 16 bits; one with
-  fewer gives an 8-bit file, with a note.
+  fewer gives an 8-bit file, with a note. One with floating point samples is read at
+  16 bits.
+- **Floating point:** the samples are linear light, as Windows reads them too, unless
+  the file has a colour profile with a curve. They get the curve of the output, so a
+  picture of the night sky that was only stacked, not stretched, stays almost black.
+  What is above 1 becomes white, with a note that says how much that is; what is below
+  0 becomes black.
 - **Colour profile:** converted as described under [Colour space](#colour-space). One with
   tables cannot be used, so the numbers stay as they are, with a note.
 - **Orientation:** the picture is turned or mirrored upright.

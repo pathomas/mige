@@ -202,6 +202,8 @@ items), which the 266-file reference set does not have.
   claimed every `.tif`/`.tiff`, and dngSharp rendered it as raw data. M27: `TiffImageDecoder` reads the common
   kinds with up to 16 bits, and refuses the others with an error. The DNG decoder takes only files with the tag
   `DNGVersion`.
+- [x] TIFF input: floating point samples of 16 and 32 bits (M28), read as linear light. Checked with a stacked
+  picture of DeepSkyStacker: at most 3 of 65535 from Windows' reading. 24 and 64 bits are refused.
 - [ ] TIFF input: fax compression (CCITT G3 and G4) is refused. SkiaSharp and .NET cannot unpack it, so it needs
   code of its own.
 - [ ] TIFF input: tiles much larger than the picture are unpacked whole, so a small crafted file can cost much.

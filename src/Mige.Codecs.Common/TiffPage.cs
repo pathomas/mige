@@ -59,7 +59,7 @@ internal sealed class TiffPage
 
     // Set by Check. A unit is a strip or a tile.
     private int _compression, _width, _height, _bits, _samples, _colours, _photometric, _planes, _alpha, _unitWidth, _unitHeight, _rowsPerStrip, _units, _rowBytes;
-    private bool _tiled, _rgbFromJpeg;
+    private bool _tiled, _rgbFromJpeg, _float;
 
     private TiffPage(Stream file, bool big, bool bigTiff) => (_file, _big, _bigTiff) = (file, big, bigTiff);
 
@@ -235,6 +235,9 @@ internal sealed class TiffPage
 
     // ---- The kind of image ----
 
+    /// <summary>Whether its samples are floating point ones, after <see cref="Check"/>.</summary>
+    public bool IsFloat => _float;
+
     /// <summary>Whether it is a grey image, which a profile for grey fits too.</summary>
     public bool IsGrey => _photometric is WhiteIsZero or BlackIsZero;
 
@@ -248,13 +251,15 @@ internal sealed class TiffPage
 
         long compression = One(CompressionTag, None);
         if (compression is not (None or Lzw or Jpeg or AdobeDeflate or PackBits or Deflate)) throw NotSupported(CompressionName(compression));
-        if (compression is Lzw or AdobeDeflate or Deflate && One(PredictorTag, 1) is not (1 or 2) and var predictor) throw NotSupported($"predictor {predictor}");
-
         _compression = (int)compression;
         CheckSamples(compression);
+        if (Predictor() is not (1 or 2) and var predictor && !(predictor == 3 && _float)) throw NotSupported($"predictor {predictor}");
         CheckSize(width, height, compression);
         if (_photometric == Palette && (Count(ColorMap) != 3 << _bits || TryValues(ColorMap, 1) is null)) throw Damaged("its palette is missing or not complete");
     }
+
+    /// <summary>1 for none. Only these compressions have one.</summary>
+    private long Predictor() => _compression is Lzw or AdobeDeflate or Deflate ? One(PredictorTag, 1) : 1;
 
     private void CheckSamples(long compression)
     {
@@ -262,17 +267,27 @@ internal sealed class TiffPage
         long samples = One(SamplesPerPixel, Math.Max(1, Count(BitsPerSample)));
         int most = (int)Math.Clamp(samples, 1, short.MaxValue);
         // 4 is "undefined", which the standard says to read as if the tag were not there.
-        foreach (long format in Values(SampleFormat, most) ?? [])
+        long[] formats = Values(SampleFormat, most) ?? [1];
+        foreach (long format in formats)
         {
-            if (format is not (1 or 4)) throw NotSupported(format switch { 2 => "signed samples", 3 => "floating point samples", _ => $"sample format {format}" });
+            if (format is not (1 or 3 or 4)) throw NotSupported(format == 2 ? "a picture with signed samples" : $"sample format {format}");
         }
+
+        _float = formats[0] == 3;
+        if (formats.Any(format => format == 3 != _float)) throw NotSupported("a picture with samples of different formats");
+        string kind = IsGrey ? "a grey" : _photometric == Palette ? "a palette" : _photometric == Rgb ? "an RGB" : "a YCbCr";
 
         long[] depths = Values(BitsPerSample, most) ?? [1];
         if (depths.Any(bits => bits != depths[0])) throw NotSupported("samples of different depths");
         bool deep = _photometric is not (Palette or YCbCr), shallow = _photometric is not (Rgb or YCbCr);
-        if (!(depths[0] == 8 || (deep && depths[0] == 16) || (shallow && depths[0] is 1 or 2 or 4)))
+        if (_float)
         {
-            throw NotSupported($"{depths[0]} bits per sample in {(IsGrey ? "a grey" : _photometric == Palette ? "a palette" : _photometric == Rgb ? "an RGB" : "a YCbCr")} picture");
+            if (!deep) throw NotSupported($"{kind} picture with floating point samples");
+            if (depths[0] is not (16 or 32)) throw NotSupported($"a picture with {depths[0]}-bit floating point samples");
+        }
+        else if (!(depths[0] == 8 || (deep && depths[0] == 16) || (shallow && depths[0] is 1 or 2 or 4)))
+        {
+            throw NotSupported($"{depths[0]} bits per sample in {kind} picture");
         }
 
         _bits = (int)depths[0];
@@ -280,7 +295,7 @@ internal sealed class TiffPage
         if (samples < _colours || samples > short.MaxValue || (_photometric == YCbCr && samples != 3)) throw NotSupported($"{samples} samples per pixel in such a picture");
         _samples = (int)samples;
         if (compression == Jpeg && _bits != 8) throw NotSupported($"JPEG with {_bits} bits per sample");
-        if (compression is Lzw or AdobeDeflate or Deflate && _bits < 8 && One(PredictorTag, 1) == 2) throw NotSupported($"a predictor with {_bits} bits per sample");
+        if (_bits < 8 && Predictor() == 2) throw NotSupported($"a predictor with {_bits} bits per sample");
 
         long planar = One(PlanarConfiguration, 1);
         if (planar is not (1 or 2)) throw NotSupported($"planar configuration {planar}");
@@ -384,7 +399,7 @@ internal sealed class TiffPage
 
     /// <summary>
     /// The upright image with the numbers of the file, after <see cref="Check"/>: at 16 bits when the file has them,
-    /// else at 8.
+    /// else at 8. For one with floating point samples there is <see cref="DecodeFloat"/>.
     /// </summary>
     public DecodedImage Decode()
     {
@@ -392,38 +407,7 @@ internal sealed class TiffPage
         byte[] narrow = _bits == 16 ? [] : new byte[_width * _height * 3];
         ushort[] wide = _bits == 16 ? new ushort[_width * _height * 3] : [];
 
-        int turn = First(Orientation) is >= 1 and <= 8 and var value ? (int)value : 1;
-        var origin = (SKEncodedOrigin)turn;
-        var (first, stepX, stepY) = SkiaImageReader.Placement(origin, _width, _height);
-
-        ReadUnits((x, y, columns, rows, plane, unit) =>
-        {
-            for (int row = 0; row < rows; row++)
-            {
-                ReadOnlySpan<byte> source = unit.AsSpan(row * _rowBytes, _rowBytes);
-                int to = (first + x * stepX + (y + row) * stepY) * 3, step = stepX * 3;
-                if (_planes == 1 && _samples == 3 && step == 3 && _bits >= 8)
-                {
-                    // The usual picture is stored as it is wanted.
-                    if (_bits == 8) source[..(columns * 3)].CopyTo(narrow.AsSpan(to));
-                    else MemoryMarshal.Cast<byte, ushort>(source)[..(columns * 3)].CopyTo(wide.AsSpan(to));
-                    continue;
-                }
-
-                // In planes the alpha comes last, too.
-                for (int colour = 0; colour < _colours; colour++)
-                {
-                    if (_planes == 1) Copy(source, colour, _samples, columns, narrow, wide, to + colour, step);
-                    else if (plane == colour) Copy(source, 0, 1, columns, narrow, wide, to + colour, step);
-                }
-
-                if (_alpha >= 0 && _planes == 1) DivideByAlpha(source, _alpha, _samples, columns, narrow, wide, to, step);
-                else if (_alpha >= 0 && plane == _alpha) DivideByAlpha(source, 0, 1, columns, narrow, wide, to, step);
-            }
-        });
-
-        bool sideways = turn >= 5; // 5 to 8 swap the sides
-        int width = sideways ? _height : _width, height = sideways ? _width : _height;
+        var (width, height) = Read(narrow, wide, []);
         if (_bits == 16)
         {
             if (_colours == 1) SpreadGrey(wide, width, height);
@@ -435,6 +419,84 @@ internal sealed class TiffPage
         return new DecodedImage(width, height, narrow);
     }
 
+    /// <summary>The upright image, at 16 bits, of one with floating point samples. What is outside 0 to 1 is cut.</summary>
+    /// <param name="linear">
+    /// Whether the samples are linear light. They get the curve of sRGB, or the dark ones would not stay apart.
+    /// </param>
+    /// <param name="over">The share of samples that were cut because they were above 1.</param>
+    public DecodedImage DecodeFloat(bool linear, out double over)
+    {
+        var real = new float[_width * _height * 3];
+        var (width, height) = Read([], [], real);
+        var pixels = new ushort[real.Length];
+        RgbNumbers srgb = RgbNumbers.Of(RgbColorSpace.Srgb);
+        long tooLight = 0;
+        Parallel.For(0, height, y =>
+        {
+            int count = 0;
+            for (int i = y * width * 3, end = i + width * 3; i < end; i++)
+            {
+                // A grey picture has its samples where the red goes.
+                if (_colours == 1 && i % 3 != 0)
+                {
+                    pixels[i] = pixels[i - 1];
+                    continue;
+                }
+
+                double value = _photometric == WhiteIsZero ? 1 - (double)real[i] : real[i];
+                // Not a number is black.
+                value = !(value > 0) ? 0 : linear && value < 1 ? srgb.Encode(value) : value;
+                double code = value * ushort.MaxValue + 0.5;
+                if (code >= ushort.MaxValue + 1) count++;
+                pixels[i] = (ushort)Math.Min(code, ushort.MaxValue);
+            }
+
+            Interlocked.Add(ref tooLight, count);
+        });
+        over = tooLight / ((double)width * height * _colours);
+        return new DecodedImage(width, height, pixels);
+    }
+
+    /// <summary>Puts the samples upright into one of the arrays, a grey one where the red goes. Gives the upright size.</summary>
+    private (int Width, int Height) Read(byte[] narrow, ushort[] wide, float[] real)
+    {
+        int turn = First(Orientation) is >= 1 and <= 8 and var value ? (int)value : 1;
+        var origin = (SKEncodedOrigin)turn;
+        var (first, stepX, stepY) = SkiaImageReader.Placement(origin, _width, _height);
+
+        ReadUnits((x, y, columns, rows, plane, unit) =>
+        {
+            for (int row = 0; row < rows; row++)
+            {
+                ReadOnlySpan<byte> source = unit.AsSpan(row * _rowBytes, _rowBytes);
+                int to = (first + x * stepX + (y + row) * stepY) * 3, step = stepX * 3;
+                if (_planes == 1 && _samples == 3 && step == 3 && _bits >= 8 && !_float)
+                {
+                    // The usual picture is stored as it is wanted.
+                    if (_bits == 8) source[..(columns * 3)].CopyTo(narrow.AsSpan(to));
+                    else MemoryMarshal.Cast<byte, ushort>(source)[..(columns * 3)].CopyTo(wide.AsSpan(to));
+                    continue;
+                }
+
+                // In planes the alpha comes last, too.
+                for (int colour = 0; colour < _colours; colour++)
+                {
+                    if (_planes == 1) Copy(source, colour, _samples, columns, narrow, wide, real, to + colour, step);
+                    else if (plane == colour) Copy(source, 0, 1, columns, narrow, wide, real, to + colour, step);
+                }
+
+                if (_alpha >= 0 && _planes == 1) DivideByAlpha(source, _alpha, _samples, columns, narrow, wide, real, to, step);
+                else if (_alpha >= 0 && plane == _alpha) DivideByAlpha(source, 0, 1, columns, narrow, wide, real, to, step);
+            }
+        });
+
+        bool sideways = turn >= 5; // 5 to 8 swap the sides
+        return sideways ? (_height, _width) : (_width, _height);
+    }
+
+    private float Real(ReadOnlySpan<byte> row, int index) =>
+        _bits == 16 ? (float)MemoryMarshal.Cast<byte, Half>(row)[index] : MemoryMarshal.Cast<byte, float>(row)[index];
+
     private uint Sample(ReadOnlySpan<byte> row, int index)
     {
         if (_bits == 16) return MemoryMarshal.Cast<byte, ushort>(row)[index];
@@ -443,9 +505,13 @@ internal sealed class TiffPage
         return (uint)(row[bit >> 3] >> (8 - _bits - (bit & 7)) & ((1 << _bits) - 1));
     }
 
-    private void Copy(ReadOnlySpan<byte> row, int from, int stride, int count, byte[] narrow, ushort[] wide, int to, int step)
+    private void Copy(ReadOnlySpan<byte> row, int from, int stride, int count, byte[] narrow, ushort[] wide, float[] real, int to, int step)
     {
-        if (_bits == 16)
+        if (_float)
+        {
+            for (int i = 0; i < count; i++, from += stride, to += step) real[to] = Real(row, from);
+        }
+        else if (_bits == 16)
         {
             for (int i = 0; i < count; i++, from += stride, to += step) wide[to] = (ushort)Sample(row, from);
         }
@@ -456,8 +522,19 @@ internal sealed class TiffPage
     }
 
     /// <summary>Divides the colours, which are already in the result, by their alpha. Without any the colour is black.</summary>
-    private void DivideByAlpha(ReadOnlySpan<byte> row, int from, int stride, int count, byte[] narrow, ushort[] wide, int to, int step)
+    private void DivideByAlpha(ReadOnlySpan<byte> row, int from, int stride, int count, byte[] narrow, ushort[] wide, float[] real, int to, int step)
     {
+        if (_float)
+        {
+            for (int i = 0; i < count; i++, from += stride, to += step)
+            {
+                float alpha = Real(row, from);
+                for (int at = to; at < to + _colours; at++) real[at] = alpha > 0 ? real[at] / alpha : _photometric == WhiteIsZero ? 1 : 0;
+            }
+
+            return;
+        }
+
         uint max = (1u << _bits) - 1, black = _photometric == WhiteIsZero ? max : 0;
         for (int i = 0; i < count; i++, from += stride, to += step)
         {
@@ -539,7 +616,8 @@ internal sealed class TiffPage
         int perPiece = Math.Max(1, (int)Math.Min(_unitHeight, MaxPiece / _rowBytes));
         byte[] buffer = new byte[_rowBytes * perPiece];
         TiffJpeg? jpeg = _compression == Jpeg ? OpenJpeg() : null;
-        bool reversed = One(FillOrder, 1) == 2, predicted = _compression is Lzw or AdobeDeflate or Deflate && One(PredictorTag, 1) == 2;
+        bool reversed = One(FillOrder, 1) == 2;
+        long predictor = Predictor();
 
         int across = (_width - 1) / _unitWidth + 1, down = (_height - 1) / _unitHeight + 1;
         for (int plane = 0; plane < _planes; plane++)
@@ -568,8 +646,16 @@ internal sealed class TiffPage
                     }
 
                     if (row >= rows) continue;
-                    SwapSamples(part);
-                    if (predicted) AddDifferences(part);
+                    if (predictor == 3)
+                    {
+                        JoinFloats(part);
+                    }
+                    else
+                    {
+                        SwapSamples(part);
+                        if (predictor == 2) AddDifferences(part);
+                    }
+
                     place(x, top + row, columns, Math.Min(count, rows - row), plane, buffer);
                 }
             }
@@ -600,10 +686,17 @@ internal sealed class TiffPage
         foreach (ref byte b in bytes) b = (byte)((b * 0x0202020202UL & 0x010884422010UL) % 1023);
     }
 
-    /// <summary>Gives 16-bit samples the byte order of this machine.</summary>
+    /// <summary>Gives 16-bit and 32-bit samples the byte order of this machine.</summary>
     private void SwapSamples(Span<byte> bytes)
     {
-        if (_bits != 16 || _big != BitConverter.IsLittleEndian) return;
+        if (_bits < 16 || _big != BitConverter.IsLittleEndian) return;
+        if (_bits == 32)
+        {
+            Span<uint> large = MemoryMarshal.Cast<byte, uint>(bytes);
+            BinaryPrimitives.ReverseEndianness(large, large);
+            return;
+        }
+
         Span<ushort> samples = MemoryMarshal.Cast<byte, ushort>(bytes);
         BinaryPrimitives.ReverseEndianness(samples, samples);
     }
@@ -615,7 +708,12 @@ internal sealed class TiffPage
         for (; bytes.Length > 0; bytes = bytes[_rowBytes..])
         {
             Span<byte> row = bytes[.._rowBytes];
-            if (_bits == 16)
+            if (_bits == 32)
+            {
+                Span<uint> large = MemoryMarshal.Cast<byte, uint>(row);
+                for (int i = step; i < large.Length; i++) large[i] += large[i - step];
+            }
+            else if (_bits == 16)
             {
                 Span<ushort> wide = MemoryMarshal.Cast<byte, ushort>(row);
                 for (int i = step; i < wide.Length; i++) wide[i] += wide[i - step];
@@ -623,6 +721,27 @@ internal sealed class TiffPage
             else
             {
                 for (int i = step; i < row.Length; i++) row[i] += row[i - step];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Predictor 3: a row has the highest bytes of all its samples first, then the next ones, whatever the byte order of
+    /// the file is, and each byte is stored as the difference from the one a pixel to its left.
+    /// </summary>
+    private void JoinFloats(Span<byte> bytes)
+    {
+        int step = _planes == 1 ? _samples : 1, size = _bits / 8, count = _rowBytes / size;
+        byte[] planes = new byte[_rowBytes];
+        for (; bytes.Length > 0; bytes = bytes[_rowBytes..])
+        {
+            Span<byte> row = bytes[.._rowBytes];
+            for (int i = step; i < row.Length; i++) row[i] += row[i - step];
+            row.CopyTo(planes);
+            for (int b = 0; b < size; b++)
+            {
+                int from = (BitConverter.IsLittleEndian ? size - 1 - b : b) * count;
+                for (int i = 0; i < count; i++) row[i * size + b] = planes[from + i];
             }
         }
     }
