@@ -3,7 +3,7 @@ using SkiaSharp;
 
 namespace Mige.Codecs.Common;
 
-/// <summary>Encodes a <see cref="DecodedImage"/> to JPEG via SkiaSharp.</summary>
+/// <summary>Encodes a <see cref="DecodedImage"/> to JPEG via SkiaSharp, with an ICC profile when it is not sRGB.</summary>
 public sealed class JpegImageEncoder : IImageEncoder
 {
     public string Name => "Jpeg";
@@ -17,6 +17,7 @@ public sealed class JpegImageEncoder : IImageEncoder
         image.Validate();
 
         using var bmp = SkiaBitmapFactory.CreateFromRgb24(image.Pixels, image.Width, image.Height);
-        return SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Jpeg, Math.Clamp(options.Quality, 1, 100), this);
+        byte[] file = SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Jpeg, Math.Clamp(options.Quality, 1, 100), this);
+        return ProfileTag.AddToJpeg(file, ProfileTag.For(image));
     }
 }

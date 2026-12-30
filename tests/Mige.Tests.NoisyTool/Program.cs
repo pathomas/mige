@@ -70,8 +70,13 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
         return 0;
     }
 
-    // "dcraw_emu -w [-6] -Z <out> <in>"; the other tools end in "<in> <out>".
-    var (input, output) = args is ["-w", .., "-Z", var rawOutput, var rawInput] ? (rawInput, rawOutput) : (args[^2], args[^1]);
+    // "dcraw_emu -w [-6] -Z <out> <in>"; cjpegli and cjxl start with "<in> <out>", the other tools end in it.
+    var (input, output) = args switch
+    {
+        ["-w", .., "-Z", var rawOutput, var rawInput] => (rawInput, rawOutput),
+        [var first, var second, ['-', ..], ..] when !first.StartsWith('-') => (first, second),
+        _ => (args[^2], args[^1]),
+    };
     if (mode == "fail")
     {
         File.WriteAllText(Path.ChangeExtension(output, ".part"), "");
@@ -137,6 +142,12 @@ if (Environment.GetEnvironmentVariable("MIGE_TEST_TOOL_LOG") is { Length: > 0 } 
     }
 
     File.Copy(input, output);
+
+    // An encoder that is given a colour profile puts it into its file. Here it goes to the end.
+    const string profileKey = "icc_pathname=";
+    string? profile = args.FirstOrDefault(a => a.StartsWith(profileKey))?[profileKey.Length..];
+    if (Array.IndexOf(args, "--icc") is >= 0 and var at) profile = args[at + 1];
+    if (profile is not null) File.AppendAllBytes(output, File.ReadAllBytes(profile));
     return 0;
 }
 

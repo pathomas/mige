@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Mige.Codecs.Common;
 using Mige.Core;
 
 namespace Mige.Codecs.Jpegli;
@@ -20,6 +21,7 @@ namespace Mige.Codecs.Jpegli;
 /// <see cref="CjpegliLocator"/> for how it's located. The <see cref="DecodedImage"/>
 /// is handed to <c>cjpegli</c> as a temporary PPM (P6) file, one of cjpegli's
 /// supported input formats, and the resulting JPEG bytes are read back.
+/// The ICC profile of an image that is not sRGB goes along in a file of its own.
 /// </remarks>
 public sealed class JpegliImageEncoder : IImageEncoder
 {
@@ -35,16 +37,21 @@ public sealed class JpegliImageEncoder : IImageEncoder
 
         string ppmPath = Path.Combine(Path.GetTempPath(), $"mige-jpegli-{Guid.NewGuid():N}.ppm");
         string jpgPath = Path.Combine(Path.GetTempPath(), $"mige-jpegli-{Guid.NewGuid():N}.jpg");
+        string? iccPath = image.ColorSpace == RgbColorSpace.Srgb
+            ? null
+            : Path.Combine(Path.GetTempPath(), $"mige-jpegli-{Guid.NewGuid():N}.icc");
         try
         {
+            if (iccPath is not null) File.WriteAllBytes(iccPath, IccProfile.For(image.ColorSpace));
             WritePpm(ppmPath, image);
-            RunCjpegli(cjpegli, ppmPath, jpgPath, options);
+            RunCjpegli(cjpegli, ppmPath, jpgPath, options, iccPath);
             return File.ReadAllBytes(jpgPath);
         }
         finally
         {
             TryDelete(ppmPath);
             TryDelete(jpgPath);
+            if (iccPath is not null) TryDelete(iccPath);
         }
     }
 
@@ -57,12 +64,17 @@ public sealed class JpegliImageEncoder : IImageEncoder
         stream.Write(image.Pixels);
     }
 
-    private static void RunCjpegli(string cjpegliPath, string ppmPath, string jpgPath, EncodeOptions options)
+    private static void RunCjpegli(string cjpegliPath, string ppmPath, string jpgPath, EncodeOptions options, string? iccPath)
     {
         var psi = new ProcessStartInfo(cjpegliPath);
         psi.ArgumentList.Add(ppmPath);
         psi.ArgumentList.Add(jpgPath);
         psi.ArgumentList.Add($"--quality={Math.Clamp(options.Quality, 1, 100)}");
+        if (iccPath is not null)
+        {
+            psi.ArgumentList.Add("-x");
+            psi.ArgumentList.Add($"icc_pathname={iccPath}");
+        }
 
         var (exitCode, _, stderr) = ExternalTool.Run(psi, message => new JpegliNotAvailableException(message));
 

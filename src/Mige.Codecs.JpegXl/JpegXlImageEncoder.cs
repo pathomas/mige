@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Mige.Codecs.Common;
 using Mige.Core;
 
 namespace Mige.Codecs.JpegXl;
@@ -9,6 +10,8 @@ namespace Mige.Codecs.JpegXl;
 /// Encodes a <see cref="DecodedImage"/> to JPEG XL using libjxl's
 /// <c>cjxl</c> command-line encoder. Claims the explicit <c>"jxl"</c> format
 /// token; ordinary JPEG output remains owned by the common JPEG encoder.
+/// An image that is not sRGB is tagged: Display P3 by its name, for which JPEG
+/// XL has codes, and the others with their ICC profile.
 /// </summary>
 public sealed class JpegXlImageEncoder : IImageEncoder
 {
@@ -24,21 +27,29 @@ public sealed class JpegXlImageEncoder : IImageEncoder
         string cjxl = CjxlLocator.Resolve();
         string ppmPath = Path.Combine(Path.GetTempPath(), $"mige-jxl-{Guid.NewGuid():N}.ppm");
         string jxlPath = Path.Combine(Path.GetTempPath(), $"mige-jxl-{Guid.NewGuid():N}.jxl");
+        string? iccPath = image.ColorSpace is RgbColorSpace.Srgb or RgbColorSpace.DisplayP3
+            ? null
+            : Path.Combine(Path.GetTempPath(), $"mige-jxl-{Guid.NewGuid():N}.icc");
 
         try
         {
+            if (iccPath is not null) File.WriteAllBytes(iccPath, IccProfile.For(image.ColorSpace));
             using (var ppm = new FileStream(ppmPath, FileMode.Create, FileAccess.Write))
             {
                 WritePpm(ppm, image);
             }
 
-            RunCjxl(cjxl, ppmPath, jxlPath, options);
+            string? colour = iccPath is not null ? $"icc_pathname={iccPath}"
+                : image.ColorSpace == RgbColorSpace.DisplayP3 ? "color_space=DisplayP3"
+                : null;
+            RunCjxl(cjxl, ppmPath, jxlPath, options, colour);
             return File.ReadAllBytes(jxlPath);
         }
         finally
         {
             TryDelete(ppmPath);
             TryDelete(jxlPath);
+            if (iccPath is not null) TryDelete(iccPath);
         }
     }
 
@@ -67,13 +78,18 @@ public sealed class JpegXlImageEncoder : IImageEncoder
         }
     }
 
-    private static void RunCjxl(string path, string ppmPath, string jxlPath, EncodeOptions options)
+    private static void RunCjxl(string path, string ppmPath, string jxlPath, EncodeOptions options, string? colour)
     {
         var psi = new ProcessStartInfo(path);
         psi.ArgumentList.Add(ppmPath);
         psi.ArgumentList.Add(jxlPath);
         psi.ArgumentList.Add("-q");
         psi.ArgumentList.Add(Math.Clamp(options.Quality, 1, 100).ToString());
+        if (colour is not null)
+        {
+            psi.ArgumentList.Add("-x");
+            psi.ArgumentList.Add(colour);
+        }
 
         var (exitCode, _, stderr) = ExternalTool.Run(psi, message => new JpegXlNotAvailableException(message));
 

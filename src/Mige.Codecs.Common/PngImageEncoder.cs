@@ -5,8 +5,8 @@ namespace Mige.Codecs.Common;
 
 /// <summary>
 /// Encodes a <see cref="DecodedImage"/> to an RGB PNG of the image's own bit
-/// depth (8 or 16) via SkiaSharp. PNG is always lossless, so
-/// <see cref="EncodeOptions.Quality"/> is ignored.
+/// depth (8 or 16) via SkiaSharp, with an ICC profile when it is not sRGB. PNG
+/// is always lossless, so <see cref="EncodeOptions.Quality"/> is ignored.
 /// </summary>
 public sealed class PngImageEncoder : IImageEncoder
 {
@@ -19,12 +19,13 @@ public sealed class PngImageEncoder : IImageEncoder
     public byte[] Encode(DecodedImage image, EncodeOptions options)
     {
         using var bmp = CreateBitmap(image);
-        return SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Png, 100, this);
+        return ProfileTag.AddToPng(SkiaBitmapFactory.Encode(bmp, SKEncodedImageFormat.Png, 100, this), ProfileTag.For(image));
     }
 
     /// <summary>
     /// The same pixels in a file that is written in a fraction of the time and is somewhat larger, for a tool that
-    /// reads it once. Level 0 would be slower: its file is several times as large.
+    /// reads it once. Level 0 would be slower: its file is several times as large. It never has a profile: the tool is
+    /// told the colour space itself.
     /// </summary>
     internal byte[] EncodeTemporary(DecodedImage image)
     {

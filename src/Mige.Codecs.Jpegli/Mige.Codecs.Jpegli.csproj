@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
+    <ProjectReference Include="..\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
   </ItemGroup>
 
   <Target Name="GetJpegli" BeforeTargets="Build" Condition="'$(FetchJpegli)' == 'true'">

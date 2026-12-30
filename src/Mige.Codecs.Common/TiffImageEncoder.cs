@@ -19,8 +19,9 @@ namespace Mige.Codecs.Common;
 /// 16/16/16, PlanarConfiguration=1/chunky) — encoding is just wrapping the
 /// existing samples in a TIFF header + single strip + IFD, with zero pixel
 /// conversion (16-bit samples are written little-endian, like the rest of the
-/// file). Always lossless (uncompressed) — <see cref="EncodeOptions.Quality"/>
-/// is ignored, mirroring <see cref="PngImageEncoder"/>.
+/// file). An image that is not sRGB gets its ICC profile in tag 34675. Always
+/// lossless (uncompressed) — <see cref="EncodeOptions.Quality"/> is ignored,
+/// mirroring <see cref="PngImageEncoder"/>.
 /// </remarks>
 public sealed class TiffImageEncoder : IImageEncoder
 {
@@ -32,16 +33,22 @@ public sealed class TiffImageEncoder : IImageEncoder
 
     public int MaxBitDepth => 16;
 
-    public byte[] Encode(DecodedImage image, EncodeOptions options)
+    public byte[] Encode(DecodedImage image, EncodeOptions options) => EncodeWithProfile(image, ProfileTag.For(image));
+
+    /// <param name="image">The image. Its colour space is not looked at.</param>
+    /// <param name="profile">An ICC profile of any length, or null for none.</param>
+    internal static byte[] EncodeWithProfile(DecodedImage image, byte[]? profile)
     {
         image.Validate();
 
         int width = image.Width;
         int height = image.Height;
-        int stripByteCount = StripByteCount(width, height, image.BitDepth);
+        int profileLength = profile?.Length ?? 0;
+        int profileBytes = profile is null ? 0 : profileLength + (profileLength & 1) + EntryBytes;
+        int stripByteCount = StripByteCount(width, height, image.BitDepth, profileBytes);
 
         // One array of the file's size, so the pixels are copied once. Every byte of it is written below.
-        int fileSize = HeaderBytes + stripByteCount + (stripByteCount & 1) + ValueBytes + IfdBytes;
+        int fileSize = HeaderBytes + stripByteCount + (stripByteCount & 1) + ValueBytes + IfdBytes + profileBytes;
         byte[] file = GC.AllocateUninitializedArray<byte>(fileSize);
         using var ms = new MemoryStream(file);
         using var w = new BinaryWriter(ms);
@@ -84,9 +91,16 @@ public sealed class TiffImageEncoder : IImageEncoder
         w.Write((uint)72);
         w.Write((uint)1);
 
+        long profileOffset = ms.Position;
+        if (profile is not null)
+        {
+            w.Write(profile);
+            if ((ms.Position & 1) != 0) w.Write((byte)0);
+        }
+
         // --- IFD: tags must appear in ascending numeric order (TIFF 6.0 §2). ---
         long ifdOffset = ms.Position;
-        var entries = new (ushort Tag, ushort Type, uint Count, uint Value)[]
+        var entries = new List<(ushort Tag, ushort Type, uint Count, uint Value)>
         {
             (256, TypeLong, 1, (uint)width),                // ImageWidth
             (257, TypeLong, 1, (uint)height),               // ImageLength
@@ -102,8 +116,9 @@ public sealed class TiffImageEncoder : IImageEncoder
             (284, TypeShort, 1, 1),                          // PlanarConfiguration = chunky
             (296, TypeShort, 1, 2),                          // ResolutionUnit = inches
         };
+        if (profile is not null) entries.Add((34675, TypeUndefined, (uint)profileLength, (uint)profileOffset)); // ICC profile
 
-        w.Write((ushort)entries.Length);
+        w.Write((ushort)entries.Count);
         foreach (var e in entries)
         {
             w.Write(e.Tag);
@@ -126,11 +141,12 @@ public sealed class TiffImageEncoder : IImageEncoder
     }
 
     /// <summary>The size of the image's single strip.</summary>
+    /// <param name="profileBytes">What a profile adds to the file, with its entry.</param>
     /// <exception cref="MigeConversionException">The file would not fit in one array.</exception>
-    internal static int StripByteCount(int width, int height, int bitDepth)
+    internal static int StripByteCount(int width, int height, int bitDepth, int profileBytes = 0)
     {
         long bytes = (long)width * height * 3 * (bitDepth / 8);
-        return bytes <= Array.MaxLength - NonPixelBytes
+        return bytes <= Array.MaxLength - NonPixelBytes - profileBytes
             ? (int)bytes
             : throw new MigeConversionException(
                 $"A {width}x{height} image with {bitDepth} bits per sample is too large for the TIFF writer.");
@@ -138,12 +154,14 @@ public sealed class TiffImageEncoder : IImageEncoder
 
     private const int HeaderBytes = 8;
     private const int ValueBytes = 3 * 2 + 2 * 8; // the bits per sample and the two resolutions
-    private const int IfdBytes = 2 + 13 * 12 + 4; // the count, 13 entries and the offset of the next IFD
+    private const int EntryBytes = 12;
+    private const int IfdBytes = 2 + 13 * EntryBytes + 4; // the count, 13 entries and the offset of the next IFD
 
-    // More than the header, the out-of-line values and the IFD take together.
+    // More than the header, the out-of-line values and the IFD take together, without a profile.
     private const int NonPixelBytes = 256;
 
     private const ushort TypeShort = 3;
     private const ushort TypeLong = 4;
     private const ushort TypeRational = 5;
+    private const ushort TypeUndefined = 7;
 }
