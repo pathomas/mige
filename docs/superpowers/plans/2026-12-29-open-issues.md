@@ -47,7 +47,7 @@ of anything else.
 | N1 (new, bug) | **Embedded colour profiles are dropped without a note.** No code in `src` reads or writes an ICC profile or CICP. The numbers of a Display P3 HEIC (the usual iPhone photo) or an Adobe RGB JPEG are passed on and will be shown as sRGB, so its colours come out too dull. Found by reading the code, not measured. | – | M22 |
 | #1 | Refit `Tone.ContrastStrength` | Done: alone its optimum is flat; 0.642 -> 0.36068 in the joint fit. | M23 |
 | #2 | Refit local Highlights/Shadows on more files | Done: 116 files, share 0.652 -> 0.73954, tone files 5.3401 -> 5.3043; radius 299 kept. | M23 |
-| #5 (bug) | Halo of the local step near bright edges | Done: `Local.ToneEdgeWeight` 1; on the synthetic edge 15.2 -> 3.7 codes, 29 -> 15 px. Less in images with many strong edges. | M23 |
+| #5 (bug) | Halo of the local step near bright edges | Done: `Local.ToneEdgeWeight` 1; with the refit, on the synthetic edge at the defaults, 10.0 -> 2.8 codes, 29 -> 14 px. Less in images with many strong edges. | M23 |
 | #30 | HEIC with several images | Step 1 (main image) is done in M17, `--all-images` in M24. | M24 |
 
 ### Leftovers of M19 (no issue yet)

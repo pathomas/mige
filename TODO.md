@@ -35,8 +35,8 @@ detail.
   4.5744 -> 4.5497.
 - [ ] HDR profiles render to linear light but 8-bit encoders treat it as sRGB: [#4](https://github.com/pathomas/mige/issues/4)
 - [x] Local Highlights/Shadows: halo near bright edges: [#5](https://github.com/pathomas/mige/issues/5).
-  `Local.ToneEdgeWeight` 1: on the synthetic edge the peak goes from 15.2 to 3.7 codes, its reach
-  from 29 to 15 px. An image with many strong edges gains less.
+  `Local.ToneEdgeWeight` 1: with the refit, on the synthetic edge, the peak goes from 10.0 to 2.8
+  codes and its reach from 29 to 14 px (`Local.ToneBlend` 1: 15.2 to 3.7, 29 to 15). An image with many strong edges gains less.
 
 ### Waiting on Camera Raw exports (needs the user)
 

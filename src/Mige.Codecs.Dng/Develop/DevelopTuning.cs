@@ -117,7 +117,7 @@ public sealed class DevelopTuning
         new("Local.ToneEdgeWeight", 1, 0, 1,
             "How much less the local Highlights/Shadows base smooths a window whose variance is above the image's mean, and more"
             + " one below it: the exponent of that ratio, which divides Local.ToneEpsilon. 0 is off. Not fitted: 1 for the smaller halo"
-            + " (M23; it changes the distance to the reference set by 0.002)."),
+            + " (M23; it raises the distance to the reference set by 0.002)."),
         new("Grade.TintStrength", 0.15, 0, 0.5, "How far a colour-grade saturation of 100 tints, in gamma units. Not fitted."),
         new("Grade.LumStrength", 0.15, 0, 0.5, "Luma change of a colour-grade luminance of 100. Not fitted."),
         new("Grade.BalanceShift", 0.6, 0, 1, "How far a balance of 100 moves the shadow to highlight split. Not fitted."),

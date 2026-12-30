@@ -2066,9 +2066,18 @@ old defaults (weight 0):
 | no tone sliders | 75 | 2.8593 | 2.8593 | 0 | 0 | 0 | 0 | – | – |
 
 "Better" and "Worse" count every change here. No file moves by more than 0.5, and
-none outside the group changes: the rule passes. **Accepted.** The gain is not
-only in the fitted files: the 123 tone files of the fit set (with their
-duplicates) gain 0.0219, the 45 others 0.0738.
+none outside the group changes: the rule passes. **Accepted.** The gain is
+uneven, and the lens-profile files carry much of it:
+
+| Tone files | Files | MeanChange |
+|---|---:|---:|
+| the distinct files that were fitted | 116 | -0.0148 (median -0.0105, 61 better, 55 worse) |
+| the same with their duplicates | 123 | -0.0219 |
+| the others, all with `LensProfileEnable` | 45 | -0.0738 (39 better, 6 worse) |
+
+The 45 are not a fair check of the fit: Mige applies no lens correction, so their
+distance has another cause as well, which is why the fit left them out. On the
+116 files alone the gain is below the rule's 0.02.
 
 The same run compared with the old values at weight 1 (`compare.md`, whose
 "Worse" and "Better" count changes above 0.5):
@@ -2092,8 +2101,9 @@ From the old defaults to the new ones (L*):
 | tone sliders | 168 | 5.3401 -> 5.3043 | -0.7488 -> -0.9131 | 1.0549 -> 1.0495 | -2.4536 -> -2.3815 | -0.8637 -> -1.1101 | +1.3286 -> +1.1054 |
 | all | 243 | 4.5744 -> 4.5497 | -0.5453 -> -0.6589 | 1.0343 -> 1.0306 | -1.4329 -> -1.3831 | -0.8683 -> -1.0387 | +0.9996 -> +0.8453 |
 
-Contrast, the shadows and the highlights come closer to Camera Raw; the midtones,
-and with them the mean, get about 0.2 L* darker, away from it.
+Contrast, the darkest tenth (Q10) and the highlights (Q70 to Q90) come closer to
+Camera Raw. Q20 to Q60, and with them the mean, get 0.1 to 0.25 L* darker, away
+from it.
 
 ### Halo
 
