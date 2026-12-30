@@ -88,7 +88,8 @@ public sealed class DngImageDecoder : IImageDecoder
     /// (<see cref="DngDecodeOptions.DevelopEnabled"/>) the Camera Raw settings come from the
     /// <c>&lt;name&gt;.xmp</c> sidecar next to <see cref="DecodeContext.SourcePath"/> when there is one,
     /// otherwise from the XMP embedded in the file, with <see cref="DngDecodeOptions.Overrides"/> on top.
-    /// The image has <see cref="DecodeContext.BitDepth"/> bits per sample.
+    /// The image has <see cref="DecodeContext.BitDepth"/> bits per sample and is rendered into
+    /// <see cref="DecodeContext.ColorSpace"/>, sRGB when that is null.
     /// </summary>
     public DecodedImage Decode(Stream stream, DecodeContext context)
     {
@@ -104,7 +105,8 @@ public sealed class DngImageDecoder : IImageDecoder
         }
 
         var (prepared, settings, options) = Load(stream, context, Note);
-        return DngDevelop.Render(prepared, settings, options, _accelerated, Note, context.BitDepth);
+        // Raw data has no output space of its own, so the space of the source is sRGB.
+        return DngDevelop.Render(prepared, settings, options, _accelerated, Note, context.BitDepth, context.ColorSpace ?? RgbColorSpace.Srgb);
     }
 
     /// <summary>What <see cref="Decode(Stream, DecodeContext)"/> renders: the prepared file, its settings and the options.</summary>

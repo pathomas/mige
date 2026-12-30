@@ -35,6 +35,33 @@ public static class ColorConversion
     public static DecodedImage Convert(DecodedImage image, SKColorSpace from, RgbColorSpace to) =>
         Convert(image, Numbers(from) ?? throw new ArgumentException("An HDR colour space cannot be converted.", nameof(from)), to);
 
+    /// <summary>
+    /// Gives <paramref name="image"/>, a 16-bit one that has the primaries of <paramref name="space"/> but the curve of
+    /// sRGB, the curve of the space, at 8 or 16 bits. Each sample is rounded once.
+    /// </summary>
+    public static DecodedImage FromSrgbCurve(DecodedImage image, RgbColorSpace space, int bitDepth) => bitDepth == 16
+        ? new DecodedImage(image.Width, image.Height, ChangeCurve<ushort>(image, space, ushort.MaxValue)) { ColorSpace = space }
+        : new DecodedImage(image.Width, image.Height, ChangeCurve<byte>(image, space, byte.MaxValue)) { ColorSpace = space };
+
+    private static T[] ChangeCurve<T>(DecodedImage image, RgbColorSpace space, int max) where T : struct, IBinaryInteger<T>
+    {
+        RgbNumbers from = RgbNumbers.Of(RgbColorSpace.Srgb), to = RgbNumbers.Of(space);
+        var table = new T[ushort.MaxValue + 1];
+        for (int i = 0; i < table.Length; i++)
+        {
+            table[i] = T.CreateSaturating(max * to.Encode(from.Decode(i / (double)ushort.MaxValue)) + 0.5);
+        }
+
+        ushort[] source = image.Pixels16;
+        var result = new T[source.Length];
+        int stride = image.Width * 3;
+        Parallel.For(0, image.Height, y =>
+        {
+            for (int i = y * stride, end = i + stride; i < end; i++) result[i] = table[source[i]];
+        });
+        return result;
+    }
+
     /// <summary>Gives a decoded image, with the numbers of its file, in the space that is wanted.</summary>
     /// <param name="tagged">
     /// The space of the file's profile; null without one, which means sRGB. An HDR one (PQ, HLG) cannot be used, nor

@@ -116,7 +116,7 @@ public sealed class ColorDevelopTests(ITestOutputHelper output) : IDisposable
 
         Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
         Assert.Empty(plan.Unapplied);
-        Assert.Empty(plan.Notes);
+        Assert.Equal("colour sliders on an HDR profile: applied, but not checked against Camera Raw", Assert.Single(plan.Notes));
     }
 
     [GpuTheory]

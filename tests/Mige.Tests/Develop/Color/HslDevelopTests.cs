@@ -88,10 +88,10 @@ public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
         Assert.NotNull(plan.Settings.ProfileOverride?.LookTable);
         Assert.NotSame(n.Profile!.LookTable, plan.Settings.ProfileOverride!.LookTable);
         Assert.Empty(plan.Unapplied);
-        Assert.Empty(plan.Notes);
+        Assert.Equal("HSL on an HDR profile: applied, but not checked against Camera Raw", Assert.Single(plan.Notes));
     }
 
-    // The render pins it end to end: on an HDR profile HSL changes the CPU render, with no note.
+    // The render pins it end to end: on an HDR profile HSL changes the CPU render.
     [GoldenFact]
     public void Hsl_on_an_hdr_profile_is_applied_on_the_cpu()
     {
@@ -103,9 +103,10 @@ public sealed class HslDevelopTests(ITestOutputHelper output) : IDisposable
 
         var image = DngDevelop.Render(n, Xmp("""crs:HueAdjustmentRed="+40" crs:SaturationAdjustmentBlue="-50" """), Develop, null, notes.Add);
 
-        var plain = DngDevelop.Render(n, DevelopSettings.Empty, Develop, null, note => Assert.Fail(note));
+        var plainNotes = new List<string>();
+        var plain = DngDevelop.Render(n, DevelopSettings.Empty, Develop, null, plainNotes.Add);
         Assert.NotEqual(plain.Pixels, image.Pixels);
-        Assert.Empty(notes);
+        Assert.Equal(["HSL on an HDR profile: applied, but not checked against Camera Raw"], notes.Except(plainNotes));
     }
 
     [GoldenFact]

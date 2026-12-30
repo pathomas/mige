@@ -9,7 +9,11 @@ internal static class SyntheticDng
     /// An uncompressed 16-bit linear raw DNG, little-endian, with an sRGB-like colour matrix.
     /// <paramref name="samples"/> is <paramref name="width"/> x <paramref name="height"/> interleaved RGB.
     /// </summary>
-    public static byte[] LinearRaw(int width, int height, ushort[] samples, ushort orientation = 1)
+    /// <param name="hdrStops">
+    /// Gives the file an HDR profile with a straight tone curve and no black point, and this baseline exposure: the
+    /// render is the samples times 2 to this power, in linear light.
+    /// </param>
+    public static byte[] LinearRaw(int width, int height, ushort[] samples, ushort orientation = 1, int? hdrStops = null)
     {
         Assert.Equal(width * height * 3, samples.Length);
         // XYZ to linear sRGB (D65), and its white.
@@ -17,7 +21,7 @@ internal static class SyntheticDng
         byte[] pixels = new byte[samples.Length * 2];
         for (int i = 0; i < samples.Length; i++) BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(2 * i), samples[i]);
 
-        const ushort Bytes = 1, Ascii = 2, Short = 3, Long = 4, Rational = 5, SRational = 10;
+        const ushort Bytes = 1, Ascii = 2, Short = 3, Long = 4, Rational = 5, Undefined = 7, SRational = 10, Float = 11;
         // In tag order, as TIFF wants them. The strip offset is filled in below.
         (ushort Tag, ushort Type, uint Count, byte[] Data)[] entries =
         [
@@ -39,6 +43,17 @@ internal static class SyntheticDng
             (50728, Rational, 3, Longs(1, 1, 1, 1, 1, 1)), // AsShotNeutral
             (50778, Short, 1, Shorts(21)), // CalibrationIlluminant1: D65
         ];
+        if (hdrStops is { } stops)
+        {
+            (ushort Tag, ushort Type, uint Count, byte[] Data)[] profile =
+            [
+                (50730, SRational, 1, Longs(stops, 1)), // BaselineExposure
+                (50940, Float, 4, [.. new[] { 0f, 0f, 1f, 1f }.SelectMany(BitConverter.GetBytes)]), // ProfileToneCurve
+                (51110, Long, 1, Longs(1)), // DefaultBlackRender: none
+                (52551, Undefined, 8, [1, 0, 1, 0, 0, 0, 0, 0]), // ProfileDynamicRange: version 1, HDR
+            ];
+            entries = [.. entries.Concat(profile).OrderBy(e => e.Tag)];
+        }
 
         int dataStart = 8 + 2 + entries.Length * 12 + 4;
         int stripOffset = dataStart + entries.Sum(e => e.Data.Length > 4 ? (e.Data.Length + 1) / 2 * 2 : 0);

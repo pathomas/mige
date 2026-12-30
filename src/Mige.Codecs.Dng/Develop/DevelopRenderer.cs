@@ -241,6 +241,7 @@ public static class DevelopRenderer
             {
                 renderSettings = renderSettings with { ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings, colourEdit) };
                 applied.UnionWith(ColorSliders.Names);
+                if (DngRenderer.IsHdrOutput(negative, renderSettings)) notes.Add($"colour sliders {UncheckedOnHdr}");
             }
         }
 
@@ -258,6 +259,7 @@ public static class DevelopRenderer
                 renderSettings = renderSettings with { ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings, hslEdit) };
                 // Not a --set value that is not a number: it did not go into the edit.
                 applied.UnionWith(HslAdjust.Names.Where(name => settings.GetDouble(name, 0) != 0));
+                if (DngRenderer.IsHdrOutput(negative, renderSettings)) notes.Add($"HSL {UncheckedOnHdr}");
             }
         }
 
@@ -535,6 +537,8 @@ public static class DevelopRenderer
     }
 
     private const string MasterCurve = "ToneCurvePV2012";
+
+    private const string UncheckedOnHdr = "on an HDR profile: applied, but not checked against Camera Raw";
 
     // Read by the detail steps, which apply them or say in a note why not; never unrecognised.
     private static readonly string[] DetailNames =

@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Mige.Core\Mige.Core.csproj" />
+    <!-- For the curves of the colour spaces. -->
+    <ProjectReference Include="..\Mige.Codecs.Common\Mige.Codecs.Common.csproj" />
     <!-- Managed .NET port of the Adobe DNG SDK, published from the sibling
          H:\git\dngSharp repo as a NuGet package on nuget.org.
          Bundles Dng.Sdk + Dng.Sdk.Jxl (and other codec adapters) in one

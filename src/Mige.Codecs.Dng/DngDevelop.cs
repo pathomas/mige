@@ -2,6 +2,7 @@ using DngSharp.Dng.Sdk.Container;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
+using Mige.Codecs.Common;
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
@@ -57,6 +58,7 @@ public static class DngDevelop
     /// on <paramref name="backend"/> when it accepts the plan (falling back to the CPU, with a note, when
     /// it fails), otherwise on the CPU; then orientation, then the plan's post-render steps.
     /// <paramref name="negative"/> is not changed, so it can be rendered again.
+    /// A file with an HDR profile always renders on the CPU, and what is above white is rolled off.
     /// </summary>
     /// <param name="negative">From <see cref="Prepare"/>.</param>
     /// <param name="settings">
@@ -71,10 +73,12 @@ public static class DngDevelop
     /// GPU fallback, post-step notes), unprefixed and possibly repeated.
     /// </param>
     /// <param name="bitDepth">The bits per sample of the returned image, 8 or 16.</param>
+    /// <param name="colorSpace">The colour space of the returned image, into which the colours are rendered.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="bitDepth"/> is neither 8 nor 16.</exception>
     /// <exception cref="MigeConversionException">The file cannot be rendered.</exception>
     public static DecodedImage Render(
-        PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options, IRenderBackend? backend, Action<string> note, int bitDepth = 8)
+        PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options, IRenderBackend? backend, Action<string> note, int bitDepth = 8,
+        RgbColorSpace colorSpace = RgbColorSpace.Srgb)
     {
         ArgumentNullException.ThrowIfNull(negative);
         ArgumentNullException.ThrowIfNull(settings);
@@ -90,6 +94,12 @@ public static class DngDevelop
         if (plan.Unapplied.Count > 0) note($"Camera Raw settings not applied: {string.Join(", ", plan.Unapplied)}");
         if (plan.Unrecognised.Count > 0) note($"unrecognised Camera Raw settings: {string.Join(", ", plan.Unrecognised)}");
 
+        var render = plan.Settings with { ColorSpace = OutputSpace(colorSpace) };
+        if (DngRenderer.IsHdrOutput(plan.Negative, render)) note("HDR profile: rendered as SDR, highlights above white rolled off");
+
+        // dngSharp gives every space the curve of sRGB, for which the post steps were fitted too. A space with
+        // another curve gets its own after them, from 16 bits, so that the result is rounded once.
+        bool ownCurve = colorSpace is not (RgbColorSpace.Srgb or RgbColorSpace.DisplayP3);
         int width = (int)plan.Negative.Stage3.Bounds.W;
         int height = (int)plan.Negative.Stage3.Bounds.H;
         // Native dng_validate turns the final image upright for its Orientation
@@ -98,24 +108,37 @@ public static class DngDevelop
         var orientation = DngOrientation.FromTiff(plan.Negative.Orientation);
         bool turn = orientation.IsValid && plan.Negative.Orientation != 1;
         DecodedImage image;
-        if (bitDepth == 16)
+        if (bitDepth == 16 || ownCurve)
         {
-            ushort[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
-                static (b, n, s) => b.RenderRgb16(n, s), static (n, s) => DngRenderer.RenderRgb16(n, s));
+            ushort[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb16(n, s),
+                static (n, s) => DngRenderer.IsHdrOutput(n, s)
+                    ? DngRenderer.Quantize16(HdrRollOff.Apply(DngRenderer.RenderLinear(n, s)), n.Mask) : DngRenderer.RenderRgb16(n, s));
             if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
         else
         {
-            byte[] rgb = RenderColours(plan.Negative, plan.Settings, backend, note,
-                static (b, n, s) => b.RenderRgb8(n, s), static (n, s) => DngRenderer.RenderRgb8(n, s));
+            byte[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb8(n, s),
+                static (n, s) => DngRenderer.IsHdrOutput(n, s)
+                    ? DngRenderer.Quantize8(HdrRollOff.Apply(DngRenderer.RenderLinear(n, s)), n.Mask) : DngRenderer.RenderRgb8(n, s));
             if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
 
         // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
-        return ApplyPostSteps(image, plan.PostSteps, note);
+        image = ApplyPostSteps(image, plan.PostSteps, note);
+        return ownCurve ? ColorConversion.FromSrgbCurve(image, colorSpace, bitDepth) : image with { ColorSpace = colorSpace };
     }
+
+    private static OutputColorSpace OutputSpace(RgbColorSpace space) => space switch
+    {
+        RgbColorSpace.Srgb => OutputColorSpace.Srgb,
+        RgbColorSpace.DisplayP3 => OutputColorSpace.DisplayP3,
+        RgbColorSpace.AdobeRgb => OutputColorSpace.AdobeRgb,
+        RgbColorSpace.ProPhotoRgb => OutputColorSpace.ProPhotoRgb,
+        RgbColorSpace.Rec2020 => OutputColorSpace.Rec2020,
+        _ => throw new ArgumentOutOfRangeException(nameof(space), space, null),
+    };
 
     /// <summary>The plan <see cref="Render"/> executes: <paramref name="settings"/> with the overrides on top.</summary>
     internal static DevelopPlan Plan(PreparedNegative negative, DevelopSettings settings, DngDecodeOptions options) =>
@@ -144,7 +167,8 @@ public static class DngDevelop
         PreparedNegative prepared, RenderSettings settings, IRenderBackend? backend, Action<string> note,
         Func<IRenderBackend, PreparedNegative, RenderSettings, T[]> onBackend, Func<PreparedNegative, RenderSettings, T[]> onCpu)
     {
-        if (backend is not null && backend.CanRender(prepared, settings))
+        // Not with an HDR profile: a backend gives finished samples, in which everything above white is lost.
+        if (backend is not null && !DngRenderer.IsHdrOutput(prepared, settings) && backend.CanRender(prepared, settings))
         {
             try
             {
