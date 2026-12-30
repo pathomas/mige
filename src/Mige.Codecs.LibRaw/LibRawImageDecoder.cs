@@ -19,8 +19,8 @@ namespace Mige.Codecs.LibRaw;
 /// <c>dcraw_emu</c> program: the one a release archive carries, or one built or
 /// installed separately — see
 /// <see cref="DcrawEmuLocator"/> for how it's located. The input RAW file (or a
-/// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by <c>dcraw_emu -w -Z &lt;out.ppm&gt;</c>
-/// (camera white balance, default sRGB/gamma rendering, 8-bit output, or 16-bit
+/// temporary copy, see <see cref="ExternalTool.SourceFile"/>) is decoded by <c>dcraw_emu -w -g 2.4 12.92 -Z &lt;out.ppm&gt;</c>
+/// (camera white balance, the sRGB primaries and curve, 8-bit output, or 16-bit
 /// with <c>-6</c>), and the resulting binary PPM (P6) is parsed directly into RGB.
 /// Another colour space is converted from that sRGB.
 ///
@@ -88,8 +88,6 @@ public sealed class LibRawImageDecoder : IImageDecoder
 
             RunDcrawEmu(dcrawEmu, source ?? copyPath, ppmPath, context.BitDepth);
             // Always the colours of sRGB, so another space holds no more of them. sRGB itself keeps its numbers.
-            // The curve is taken as that of sRGB, but dcraw_emu writes that of BT.709 (-g 2.222 4.5) by default, so
-            // mid tones come out darker (mid grey 104, not 118). See TODO.md.
             return ColorConversion.Convert(
                 ReadPpm(ppmPath, context.BitDepth), ColorConversion.Skia(RgbColorSpace.Srgb), context.ColorSpace ?? RgbColorSpace.Srgb);
         }
@@ -104,6 +102,9 @@ public sealed class LibRawImageDecoder : IImageDecoder
     {
         var psi = new ProcessStartInfo(dcrawEmuPath);
         psi.ArgumentList.Add("-w"); // use camera white balance when available
+        psi.ArgumentList.Add("-g"); // the curve of sRGB (power, slope of the dark end); the default is that of BT.709
+        psi.ArgumentList.Add("2.4");
+        psi.ArgumentList.Add("12.92");
         if (bitDepth == 16) psi.ArgumentList.Add("-6"); // 16 bits per sample
         psi.ArgumentList.Add("-Z"); // without it the output goes next to the input
         psi.ArgumentList.Add(ppmPath);

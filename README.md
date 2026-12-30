@@ -229,9 +229,9 @@ built from source, and where
 the application, `PATH`, then `tools\libraw\<rid>\` in a folder above
 it; see **Install**).
 The input RAW file is
-decoded via `dcraw_emu -w -Z <out.ppm>` (a temp copy of it when the input is a
+decoded via `dcraw_emu -w -g 2.4 12.92 -Z <out.ppm>` (a temp copy of it when the input is a
 stream or its path is not plain ASCII; camera white balance,
-default sRGB rendering, 8-bit output; `-6` is added for 16 bits), and the
+the sRGB primaries and curve, 8-bit output; `-6` is added for 16 bits), and the
 resulting binary PPM (P6) is parsed directly into a `DecodedImage`. Decoding fails with a clear
 `LibRawNotAvailableException`/`MigeConversionException` if `dcraw_emu` can't
 be found or exits non-zero.
@@ -720,9 +720,8 @@ space of the output:
   stream, not in a colour box. Such files are taken as sRGB.
 - **DNGs are rendered straight into the space**, so they can use all its colours.
   **Camera RAW is not:** `dcraw_emu` gives sRGB, which is then converted, so the
-  file holds no more colours than sRGB. Its mid tones come out darker than they
-  should in every space (mid grey 104 instead of 118): `dcraw_emu` writes the
-  curve of BT.709, which mige takes as that of sRGB.
+  file holds no more colours than sRGB. `dcraw_emu` is asked for the curve of sRGB
+  (`-g 2.4 12.92`).
 - **`prophoto` and `rec2020` need 16 bits.** Their steps at 8 bits are so wide that
   smooth areas can show bands. It works, with one note per run that recommends
   `--bit-depth 16`. That helps only a source with more than 8 bits (DNG, camera

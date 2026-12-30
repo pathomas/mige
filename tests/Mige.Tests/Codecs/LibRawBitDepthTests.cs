@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Text;
 using Mige.Codecs.Common;
 using Mige.Codecs.LibRaw;
@@ -41,17 +42,27 @@ public sealed class LibRawBitDepthTests
         Assert.Contains("-6", Assert.Single(tool.Runs));
     }
 
+    // "-g 2.4 12.92" is the sRGB curve. Without it dcraw_emu writes that of BT.709. The last two are the two files.
+    [Theory]
+    [InlineData(8, "-w -g 2.4 12.92 -Z")]
+    [InlineData(16, "-w -g 2.4 12.92 -6 -Z")]
+    public void The_tool_is_asked_for_the_sRGB_curve(int bitDepth, string options)
+    {
+        using var tool = new WorkingTool();
+
+        Decode(bitDepth == 16 ? Ppm16() : Ppm(255, Bytes), bitDepth);
+
+        Assert.Equal(options.Split(' '), Assert.Single(tool.Runs)[..^2]);
+    }
+
     [Fact]
-    public void At_8_bits_the_tool_gets_no_new_argument()
+    public void Eight_bits_are_kept_as_they_are()
     {
         using var tool = new WorkingTool();
 
         DecodedImage image = Decode(Ppm(255, Bytes), 8);
 
         Assert.Equal(Bytes, image.Pixels);
-        string[] run = Assert.Single(tool.Runs);
-        Assert.Equal(4, run.Length);
-        Assert.Equal(["-w", "-Z"], run[..2]);
     }
 
     [Fact]
@@ -191,5 +202,68 @@ public sealed class LibRawBitDepthTests
         Assert.Equal((eight.Width, eight.Height), (sixteen.Width, sixteen.Height));
         Assert.Equal(eight.Pixels, Array.ConvertAll(sixteen.Pixels16, s => (byte)(s >> 8)));
         Assert.Contains(sixteen.Pixels16, s => (byte)s != 0); // not 8 bits padded to 16
+    }
+
+    // The real dcraw_emu: the output must be the sRGB curve over what it writes as linear, with the same brightening.
+    [DcrawEmuTheory]
+    [InlineData("16_synthetic_rgbtables_background")]
+    [InlineData("19_synthetic_outofgamut_red")]
+    [InlineData("21_orientation_6")]
+    public void The_output_of_a_raw_file_follows_the_sRGB_curve(string sample)
+    {
+        string path = GoldenData.SamplePath(sample);
+        ushort[] linear = LinearSamples(path);
+        byte[] data = File.ReadAllBytes(path);
+
+        DecodedImage eight = Decode(data, 8);
+        DecodedImage sixteen = Decode(data, 16);
+
+        Assert.Equal(linear.Length, sixteen.Pixels16.Length);
+        Assert.Equal(linear.Length, eight.Pixels.Length);
+        int wrong = 0;
+        for (int i = 0; i < linear.Length; i++)
+        {
+            // The tool cuts the digits off, so the light is from linear[i] up to the next step. 2 codes for its curve.
+            double low = Srgb(linear[i] / 65536.0) * 65535 - 2;
+            double high = Srgb((linear[i] + 1) / 65536.0) * 65535 + 2;
+            if (sixteen.Pixels16[i] < low || sixteen.Pixels16[i] > high) wrong++;
+            if (eight.Pixels[i] < (int)low >> 8 || eight.Pixels[i] > (int)high >> 8) wrong++;
+        }
+
+        Assert.Equal(0, wrong);
+        Assert.Contains(linear, v => v is > 3000 and < 30000); // there are mid tones, where the curves differ most
+    }
+
+    private static double Srgb(double light) =>
+        light <= 0.0031308 ? light * 12.92 : 1.055 * Math.Pow(light, 1 / 2.4) - 0.055;
+
+    // dcraw_emu's linear 16-bit output ("-g 1 1") of a file, read without the decoder.
+    private static ushort[] LinearSamples(string path)
+    {
+        string tool = DcrawEmuLocator.Resolve();
+        string ppm = Path.Combine(Path.GetTempPath(), $"mige-test-linear-{Guid.NewGuid():N}.ppm");
+        var start = new ProcessStartInfo(tool);
+        foreach (string argument in new[] { "-w", "-g", "1", "1", "-6", "-Z", ppm, path }) start.ArgumentList.Add(argument);
+        // As the decoder does: Linux and macOS find libraw beside the tool only when told.
+        start.Environment["LD_LIBRARY_PATH"] = start.Environment["DYLD_LIBRARY_PATH"] = Path.GetDirectoryName(tool);
+        try
+        {
+            using var process = Process.Start(start)!;
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+
+            byte[] file = File.ReadAllBytes(ppm);
+            int end = 0; // the header is three lines
+            for (int lines = 0; lines < 3; end++) if (file[end] == '\n') lines++;
+            Assert.EndsWith("\n65535\n", Encoding.ASCII.GetString(file, 0, end));
+
+            var samples = new ushort[(file.Length - end) / 2];
+            for (int i = 0; i < samples.Length; i++) samples[i] = BinaryPrimitives.ReadUInt16BigEndian(file.AsSpan(end + i * 2));
+            return samples;
+        }
+        finally
+        {
+            File.Delete(ppm);
+        }
     }
 }
