@@ -67,13 +67,11 @@ internal sealed record HeifColour(byte[]? Icc, ushort Primaries, ushort Curve)
     private static uint ImageAt(Stream file, Box meta, int index, int count)
     {
         var off = References(file, meta).Where(r => r.Type is "thmb" or "auxl").Select(r => r.From).ToHashSet();
-        uint main = count == 1 ? ReadMain(file, meta) : 0;
-        if (count == 1 && !off.Contains(main)) return main;
+        if (count == 1 && ReadMain(file, meta) is var main && !off.Contains(main)) return main;
 
         var images = new SortedDictionary<uint, bool>();
         foreach (Item item in Items(file, meta)) images.TryAdd(item.Id, item is { Hidden: false, IsImage: true });
         List<uint> ids = [.. images.Where(image => image.Value && !off.Contains(image.Key)).Select(image => image.Key)];
-        if (count == 1 && ids.Count != 1) return main;
         return ids.Count == count ? ids[index - 1]
             : throw new InvalidDataException($"they are of {ids.Count} images, and heif-dec gives {count}");
     }

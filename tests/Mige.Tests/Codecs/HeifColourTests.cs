@@ -274,8 +274,11 @@ public sealed class HeifColourTests : IDisposable
         byte[] iref = HeifBoxes.Iref(false, (reference, 2, [1]));
 
         Assert.Equal(12, Primaries(new(1, null), new(2, null), new(3, null, Hidden: true)));
-        // With several others it is not known which one, so the main one stands.
-        Assert.Equal(9, Primaries(new(1, null), new(2, null), new(3, null)));
+        // With several others, or none, it is not known which one, and the colour of the main one is that of a thumbnail.
+        Assert.Equal("they are of 2 images, and heif-dec gives 1",
+            Assert.Throws<InvalidDataException>(() => Primaries(new(1, null), new(2, null), new(3, null))).Message);
+        Assert.Equal("they are of 0 images, and heif-dec gives 1",
+            Assert.Throws<InvalidDataException>(() => Primaries(new(1, null, Hidden: true), new(2, null))).Message);
 
         int Primaries(params HeifItem[] items) => HeifColour.Read(new MemoryStream(HeifFile(2, false, items, iprp, iref)), 1, 1)!.Primaries;
     }

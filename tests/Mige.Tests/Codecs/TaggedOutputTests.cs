@@ -134,6 +134,33 @@ public sealed class TaggedOutputTests
         }
     }
 
+    // One array of the file's size, as for a file of 100 MB or more a few of them are too many.
+    [Theory]
+    [InlineData("jpg")]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public void The_file_is_copied_once_to_put_the_profile_in(string format)
+    {
+        var file = new byte[20_000_000];
+        new Random(1).NextBytes(file);
+        byte[] profile = IccProfile.For(RgbColorSpace.DisplayP3);
+        Func<byte[], byte[]> add = format switch
+        {
+            "jpg" => f => ProfileTag.AddToJpeg(f, profile),
+            "png" => f => ProfileTag.AddToPng(f, profile),
+            _ => f => ProfileTag.AddToWebP(f, profile, 5000, 4000),
+        };
+        add(new byte[100]); // so that nothing is loaded in the measured call
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        byte[] result = add(file);
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, file.Length, file.Length + 1_000_000);
+        // Only a piece is new: what follows it is the rest of the file.
+        Assert.InRange(result.Length - file.Length, 1, 1000);
+        Assert.True(result.AsSpan(1000).SequenceEqual(file.AsSpan(1000 - (result.Length - file.Length))));
+    }
+
     [Theory, MemberData(nameof(DepthsAndSpaces))]
     public void A_tiff_carries_the_profile(int depth, RgbColorSpace space)
     {
@@ -227,8 +254,8 @@ public sealed class TaggedOutputTests
     public void The_profile_is_deleted_after_an_error(string format)
     {
         DecodedImage image = Noise(8) with { ColorSpace = RgbColorSpace.ProPhotoRgb };
-        string[] before = TemporaryFiles();
-        string noProgram = Path.Combine(Path.GetTempPath(), $"not-a-program-{Guid.NewGuid():N}.exe");
+        using var folder = new TemporaryFolder(); // another test run writes to the usual one
+        string noProgram = Path.Combine(folder.Path, "not-a-program.exe");
         File.WriteAllText(noProgram, "not a program");
         try
         {
@@ -238,22 +265,21 @@ public sealed class TaggedOutputTests
                 AvifEncLocator.ExplicitPath = CjpegliLocator.ExplicitPath = CjxlLocator.ExplicitPath = program;
                 Exception? error = Record.Exception(() => Encoder(format).Encode(image, Options));
                 Assert.EndsWith("NotAvailableException", error?.GetType().Name);
-                Assert.Equal(before, TemporaryFiles());
+                Assert.Empty(Directory.GetFiles(folder.Path, "mige-*"));
             }
 
             using (new ExternalToolTests.ToolTimeout("1"))
             using (var tool = new WorkingTool("hang"))
             {
                 ExternalToolTests.AssertTimedOut(Record.Exception(() => Encoder(format).Encode(image, Options)), 1);
-                Assert.Contains(Assert.Single(tool.Runs), argument => argument.EndsWith(".icc"));
+                Assert.Contains(Assert.Single(tool.Runs), argument => argument.Contains(folder.Path) && argument.EndsWith(".icc"));
             }
 
-            Assert.Equal(before, TemporaryFiles());
+            Assert.Empty(Directory.GetFiles(folder.Path, "mige-*"));
         }
         finally
         {
             AvifEncLocator.ExplicitPath = CjpegliLocator.ExplicitPath = CjxlLocator.ExplicitPath = null;
-            File.Delete(noProgram);
         }
     }
 
@@ -367,6 +393,14 @@ public sealed class TaggedOutputTests
         Assert.Empty(notes);
     }
 
+    [Theory]
+    [InlineData("avif", "1.4.2", true)]
+    [InlineData("avif", "1.4.3", false)]
+    [InlineData("jxl", "11002", true)]
+    [InlineData("jxl", "12000", false)]
+    public void Only_the_library_whose_structs_are_known_is_read(string format, string version, bool known) =>
+        Assert.Equal(known, ToolReaders.VersionProblem(format, version) is null);
+
     private static IImageEncoder Encoder(string format) => format switch
     {
         "jpg" => new JpegImageEncoder(),
@@ -476,8 +510,25 @@ public sealed class TaggedOutputTests
         Assert.All(files, file => Assert.False(File.Exists(file), $"{file} was left behind."));
     }
 
-    private static string[] TemporaryFiles() =>
-        [.. new[] { "avif", "jpegli", "jxl" }.SelectMany(name => Directory.GetFiles(Path.GetTempPath(), $"mige-{name}-*")).Order()];
+    /// <summary>Is the folder for temporary files, for the whole process, until disposed.</summary>
+    private sealed class TemporaryFolder : IDisposable
+    {
+        private static readonly string[] Variables = ["TMP", "TEMP", "TMPDIR"];
+        private readonly string?[] _before = Array.ConvertAll(Variables, Environment.GetEnvironmentVariable);
+
+        public TemporaryFolder()
+        {
+            foreach (string variable in Variables) Environment.SetEnvironmentVariable(variable, Path);
+        }
+
+        public string Path { get; } = Directory.CreateTempSubdirectory("mige-test-tagged-").FullName;
+
+        public void Dispose()
+        {
+            for (int i = 0; i < Variables.Length; i++) Environment.SetEnvironmentVariable(Variables[i], _before[i]);
+            Directory.Delete(Path, recursive: true);
+        }
+    }
 
     private static byte[] Ppm(DecodedImage image)
     {

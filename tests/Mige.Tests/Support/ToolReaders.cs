@@ -21,7 +21,7 @@ public sealed class RealToolTheoryAttribute : TheoryAttribute
                 "jxl" => CjxlLocator.Resolve(),
                 _ => CjpegliLocator.Resolve(),
             };
-            if (format != "jpegli" && ToolReaders.Library(tool) is null) Skip = $"no library beside {tool} (Windows x64 only)";
+            if (format != "jpegli") Skip = ToolReaders.Problem(format, tool);
         }
         catch (Exception ex) when (ex is AvifNotAvailableException or JpegXlNotAvailableException or JpegliNotAvailableException)
         {
@@ -51,6 +51,32 @@ internal static class ToolReaders
     {
         string library = Path.Combine(Path.GetDirectoryName(tool)!, Path.GetFileName(tool).Contains("avif") ? "avif.dll" : "jxl.dll");
         return PinnedPlatform.SkipReason is null && File.Exists(library) ? library : null;
+    }
+
+    /// <summary>Why the library beside the tool cannot be used here, or null.</summary>
+    public static string? Problem(string format, string tool)
+    {
+        if (Library(tool) is not { } path) return $"no library beside {tool} (Windows x64 only)";
+        try
+        {
+            nint library = NativeLibrary.Load(path);
+            return VersionProblem(format, format == "avif"
+                ? Marshal.PtrToStringUTF8(Function<Create>(library, "avifVersion")()) ?? ""
+                : Function<GetVersion>(library, "JxlDecoderVersion")().ToString());
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// The structs of another version can differ, and reading them at the wrong place could end the whole test run.
+    /// </summary>
+    public static string? VersionProblem(string format, string version)
+    {
+        string known = format == "avif" ? "1.4.2" : "11002"; // 0.11.2
+        return version == known ? null : $"{format} library {version}, not {known}: check the offsets in ToolReaders";
     }
 
     public static AvifContent ReadAvif(byte[] file, int width, int height)
@@ -152,6 +178,7 @@ internal static class ToolReaders
         Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(library, name));
 
     private delegate nint Create();
+    private delegate uint GetVersion();
     private delegate nint CreateWith(nint memoryManager);
     private delegate void Destroy(nint handle);
     private delegate int ReadMemory(nint decoder, nint image, byte[] data, nuint size);

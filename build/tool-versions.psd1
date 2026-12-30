@@ -1,6 +1,8 @@
 # The pinned source of everything the build\Get-*.ps1 scripts fetch. Ref is a
 # tag or a full commit SHA. LibDe265 is the version of the overlay port in
 # build\vcpkg-overlay\libde265: change them together.
+# After a change of LibAvif or LibJxl, check the struct offsets and the versions in
+# tests\Mige.Tests\Support\ToolReaders.cs: its tests skip with another version.
 @{
     Jpegli   = @{ Url = 'https://github.com/google/jpegli.git';         Ref = '031a0077f5799a6041004267fc12b956c1f52a20' }
     LibAvif  = @{ Url = 'https://github.com/AOMediaCodec/libavif.git';  Ref = 'v1.4.2' }

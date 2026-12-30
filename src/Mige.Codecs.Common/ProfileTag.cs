@@ -25,7 +25,7 @@ internal static class ProfileTag
         var head = new byte[4];
         BinaryPrimitives.WriteUInt16BigEndian(head, 0xFFE2);
         BinaryPrimitives.WriteUInt16BigEndian(head.AsSpan(2), checked((ushort)(2 + 14 + profile.Length)));
-        return [.. file.AsSpan(0, at), .. head, .. "ICC_PROFILE\0"u8, 1, 1, .. profile, .. file.AsSpan(at)];
+        return Insert(file, at, [.. head, .. "ICC_PROFILE\0"u8, 1, 1, .. profile]);
     }
 
     /// <summary>Adds the profile as an <c>iCCP</c> chunk right after the header.</summary>
@@ -43,7 +43,7 @@ internal static class ProfileTag
         BinaryPrimitives.WriteInt32BigEndian(length, typeAndData.Length - 4);
         BinaryPrimitives.WriteUInt32BigEndian(checksum, Crc32(typeAndData));
         const int afterHeader = 8 + 25; // the signature and IHDR
-        return [.. file.AsSpan(0, afterHeader), .. length, .. typeAndData, .. checksum, .. file.AsSpan(afterHeader)];
+        return Insert(file, afterHeader, [.. length, .. typeAndData, .. checksum]);
     }
 
     /// <summary>
@@ -64,11 +64,18 @@ internal static class ProfileTag
 
         var length = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(length, profile.Length);
-        byte[] result =
-        [
-            .. file.AsSpan(0, 12), .. extended, .. "ICCP"u8, .. length, .. profile, .. new byte[profile.Length & 1], .. file.AsSpan(12),
-        ];
+        byte[] result = Insert(file, 12, [.. extended, .. "ICCP"u8, .. length, .. profile, .. new byte[profile.Length & 1]]);
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(4), result.Length - 8);
+        return result;
+    }
+
+    /// <summary>A copy of the file with a piece put in. The file can be large, so it is copied once.</summary>
+    private static byte[] Insert(byte[] file, int at, ReadOnlySpan<byte> piece)
+    {
+        byte[] result = GC.AllocateUninitializedArray<byte>(checked(file.Length + piece.Length));
+        file.AsSpan(0, at).CopyTo(result);
+        piece.CopyTo(result.AsSpan(at));
+        file.AsSpan(at).CopyTo(result.AsSpan(at + piece.Length));
         return result;
     }
 

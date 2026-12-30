@@ -158,17 +158,18 @@ public static class SkiaImageReader
         // Transparency is multiplied into the colours and divided out again, which rounds; the other layouts are rare.
         using var decoded = SKBitmap.Decode(codec);
         if (decoded is null) return null;
-        var rgba = new SKBitmap(info);
-        using var canvas = new SKCanvas(rgba);
-        canvas.DrawBitmap(decoded, 0, 0, new SKSamplingOptions(), paint: null);
         if (hasTables)
         {
             // Without a colour space Skia gives the numbers of the file. Should that fail, it has used the tables, as
-            // it normally does.
+            // it normally does. This copy is gone before the next one is made.
             using var plain = SKBitmap.Decode(codec, decoded.Info.WithColorSpace(null));
-            tables = plain is null || !plain.GetPixelSpan().SequenceEqual(decoded.GetPixelSpan()) || IsBlackAndWhite(rgba);
+            tables = plain is null || !plain.GetPixelSpan().SequenceEqual(decoded.GetPixelSpan());
         }
 
+        var rgba = new SKBitmap(info);
+        using var canvas = new SKCanvas(rgba);
+        canvas.DrawBitmap(decoded, 0, 0, new SKSamplingOptions(), paint: null);
+        if (hasTables) tables = tables || IsBlackAndWhite(rgba);
         return rgba;
     }
 
