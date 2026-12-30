@@ -3,361 +3,138 @@ using SkiaSharp;
 namespace Mige.Codecs.Common;
 
 /// <summary>
-/// Unpacks the JPEGs of the strips or tiles of a TIFF file with Skia. Skia needs a complete JPEG each, guesses its
-/// colours from markers that say nothing in a TIFF, and gives a half picture without a word when data is missing. So each
-/// one is taken apart, checked down to its last code, and put together again.
+/// Unpacks the JPEGs of the strips or tiles of a TIFF file with Skia. Skia needs a complete JPEG for each, guesses its
+/// colours from markers that say nothing in a TIFF, and reserves memory for any size. So each one is checked and put
+/// together again.
 /// </summary>
 /// <param name="ycbcr">Whether the TIFF says that three components are YCbCr; else they are taken as they are.</param>
 internal sealed class TiffJpeg(int components, bool ycbcr)
 {
-    private const byte Start = 0xD8, End = 0xD9, Restart0 = 0xD0, HuffmanTables = 0xC4, QuantisationTables = 0xDB, RestartInterval = 0xDD, Scan = 0xDA;
+    private const byte HuffmanTables = 0xC4, Start = 0xD8, End = 0xD9, Scan = 0xDA, QuantisationTables = 0xDB, RestartInterval = 0xDD;
 
-    /// <summary>
-    /// The tables that are valid at a place of a JPEG, as whole segments: 4 for the quantisation, then 4 of codes for the
-    /// first coefficient of a block and 4 for the others. Each new one takes the place of an old one, so a file cannot
-    /// make them long.
-    /// </summary>
-    private sealed record Tables(byte[]?[] Segments, HuffmanTable?[] Codes, int Restart)
-    {
-        public Tables Copy() => new([.. Segments], [.. Codes], Restart);
-        public int Restart { get; set; } = Restart;
-    }
+    /// <summary>The common tables go before each strip, so they must be short. All that a JPEG can use have 2.7 KB.</summary>
+    private const int MaxTables = 8192;
 
-    private readonly record struct Component(byte Id, int Across, int Down);
-
-    private readonly Tables _common = new(new byte[]?[12], new HuffmanTable?[8], 0);
+    private readonly MemoryStream _tables = new();
 
     // Used again for each strip.
     private byte[] _rgba = [];
 
+    private bool IsGrey => components == 1;
+
     /// <summary>Takes the tables that the strips share (tag 347), a JPEG without a picture.</summary>
     public void ReadTables(byte[] data)
     {
-        var reader = new Segments(data);
-        while (!reader.AtEnd && reader.Next(out ReadOnlySpan<byte> body) is var marker && marker != End) ReadTable(marker, body, _common);
+        int at = FirstMarker(data);
+        while (at < data.Length)
+        {
+            byte marker = Next(data, ref at, out ReadOnlySpan<byte> segment);
+            if (marker == End) break;
+            if (IsNeeded(marker)) _tables.Write(segment);
+        }
+
+        if (_tables.Length > MaxTables) throw TiffUnpacker.Damaged("its JPEG tables are too long");
     }
 
     /// <param name="height">The rows that are needed.</param>
     /// <param name="mostHeight">How many it may have.</param>
     public TiffUnpacker Open(byte[] data, int width, int height, int mostHeight)
     {
-        Tables tables = _common.Copy();
-        var jpeg = new MemoryStream(data.Length + 1024);
+        var jpeg = new MemoryStream(data.Length + (int)_tables.Length + 32);
         jpeg.Write([0xFF, Start]);
         // Only this decides about the colours then: 1 is YCbCr, 0 no conversion.
-        if (components == 3) Put(jpeg, 0xEE, [.. "Adobe"u8, 0, 100, 0, 0, 0, 0, ycbcr ? (byte)1 : (byte)0]);
+        if (!IsGrey) jpeg.Write([0xFF, 0xEE, 0, 14, .. "Adobe"u8, 0, 100, 0, 0, 0, 0, ycbcr ? (byte)1 : (byte)0]);
+        _tables.WriteTo(jpeg); // a table of the strip itself comes later, and so takes the place of a common one
 
-        var reader = new Segments(data);
-        Component[]? frame = null;
-        var missing = new HashSet<int>(Enumerable.Range(0, components));
+        // From marker to marker up to the end, without which the data was cut. Data that is missing before a good
+        // end is not seen, as in an ordinary .jpg: Skia fills the rest with grey, and only another decoder could tell.
+        int at = FirstMarker(data), rows = 0;
+        bool scanned = false;
         while (true)
         {
-            byte marker = reader.Next(out ReadOnlySpan<byte> body);
+            byte marker = Next(data, ref at, out ReadOnlySpan<byte> segment);
             if (marker == End) break;
-            if (marker is >= 0xC0 and <= 0xCF and not (HuffmanTables or 0xC8 or 0xCC))
+            if (marker is >= 0xC0 and <= 0xCF and not HuffmanTables)
             {
-                if (frame is not null) throw Wrong();
-                frame = ReadFrame(marker, body, width, height, mostHeight, out height);
-                Put(jpeg, marker, body);
+                if (rows > 0) throw Wrong();
+                rows = CheckFrame(marker, segment[4..], width, height, mostHeight);
             }
             else if (marker == Scan)
             {
-                if (frame is null) throw Wrong();
-                for (int i = 0; i < 12; i++)
-                {
-                    if (tables.Segments[i] is { } table) Put(jpeg, i < 4 ? QuantisationTables : HuffmanTables, table);
-                }
-
-                Put(jpeg, RestartInterval, [(byte)(tables.Restart >> 8), (byte)tables.Restart]);
-                Put(jpeg, Scan, body);
-                jpeg.Write(CheckScan(ref reader, body, frame, missing, tables, width, height));
+                if (rows == 0) throw Wrong();
+                scanned = true;
+                int start = at - segment.Length;
+                at = EndOfScan(data, at);
+                segment = data.AsSpan(start, at - start);
             }
-            else
+            else if (!IsNeeded(marker))
             {
-                ReadTable(marker, body, tables);
+                continue;
             }
+
+            jpeg.Write(segment);
         }
 
-        if (missing.Count > 0) throw TiffUnpacker.EndsEarly();
+        if (!scanned) throw TiffUnpacker.EndsEarly();
         jpeg.Write([0xFF, End]);
-        return new Rows(this, jpeg, width, height);
+        return new Rows(this, jpeg, width, rows);
     }
 
     private static InvalidDataException Wrong() => TiffUnpacker.Damaged("its JPEG data is not in order");
 
-    private static void Put(MemoryStream to, byte marker, ReadOnlySpan<byte> body)
+    /// <summary>Whether it is a table. What programs add, and comments, are left out; there is nothing else.</summary>
+    private static bool IsNeeded(byte marker) => marker switch
     {
-        to.Write([0xFF, marker, (byte)((body.Length + 2) >> 8), (byte)(body.Length + 2)]);
-        to.Write(body);
+        QuantisationTables or HuffmanTables or RestartInterval => true,
+        >= 0xE0 and <= 0xEF or 0xFE => false,
+        _ => throw Wrong(),
+    };
+
+    private static int FirstMarker(byte[] data) => data is [0xFF, Start, ..] ? 2 : throw TiffUnpacker.Damaged("its JPEG data has no start");
+
+    /// <summary>The next marker, and its segment: the marker, the length and what belongs to it.</summary>
+    private static byte Next(byte[] data, ref int at, out ReadOnlySpan<byte> segment)
+    {
+        segment = [];
+        if (at < data.Length && data[at] != 0xFF) throw Wrong();
+        while (at < data.Length && data[at] == 0xFF) at++; // a marker can have several
+        if (at == data.Length) throw TiffUnpacker.EndsEarly();
+        byte marker = data[at++];
+        if (marker == End) return marker;
+        if (data.Length - at < 2) throw TiffUnpacker.EndsEarly();
+        int length = data[at] << 8 | data[at + 1];
+        if (length < 2) throw Wrong();
+        if (length > data.Length - at) throw TiffUnpacker.EndsEarly();
+        segment = data.AsSpan(at - 2, length + 2);
+        at += length;
+        return marker;
     }
 
-    private static void ReadTable(byte marker, ReadOnlySpan<byte> body, Tables tables)
+    /// <summary>The place of the marker behind the data of a scan. A byte FF in the data has a 0 behind it, or belongs to a restart.</summary>
+    private static int EndOfScan(byte[] data, int at)
     {
-        switch (marker)
+        for (; at < data.Length - 1; at++)
         {
-            case QuantisationTables:
-                while (body.Length > 0)
-                {
-                    int size = body[0] >> 4 == 0 ? 65 : 129;
-                    if ((body[0] & 15) > 3 || size > body.Length) throw Wrong();
-                    tables.Segments[body[0] & 15] = body[..size].ToArray();
-                    body = body[size..];
-                }
-
-                break;
-            case HuffmanTables:
-                while (body.Length > 0)
-                {
-                    int count = 0;
-                    if (body.Length < 17 || (body[0] & 0xEF) > 3) throw Wrong();
-                    foreach (byte codes in body[1..17]) count += codes;
-                    if (count > 256 || body.Length < 17 + count) throw Wrong();
-                    int slot = (body[0] >> 4) * 4 + (body[0] & 15);
-                    tables.Segments[4 + slot] = body[..(17 + count)].ToArray();
-                    tables.Codes[slot] = new HuffmanTable(tables.Segments[4 + slot]!);
-                    body = body[(17 + count)..];
-                }
-
-                break;
-            case RestartInterval:
-                if (body.Length != 2) throw Wrong();
-                tables.Restart = body[0] << 8 | body[1];
-                break;
-            case >= 0xE0 and <= 0xEF or 0xFE: // what programs add, and comments
-                break;
-            case 0xCC:
-                throw new InvalidDataException("JPEG with arithmetic coding is not supported");
-            default:
-                throw Wrong();
+            int next = data.AsSpan(at).IndexOf((byte)0xFF);
+            if (next < 0) break;
+            at += next;
+            if (at < data.Length - 1 && data[at + 1] is not (0 or >= 0xD0 and <= 0xD7 or 0xFF)) return at;
         }
+
+        throw TiffUnpacker.EndsEarly();
     }
 
-    private Component[] ReadFrame(byte marker, ReadOnlySpan<byte> body, int width, int height, int mostHeight, out int stored)
+    /// <summary>Checks the kind and the size, and gives the number of rows.</summary>
+    private int CheckFrame(byte marker, ReadOnlySpan<byte> body, int width, int height, int mostHeight)
     {
-        // Skia reads progressive ones, but nobody could tell then whether all of the data is there.
-        string? kind = marker switch { 0xC0 or 0xC1 => null, 0xC2 => "progressive JPEG", 0xC3 => "lossless JPEG", >= 0xC9 => "JPEG with arithmetic coding", _ => "hierarchical JPEG" };
+        string? kind = marker switch { <= 0xC2 => null, 0xC3 => "lossless JPEG", >= 0xC9 => "JPEG with arithmetic coding", _ => "hierarchical JPEG" };
         if (kind is not null) throw new InvalidDataException($"{kind} is not supported");
-        if (body.Length < 6 || body.Length != 6 + 3 * body[5]) throw Wrong();
+        if (body.Length < 6) throw Wrong();
         if (body[0] != 8) throw new InvalidDataException($"JPEG with {body[0]} bits per sample is not supported");
-        stored = body[1] << 8 | body[2];
-        int across = body[3] << 8 | body[4];
+        int rows = body[1] << 8 | body[2], columns = body[3] << 8 | body[4];
         // Some writers give the last strip as many rows as the others.
-        if (across != width || stored < height || stored > mostHeight || body[5] != components)
-        {
-            throw TiffUnpacker.Damaged($"a JPEG of {across}x{stored} pixels with {body[5]} components in a strip or tile of {width}x{height} with {components}");
-        }
-
-        var frame = new Component[components];
-        for (int i = 0; i < components; i++)
-        {
-            byte factors = body[7 + 3 * i];
-            frame[i] = new Component(body[6 + 3 * i], factors >> 4, factors & 15);
-            if (frame[i].Across is < 1 or > 4 || frame[i].Down is < 1 or > 4) throw Wrong();
-        }
-
-        return frame;
-    }
-
-    /// <summary>
-    /// Reads all codes of a scan, without making pixels of them, and gives its bytes. It must have the codes for each block
-    /// of the picture and nothing else.
-    /// </summary>
-    private static ReadOnlySpan<byte> CheckScan(
-        ref Segments reader, ReadOnlySpan<byte> header, Component[] frame, HashSet<int> missing, Tables tables, int width, int height)
-    {
-        if (header.Length < 1 || header[0] < 1 || header.Length != 4 + 2 * header[0]) throw Wrong();
-        int mostAcross = frame.Max(c => c.Across), mostDown = frame.Max(c => c.Down);
-        int unitWidth = 8 * mostAcross, unitHeight = 8 * mostDown;
-        var blocks = new List<(HuffmanTable First, HuffmanTable Others)>(); // of one unit
-        for (int i = 0; i < header[0]; i++)
-        {
-            byte id = header[1 + 2 * i], use = header[2 + 2 * i];
-            int index = Array.FindIndex(frame, c => c.Id == id);
-            while (index >= 0 && !missing.Contains(index)) index = Array.FindIndex(frame, index + 1, c => c.Id == id); // some have the same name
-            if (index < 0 || (use & 0xCC) != 0) throw Wrong();
-            missing.Remove(index);
-            if (tables.Codes[use >> 4] is not { } first || tables.Codes[4 + (use & 15)] is not { } others) throw TiffUnpacker.Damaged("a table of its JPEG data is missing");
-            Component component = frame[index];
-            int count = component.Across * component.Down;
-            if (header[0] == 1)
-            {
-                // Alone it comes block after block, and only as many as it needs.
-                count = 1;
-                (width, height) = (Divide(width * component.Across, mostAcross), Divide(height * component.Down, mostDown));
-                unitWidth = unitHeight = 8;
-            }
-
-            for (int n = 0; n < count; n++) blocks.Add((first, others));
-        }
-
-        if (blocks.Count > 10) throw Wrong(); // the most that the standard allows
-
-        ReadOnlySpan<byte> rest = reader.Rest;
-        var bits = new BitReader(rest);
-        long units = (long)Divide(width, unitWidth) * Divide(height, unitHeight);
-        for (long unit = 0; unit < units; unit++)
-        {
-            if (tables.Restart > 0 && unit > 0 && unit % tables.Restart == 0) bits.Restart((byte)(Restart0 + (unit / tables.Restart - 1) % 8));
-            foreach (var (first, others) in blocks)
-            {
-                bits.Skip(bits.Decode(first) & 15);
-                for (int at = 1; at < 64; at++)
-                {
-                    int code = bits.Decode(others), size = code & 15;
-                    if (size == 0 && code != 0xF0) break; // the rest of the block is 0
-                    at += code >> 4; // so many are 0 before the next
-                    if (at > 63) throw TiffUnpacker.Damaged("its JPEG data has too many values in a block");
-                    bits.Skip(size);
-                }
-            }
-        }
-
-        int length = bits.End();
-        reader.Skip(length);
-        return rest[..length];
-
-        static int Divide(int value, int by) => (value + by - 1) / by;
-    }
-
-    /// <summary>Goes through a JPEG from marker to marker.</summary>
-    private ref struct Segments
-    {
-        private readonly ReadOnlySpan<byte> _data;
-        private int _at = 2;
-
-        public Segments(ReadOnlySpan<byte> data)
-        {
-            if (data is not [0xFF, Start, ..]) throw TiffUnpacker.Damaged("its JPEG data has no start");
-            _data = data;
-        }
-
-        public readonly bool AtEnd => _at == _data.Length;
-        public readonly ReadOnlySpan<byte> Rest => _data[_at..];
-
-        public void Skip(int count) => _at += count;
-
-        /// <summary>The next marker, and what belongs to it.</summary>
-        public byte Next(out ReadOnlySpan<byte> body)
-        {
-            body = [];
-            if (_at < _data.Length && _data[_at] != 0xFF) throw Wrong();
-            while (_at < _data.Length && _data[_at] == 0xFF) _at++; // a marker can have several
-            if (_at == _data.Length) throw TiffUnpacker.EndsEarly();
-            byte marker = _data[_at++];
-            if (marker == TiffJpeg.End) return marker;
-            if (_data.Length - _at < 2) throw TiffUnpacker.EndsEarly();
-            int length = _data[_at] << 8 | _data[_at + 1];
-            if (length < 2) throw Wrong();
-            if (length > _data.Length - _at) throw TiffUnpacker.EndsEarly();
-            body = _data.Slice(_at + 2, length - 2);
-            _at += length;
-            return marker;
-        }
-    }
-
-    /// <summary>The codes of a table, as in the segment: its number, how many there are of 1 to 16 bits, and what they mean.</summary>
-    private sealed class HuffmanTable
-    {
-        // For the next 8 bits: the length of the code and what it means, or 0 for a longer one.
-        private readonly ushort[] _short = new ushort[256];
-        // For each length: the first number that is no code of it (with 16 bits, so that they can be compared), and the
-        // distance from a code to its place in the segment.
-        private readonly int[] _end = new int[17], _offset = new int[17];
-        private readonly byte[] _segment;
-
-        public HuffmanTable(byte[] segment)
-        {
-            _segment = segment;
-            int code = 0, at = 17;
-            for (int length = 1; length <= 16; length++, code <<= 1)
-            {
-                _offset[length] = at - code;
-                for (int i = 0; i < segment[length]; i++, code++, at++)
-                {
-                    if (code >= 1 << length) throw Wrong();
-                    if (length <= 8) _short.AsSpan(code << (8 - length), 1 << (8 - length)).Fill((ushort)(length << 8 | segment[at]));
-                }
-
-                _end[length] = code << (16 - length);
-            }
-        }
-
-        /// <param name="next">The next 16 bits.</param>
-        /// <returns>The length of the code, 0 when there is none, and what it means.</returns>
-        public (int Length, int Value) Find(int next)
-        {
-            int found = _short[next >> 8];
-            if (found != 0) return (found >> 8, found & 255);
-            for (int length = 9; length <= 16; length++)
-            {
-                if (next < _end[length]) return (length, _segment[_offset[length] + (next >> (16 - length))]);
-            }
-
-            return (0, 0);
-        }
-    }
-
-    /// <summary>Reads the bits of a scan. Behind a byte FF there is a 0 that does not count; else it starts a marker.</summary>
-    private ref struct BitReader(ReadOnlySpan<byte> data)
-    {
-        private readonly ReadOnlySpan<byte> _data = data;
-        private ulong _bits;
-        private int _count, _at;
-
-        private void Fill()
-        {
-            while (_count <= 48 && _at < _data.Length)
-            {
-                byte next = _data[_at];
-                if (next == 0xFF)
-                {
-                    if (_at + 1 == _data.Length || _data[_at + 1] != 0) return;
-                    _at++;
-                }
-
-                _at++;
-                _bits = _bits << 8 | next;
-                _count += 8;
-            }
-        }
-
-        public int Decode(HuffmanTable table)
-        {
-            if (_count < 16) Fill();
-            // Behind the last bits there are 0 for a moment.
-            int next = (int)(_count >= 16 ? _bits >> (_count - 16) : _bits << (16 - _count)) & 0xFFFF;
-            var (length, value) = table.Find(next);
-            if (length > _count) throw TiffUnpacker.EndsEarly();
-            if (length == 0) throw TiffUnpacker.Damaged("its JPEG data has a code that does not exist");
-            _count -= length;
-            return value;
-        }
-
-        public void Skip(int count)
-        {
-            if (_count < count) Fill();
-            if (_count < count) throw TiffUnpacker.EndsEarly();
-            _count -= count;
-        }
-
-        /// <summary>The place of the next marker. Before it there may only be the unused bits of the last byte.</summary>
-        public int End()
-        {
-            Fill();
-            if (_count >= 8) throw TiffUnpacker.Damaged("its JPEG data has more blocks than the picture");
-            _bits = 0;
-            _count = 0;
-            return _at;
-        }
-
-        public void Restart(byte marker)
-        {
-            End();
-            while (_at + 1 < _data.Length && _data[_at] == 0xFF && _data[_at + 1] == 0xFF) _at++;
-            if (_at + 1 >= _data.Length) throw TiffUnpacker.EndsEarly();
-            if (_data[_at + 1] != marker) throw TiffUnpacker.Damaged("a part of its JPEG data is missing");
-            _at += 2;
-        }
+        return columns == width && rows >= height && rows <= mostHeight && body[5] == components ? rows : throw TiffUnpacker.Damaged(
+            $"a JPEG of {columns}x{rows} pixels with {body[5]} components in a strip or tile of {width}x{height} with {components}");
     }
 
     /// <summary>The rows of one JPEG, which Skia unpacks as they are asked for.</summary>
@@ -388,6 +165,7 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
             Span<byte> pixels = _owner.IsGrey ? to : _owner._rgba.AsSpan(0, size);
             fixed (byte* start = pixels)
             {
+                // Fewer rows are what "incomplete input" is here.
                 if (_codec.GetScanlines((IntPtr)start, rows, _info.RowBytes) != rows) throw Failed();
             }
 
@@ -396,6 +174,4 @@ internal sealed class TiffJpeg(int components, bool ycbcr)
 
         public override void Dispose() => _codec.Dispose();
     }
-
-    private bool IsGrey => components == 1;
 }

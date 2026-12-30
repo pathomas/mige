@@ -347,11 +347,11 @@ public sealed class TiffInputTests : IDisposable
         Assert.InRange(expected.Zip(image.Pixels, (e, a) => Math.Abs(e - a)).Max(), 0, 3);
     }
 
-    /// <summary>Strips or tiles of a smooth picture as JPEGs, from the writer of LibTiff.NET with the tables apart, or whole ones from Skia.</summary>
-    private static byte[] Subsampled(int across, int down, int quality, int tile, bool skia, int width, int height)
+    /// <summary>Strips or tiles of a smooth picture as JPEGs, from the writer of LibTiff.NET with the tables apart, or whole ones from Skia, or progressive ones.</summary>
+    private static byte[] Subsampled(int across, int down, int quality, int tile, string writer, int width, int height)
     {
         ushort[] samples = Smooth(width, height, 3);
-        if (!skia)
+        if (writer == "LibTiff")
         {
             return TiffFiles.Compressed(width, height, 3, 8, samples, Compression.JPEG, Photometric.YCBCR, tile: tile, rowsPerStrip: 16, more: tiff =>
             {
@@ -367,6 +367,15 @@ public sealed class TiffInputTests : IDisposable
         {
             for (int left = 0; left < width; left += unitWidth)
             {
+                if (writer == "progressive")
+                {
+                    int rows = tile > 0 ? tile : Math.Min(16, height - top);
+                    units.Add(TiffFiles.ProgressiveJpeg(unitWidth, rows, across, down, quality, [.. from y in Enumerable.Range(top, rows)
+                        from x in Enumerable.Range(left, unitWidth) from c in Enumerable.Range(0, 3)
+                        select (byte)samples[(Math.Min(y, height - 1) * width + Math.Min(x, width - 1)) * 3 + c]]));
+                    continue;
+                }
+
                 using var bitmap = new SKBitmap(new SKImageInfo(unitWidth, tile > 0 ? tile : Math.Min(16, height - top), SKColorType.Rgba8888, SKAlphaType.Opaque));
                 byte At(int x, int y, int c) => (byte)samples[(Math.Min(top + y, height - 1) * width + Math.Min(left + x, width - 1)) * 3 + c];
                 for (int i = 0; i < bitmap.Width * bitmap.Height; i++)
@@ -392,8 +401,9 @@ public sealed class TiffInputTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, 1, false), InlineData(2, 2, false), InlineData(1, 1, true), InlineData(2, 1, true), InlineData(2, 2, true)]
-    public void A_jpeg_is_as_LibTiff_reads_it(int across, int down, bool skia)
+    [InlineData(1, 1, "LibTiff"), InlineData(2, 2, "LibTiff"), InlineData(1, 1, "Skia"), InlineData(2, 1, "Skia"), InlineData(2, 2, "Skia")]
+    [InlineData(1, 1, "progressive"), InlineData(2, 2, "progressive")]
+    public void A_jpeg_is_as_LibTiff_reads_it(int across, int down, string writer)
     {
         // Smooth, without sharp edges: there the two make the colours between two samples differently.
         const int width = 101, height = 75;
@@ -401,9 +411,9 @@ public sealed class TiffInputTests : IDisposable
         {
             foreach (int tile in new[] { 0, 32 })
             {
-                byte[] file = Subsampled(across, down, quality, tile, skia, width, height);
+                byte[] file = Subsampled(across, down, quality, tile, writer, width, height);
                 using var reader = Tiff.ClientOpen("test", "r", new MemoryStream(file), new TiffStream());
-                Assert.Equal(!skia, reader.GetField(TiffTag.JPEGTABLES) is not null);
+                Assert.Equal(writer == "LibTiff", reader.GetField(TiffTag.JPEGTABLES) is not null);
                 int[] raster = new int[width * height];
                 Assert.True(reader.ReadRGBAImageOriented(width, height, raster, BitMiracle.LibTiff.Classic.Orientation.TOPLEFT));
                 byte[] expected = [.. raster.SelectMany(p => new[] { (byte)Tiff.GetR(p), (byte)Tiff.GetG(p), (byte)Tiff.GetB(p) })];
@@ -491,44 +501,24 @@ public sealed class TiffInputTests : IDisposable
         for (int cut = 0; cut < data.Length; cut++)
         {
             Assert.Null(Try(data[..cut])); // as it is
-            if (cut < data.Length - 2) Assert.Null(Try([.. data[..cut], 0xFF, 0xD9])); // with an end that a program has added
             Assert.Null(Try([.. data[..cut], .. new byte[data.Length - cut]])); // written in part, on a disk
         }
 
-        // A hole in the middle: what remains is a good JPEG with too few blocks, or with the wrong ones.
-        int[] marks = [.. Enumerable.Range(0, data.Length - 1).Where(i => data[i] == 0xFF && data[i + 1] is >= 0xD0 and <= 0xD7)];
-        Assert.Equal(restart > 0, marks.Length > 0);
-        for (int i = 0; i + 1 < marks.Length; i++) Assert.Null(Try([.. data[..marks[i]], .. data[marks[i + 1]..]]));
-        // Blocks behind the last one.
-        Assert.Null(Try([.. data[..^2], 0x12, 0x34, 0xFF, 0xD9]));
         // Fill bytes before a marker are allowed.
         Assert.Equal(whole, Try([.. data[..^2], 0xFF, 0xFF, 0xFF, 0xD9]));
+        // And anything behind the end.
+        Assert.Equal(whole, Try([.. data, 1, 2, 3]));
     }
 
-    // Skia calls nearly all of these a success, with a grey rest.
     [Theory]
-    [InlineData(1, 1), InlineData(2, 1), InlineData(2, 2)]
-    public void A_cut_jpeg_with_an_end_is_refused(int across, int down)
+    [InlineData(1, 1), InlineData(2, 2)]
+    public void A_progressive_jpeg_that_is_cut_is_refused(int across, int down)
     {
         const int width = 37, height = 16;
-        byte[] file = Subsampled(across, down, 95, 0, skia: true, width, height);
-        int start = 8, size = file.AsSpan().LastIndexOf((ReadOnlySpan<byte>)[0xFF, 0xD9]) + 2 - start;
-        byte[] data = file.AsSpan(start, size).ToArray(), whole = Decode(file).Pixels;
-        int kept = 0;
-        for (int cut = 0; cut < size - 2; cut++)
-        {
-            byte[] changed = TiffFiles.Build(TiffPart.Picture(width, height, 8, 3, YCbCr, [.. data[..cut], 0xFF, 0xD9]).Set(259, Short, 7));
-            try
-            {
-                Assert.Equal(whole, new TiffImageDecoder().Decode(new MemoryStream(changed)).Pixels);
-                kept++;
-            }
-            catch (MigeConversionException)
-            {
-            }
-        }
-
-        Assert.InRange(kept, 0, 1); // the last byte can be without a needed bit
+        byte[] samples = [.. Smooth(width, height, 3).Select(v => (byte)v)], data = TiffFiles.ProgressiveJpeg(width, height, across, down, 95, samples);
+        TiffPart Part(byte[] unit) => TiffPart.Picture(width, height, 8, 3, YCbCr, unit).Set(259, Short, 7);
+        Assert.InRange(samples.Zip(Decode(TiffFiles.Build(Part(data))).Pixels, (e, a) => Math.Abs(e - a)).Max(), 0, 12);
+        for (int cut = 0; cut < data.Length; cut++) AssertRefused(TiffFiles.Build(Part(data[..cut])), Damaged);
     }
 
     [Fact]
@@ -557,7 +547,6 @@ public sealed class TiffInputTests : IDisposable
             Refused(new FlatJpeg(30, 21, (1, 1, 1)), Damaged);
             Refused(new FlatJpeg(30, 21, [.. Three, (4, 1, 1)]), Damaged);
             Refused(good with { Precision = 12 }, "12 bits");
-            Refused(good with { Frame = 0xC2 }, "progressive JPEG is not supported");
             Refused(good with { Frame = 0xC9 }, "arithmetic", "not supported");
             Refused(good with { Frame = 0xC3 }, "lossless JPEG", "not supported");
             AssertRefused(TiffFiles.Build(JpegPart(good, Rgb, good.Make(tables: false))), Damaged);
@@ -576,18 +565,19 @@ public sealed class TiffInputTests : IDisposable
     }
 
     [Fact]
-    public void Long_tables_for_many_jpeg_strips_are_read_once()
+    public void Tables_and_scans_that_only_take_time_are_refused()
     {
-        const int count = 5000;
-        var jpeg = new FlatJpeg(1, 1, (1, 1, 1));
-        byte[] data = jpeg.Make(tables: false);
-        TiffPart part = TiffPart.Picture(1, count, 8, 1, Black, data).Set(259, Short, 7).Set(278, Long, 1);
-        part.Set(273, Long, [.. Enumerable.Repeat(8L, count)]).Set(279, Long, [.. Enumerable.Repeat((long)data.Length, count)]);
-        part.Set(JpegTables, [0xFF, 0xD8, .. Enumerable.Repeat(FlatJpeg.Tables, 3000).SelectMany(t => t), 0xFF, 0xD9]);
-        byte[] file = TiffFiles.Build(part);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        Assert.All(Decode(file).Pixels, v => Assert.Equal(40, v));
-        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 10);
+        var jpeg = new FlatJpeg(30, 21, Three);
+        TiffPart Part(int times) => JpegPart(jpeg, Rgb, jpeg.Make(tables: false))
+            .Set(JpegTables, [0xFF, 0xD8, .. Enumerable.Repeat(FlatJpeg.Tables, times).SelectMany(t => t), 0xFF, 0xD9]);
+        Assert.Equal(Stored(jpeg), Decode(TiffFiles.Build(Part(2))).Pixels); // the later ones count
+        AssertCheap(() => AssertRefused(TiffFiles.Build(Part(3000)), Damaged, "tables"));
+
+        // Each scan of a progressive JPEG goes over the whole picture, however short it is. Skia allows fewer than 100.
+        byte[] data = TiffFiles.ProgressiveJpeg(30, 21, 1, 1, 90, [.. Smooth(30, 21, 3).Select(v => (byte)v)]);
+        int last = data.AsSpan().LastIndexOf((ReadOnlySpan<byte>)[0xFF, 0xDA]);
+        byte[] many = [.. data[..last], .. Enumerable.Repeat(data[last..^2], 500).SelectMany(scan => scan), 0xFF, 0xD9];
+        AssertCheap(() => AssertRefused(TiffFiles.Build(JpegPart(jpeg, YCbCr, many)), Damaged));
     }
 
     [Fact]

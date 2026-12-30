@@ -197,6 +197,37 @@ internal static class TiffFiles
         return file.Replace(entry, changed);
     }
 
+    /// <summary>
+    /// A progressive YCbCr JPEG of an RGB picture, with all kinds of scans. No other encoder here can make one, and
+    /// LibTiff.NET keeps its own to itself.
+    /// </summary>
+    public static byte[] ProgressiveJpeg(int width, int height, int across, int down, int quality, byte[] rgb)
+    {
+        const string space = "BitMiracle.LibJpeg.Classic.";
+        var assembly = typeof(Tiff).Assembly;
+        object jpeg = Activator.CreateInstance(assembly.GetType(space + "jpeg_compress_struct", true)!)!;
+        object? Call(string name, params object[] values) => jpeg.GetType().GetMethod(name)!.Invoke(jpeg, values);
+        void Set(object of, string name, object value) => of.GetType().GetProperty(name)!.SetValue(of, value);
+        var stream = new MemoryStream();
+        Call("jpeg_stdio_dest", stream);
+        Set(jpeg, "Image_width", width);
+        Set(jpeg, "Image_height", height);
+        Set(jpeg, "Input_components", 3);
+        Set(jpeg, "In_color_space", Enum.Parse(assembly.GetType(space + "J_COLOR_SPACE", true)!, "JCS_RGB"));
+        Call("jpeg_set_defaults");
+        Call("jpeg_set_quality", quality, true);
+        object luma = ((Array)jpeg.GetType().GetProperty("Component_info")!.GetValue(jpeg)!).GetValue(0)!;
+        Set(luma, "H_samp_factor", across);
+        Set(luma, "V_samp_factor", down);
+        Call("jpeg_simple_progression");
+        Call("jpeg_start_compress", true);
+        foreach (byte[] row in rgb.Chunk(width * 3)) Call("jpeg_write_scanlines", new[] { row }, 1);
+        Call("jpeg_finish_compress");
+        byte[] file = stream.ToArray();
+        Assert.True(file.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xC2]) > 0);
+        return file;
+    }
+
     /// <summary>The bytes of one row: 16-bit samples in the order of this machine, or of the file with <paramref name="big"/>.</summary>
     public static byte[] Pack(int bits, IEnumerable<ushort> samples, bool? big = null)
     {
