@@ -198,6 +198,12 @@ items), which the 266-file reference set does not have.
   peak, and 8 threads slow a single conversion by 12-15%. dngSharp never reads
   `DngHost.Allocator`. The number of files at once bounds the memory. See
   `docs/batch-performance-2026-12.md`.
+- [ ] **An ordinary TIFF as input gives a wrong picture**, without an error or a note: `DngImageDecoder`
+  claims `.tif`/`.tiff`, and dngSharp renders it as raw data. Mige's own TIFF of (60, 160, 70) comes back
+  as (0, 0, 0).
+- [ ] **Camera RAW mid tones are too dark** (mid grey 104 instead of 118): `dcraw_emu` writes the BT.709 curve
+  by default (`-g 2.222 4.5`), and mige takes it as that of sRGB. The fix is `-g 2.4 12.92`. It changes every
+  RAW conversion, so it needs the user's decision.
 - [ ] Apply Camera Raw edits to non-DNG raws: [#25](https://github.com/pathomas/mige/issues/25)
 
 ## 5. Upstream and housekeeping

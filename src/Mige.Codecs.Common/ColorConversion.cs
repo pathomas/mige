@@ -71,8 +71,8 @@ public static class ColorConversion
     /// The space wanted. Null keeps that of the file when it is an <see cref="RgbColorSpace"/>; any other becomes
     /// sRGB, with a note.
     /// </param>
-    /// <param name="note">Takes a note, without the name of the file.</param>
-    public static DecodedImage FromTagged(DecodedImage image, SKColorSpace? tagged, RgbColorSpace? wanted, Action<string> note)
+    /// <param name="note">Takes a note, without the name of the file. Null when nobody listens.</param>
+    public static DecodedImage FromTagged(DecodedImage image, SKColorSpace? tagged, RgbColorSpace? wanted, Action<string>? note)
     {
         RgbNumbers? from = Numbers(tagged ?? Skia(RgbColorSpace.Srgb));
         if (from is null) return NotUsed(image, "it is an HDR one (PQ or HLG)", note);
@@ -85,7 +85,7 @@ public static class ColorConversion
                 if (from.IsNear(RgbNumbers.Of(space))) return image with { ColorSpace = space };
             }
 
-            note("the colour space of the source is none that mige can keep: converted to sRGB");
+            note?.Invoke("the colour space of the source is none that mige can keep: converted to sRGB");
         }
 
         return Convert(image, from, wanted ?? RgbColorSpace.Srgb);
@@ -95,7 +95,7 @@ public static class ColorConversion
     /// Like <see cref="FromTagged"/>, with the ICC profile of the file as it is stored; null without one. One that
     /// cannot be used leaves the numbers as they are, as sRGB, with a note.
     /// </summary>
-    public static DecodedImage FromIcc(DecodedImage image, byte[]? icc, RgbColorSpace? wanted, Action<string> note)
+    public static DecodedImage FromIcc(DecodedImage image, byte[]? icc, RgbColorSpace? wanted, Action<string>? note)
     {
         SKColorSpace? tagged;
         try
@@ -158,11 +158,14 @@ public static class ColorConversion
     /// <summary>The reason for a good profile whose curves or colours are tables, or whose curves differ.</summary>
     internal const string TableProfile = "it is not a simple one, with a matrix and one curve";
 
-    /// <summary>Leaves the numbers as they are, as sRGB, with a note that gives the reason.</summary>
-    public static DecodedImage NotUsed(DecodedImage image, string reason, Action<string> note)
+    /// <summary>
+    /// Leaves the numbers as they are, as sRGB, with a note that gives the reason. Without a <paramref name="note"/>
+    /// nobody is told, so the image does not say <see cref="DecodedImage.ColorSpaceNoted"/>.
+    /// </summary>
+    public static DecodedImage NotUsed(DecodedImage image, string reason, Action<string>? note)
     {
-        note($"colour profile not used: {reason}; the numbers are kept as they are, as sRGB");
-        return image with { ColorSpace = RgbColorSpace.Srgb, ColorSpaceNoted = true };
+        note?.Invoke($"colour profile not used: {reason}; the numbers are kept as they are, as sRGB");
+        return image with { ColorSpace = RgbColorSpace.Srgb, ColorSpaceNoted = note is not null };
     }
 
     // A space of mige's own has more digits in RgbNumbers than in Skia's object.

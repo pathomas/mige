@@ -312,6 +312,36 @@ public sealed class TaggedInputTests
     }
 
     [Fact]
+    public void Without_a_callback_the_converter_says_that_the_space_is_another()
+    {
+        string dir = Directory.CreateTempSubdirectory("mige-test-tagged-").FullName;
+        try
+        {
+            string input = Path.Combine(dir, "a.png");
+            File.WriteAllBytes(input, WithProfile(Plain("png", 8), P3[..200]));
+            var encoders = new EncoderRegistry();
+            encoders.Register(new PngImageEncoder());
+            List<string> Notes(CommonImageDecoder decoder)
+            {
+                var decoders = new DecoderRegistry();
+                decoders.Register(decoder);
+                var notes = new List<string>();
+                new ImageConverter(decoders, encoders).Convert(
+                    input, Path.Combine(dir, "b.png"), null, new EncodeOptions(ColorSpace: RgbColorSpace.DisplayP3), notes.Add);
+                return notes;
+            }
+
+            Assert.Equal(["a.png: not converted to Display P3, so the output is in sRGB"], Notes(new CommonImageDecoder()));
+            Assert.Empty(Notes(new CommonImageDecoder(_notes.Add)));
+            Assert.Single(_notes);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void A_jpeg_profile_in_several_pieces_is_put_together()
     {
         byte[] plain = Plain("jpg", 8);

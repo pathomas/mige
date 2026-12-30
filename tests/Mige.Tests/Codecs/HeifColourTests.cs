@@ -332,6 +332,31 @@ public sealed class HeifColourTests : IDisposable
         }
     }
 
+    // Unreadable boxes, codes that mige does not know, and a damaged profile.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Without_a_callback_no_image_says_that_there_is_a_note(int kind)
+    {
+        byte[] box = kind switch
+        {
+            0 => HeifBoxes.Box("colr", "nc"u8),
+            1 => HeifBoxes.Nclx(99, 99),
+            _ => HeifBoxes.Box("colr", [.. "prof"u8, .. P3[..200]]),
+        };
+        string path = WriteFile(1, false, [new(1, 0, Png: Png8)], HeifBoxes.Iprp([box], false, (1, [1])));
+
+        Assert.True(Decode(path, wanted: RgbColorSpace.DisplayP3).ColorSpaceNoted);
+        Assert.Single(_notes);
+
+        using var tool = new WorkingTool("images");
+        using var stream = File.OpenRead(path);
+        DecodedImage image = new HeifImageDecoder().Decode(stream, new DecodeContext(path, 8, RgbColorSpace.DisplayP3));
+        Assert.Equal(RgbColorSpace.Srgb, image.ColorSpace);
+        Assert.False(image.ColorSpaceNoted);
+    }
+
     [Fact]
     public void A_property_that_is_not_there_is_no_colour()
     {

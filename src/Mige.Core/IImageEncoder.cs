@@ -30,7 +30,10 @@ public interface IImageEncoder
 
     /// <summary>
     /// Encodes <paramref name="image"/> to bytes in the format this encoder
-    /// handles, honoring <paramref name="options"/> where applicable.
+    /// handles, honoring <paramref name="options"/> where applicable. An image
+    /// whose <see cref="DecodedImage.ColorSpace"/> is not sRGB must have that
+    /// space written into the file, or be converted to sRGB; else its colours
+    /// come out wrong without a note.
     /// </summary>
     byte[] Encode(DecodedImage image, EncodeOptions options);
 }

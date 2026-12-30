@@ -739,7 +739,8 @@ internal static class Program
         Console.Error.WriteLine("                   prophoto, rec2020, or source (that of the input; sRGB for DNG");
         Console.Error.WriteLine("                   and camera RAW). Inputs with a colour profile are converted.");
         Console.Error.WriteLine("                   Any output but sRGB is tagged with its space. For prophoto");
-        Console.Error.WriteLine("                   and rec2020, use --bit-depth 16.");
+        Console.Error.WriteLine("                   and rec2020, use --bit-depth 16 if the source has more");
+        Console.Error.WriteLine("                   than 8 bits.");
         Console.Error.WriteLine("  --all-images     convert every image of a HEIC that holds several, to numbered");
         Console.Error.WriteLine("                   files: out.jpg gives out-1.jpg, out-2.jpg, ... Without it, only");
         Console.Error.WriteLine("                   the main image is converted. A file with one image keeps the");

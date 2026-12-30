@@ -53,11 +53,11 @@ internal static class ColorSpaceOption
 
     /// <summary>
     /// A note for the spaces that are so wide that 8 bits are too few steps, or null. That of the source is not known
-    /// here, and its numbers are kept, so it gets none.
+    /// here, and its numbers are kept, so it gets none. More bits help only a source that has them: others stay at 8.
     /// </summary>
     internal static string? BandingNote(RgbColorSpace? space, int bitDepth, EncoderRegistry encoders) =>
         bitDepth <= 8 && space is (RgbColorSpace.ProPhotoRgb or RgbColorSpace.Rec2020)
             ? $"{space.Value.DisplayName()} at 8 bits per channel can show bands in smooth areas; " +
-              $"use --bit-depth 16 ({string.Join(", ", BitDepthOption.DeepFormats(encoders))})"
+              $"for a source with more than 8 bits, use --bit-depth 16 ({string.Join(", ", BitDepthOption.DeepFormats(encoders))})"
             : null;
 }

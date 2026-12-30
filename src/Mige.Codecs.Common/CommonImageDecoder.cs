@@ -78,6 +78,6 @@ public sealed class CommonImageDecoder : IImageDecoder
     {
         // Names the file, since batch mode interleaves files.
         string prefix = string.IsNullOrEmpty(context.SourcePath) ? "Common decoder: " : $"Common decoder: {Path.GetFileName(context.SourcePath)}: ";
-        return SkiaImageReader.Decode(stream, context, note => _diagnostics?.Invoke(prefix + note));
+        return SkiaImageReader.Decode(stream, context, _diagnostics is null ? null : note => _diagnostics(prefix + note));
     }
 }

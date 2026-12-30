@@ -712,20 +712,26 @@ space of the output:
 - **A profile that cannot be used never stops a conversion.** The numbers are kept
   as they are, as sRGB, also with another `--color-space`, and a note names the
   file and the reason: a damaged profile, a CMYK one, an HDR one (PQ or HLG), or
-  one with tables instead of a matrix and a curve.
+  one with tables instead of a matrix and a curve. One with tables is used after
+  all for most grey or transparent images read at 8 bits: they are converted from
+  it to sRGB, without a note.
 - **Not seen:** Adobe RGB that a camera names only in the EXIF data of a JPEG, a
   profile in a BMP or GIF, and colour that a HEIC names only inside its video
   stream, not in a colour box. Such files are taken as sRGB.
 - **DNGs are rendered straight into the space**, so they can use all its colours.
   **Camera RAW is not:** `dcraw_emu` gives sRGB, which is then converted, so the
-  file holds no more colours than sRGB.
+  file holds no more colours than sRGB. Its mid tones come out darker than they
+  should in every space (mid grey 104 instead of 118): `dcraw_emu` writes the
+  curve of BT.709, which mige takes as that of sRGB.
 - **`prophoto` and `rec2020` need 16 bits.** Their steps at 8 bits are so wide that
   smooth areas can show bands. It works, with one note per run that recommends
-  `--bit-depth 16`.
+  `--bit-depth 16`. That helps only a source with more than 8 bits (DNG, camera
+  RAW, 16-bit PNG, HEIC over 8 bits); any other stays at 8 bits, never padded.
 - **Some Camera Raw settings look different in a wide space**, because they were
   fitted for sRGB. A note names them: the red, green and blue point curves in
   every space but sRGB, `Dehaze` in Adobe RGB, ProPhoto RGB and Rec.2020, and
-  colour grading in ProPhoto RGB.
+  colour grading in ProPhoto RGB. Others, such as sharpening, differ slightly,
+  without a note.
 - **There is no HDR output.** A DNG with an HDR camera profile, and an HDR edit of
   Lightroom (`HDREditMode`), are rendered as SDR in every space; no file is
   written with a PQ or HLG curve.
@@ -1110,7 +1116,9 @@ coefficients; see [`docs/develop-fit.md`](docs/develop-fit.md).
    `--bit-depth` error use.
 
 An encoder that can write more than 8 bits per channel says so in
-`MaxBitDepth`.
+`MaxBitDepth`. An encoder must write the colour space of an image that is not
+sRGB (`DecodedImage.ColorSpace`) into the file, or convert the image to sRGB;
+otherwise its colours come out wrong without a note.
 
 No changes to `Mige.Core`, `ImageConverter`, or existing codec projects are
 needed to add a new format.
@@ -1125,6 +1133,8 @@ needed to add a new format.
   except one synthetic sample (within 4).
 - xUnit tests in `tests\Mige.Tests` cover the golden DNG renders, GPU/CPU
   parity, decoder failure behaviour and CLI option parsing (see **Tests**).
+- Not supported: an ordinary TIFF as input. `.tif`/`.tiff` files are read as DNGs,
+  so one gives a wrong picture, without an error or a note.
 
 ## Tests
 

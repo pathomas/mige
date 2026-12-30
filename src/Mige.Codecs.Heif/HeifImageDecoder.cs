@@ -189,6 +189,8 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
     /// <param name="noted">Whether the note that the colour boxes cannot be read was given. It is about the whole file.</param>
     private DecodedImage ReadPng(string path, string heicPath, DecodeContext context, int index, int count, ref bool noted)
     {
+        Action<string>? note = _diagnostics is null ? null
+            : text => _diagnostics(NotePrefix(context) + (count > 1 ? $"image {index}: " : "") + text);
         HeifColour? colour = null;
         string? problem = null;
         try
@@ -213,17 +215,17 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
             var (primaries, curve) = (colour.Primaries, colour.Curve);
             var space = primaries <= byte.MaxValue && curve <= byte.MaxValue ? ColorConversion.FromCicp((byte)primaries, (byte)curve) : null;
             return space is null
-                ? ColorConversion.NotUsed(image, $"mige does not know the nclx codes {primaries}/{curve}", Note)
-                : ColorConversion.FromTagged(image, space, context.ColorSpace, Note);
+                ? ColorConversion.NotUsed(image, $"mige does not know the nclx codes {primaries}/{curve}", note)
+                : ColorConversion.FromTagged(image, space, context.ColorSpace, note);
         }
 
         // The profile of the box is in the PNG too, unless heif-dec found it wrong. The reader must see it there,
         // because Skia uses some profiles itself.
         bool unknown = false;
-        var result = SkiaImageReader.Decode(pngStream, context, Note, applyOrientation, image =>
+        var result = SkiaImageReader.Decode(pngStream, context, note, applyOrientation, image =>
         {
             unknown = problem is not null;
-            return unknown ? image with { ColorSpaceNoted = true } : ColorConversion.FromIcc(image, colour?.Icc, context.ColorSpace, Note);
+            return unknown ? image with { ColorSpaceNoted = note is not null } : ColorConversion.FromIcc(image, colour?.Icc, context.ColorSpace, note);
         });
         if (unknown && !noted)
         {
@@ -232,8 +234,6 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
         }
 
         return result;
-
-        void Note(string text) => _diagnostics?.Invoke(NotePrefix(context) + (count > 1 ? $"image {index}: " : "") + text);
     }
 
     // Names the file, since batch mode interleaves files.

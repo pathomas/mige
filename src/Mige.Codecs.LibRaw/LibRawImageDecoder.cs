@@ -87,7 +87,9 @@ public sealed class LibRawImageDecoder : IImageDecoder
             }
 
             RunDcrawEmu(dcrawEmu, source ?? copyPath, ppmPath, context.BitDepth);
-            // Always sRGB, so another space holds no more colours. sRGB itself keeps its numbers.
+            // Always the colours of sRGB, so another space holds no more of them. sRGB itself keeps its numbers.
+            // The curve is taken as that of sRGB, but dcraw_emu writes that of BT.709 (-g 2.222 4.5) by default, so
+            // mid tones come out darker (mid grey 104, not 118). See TODO.md.
             return ColorConversion.Convert(
                 ReadPpm(ppmPath, context.BitDepth), ColorConversion.Skia(RgbColorSpace.Srgb), context.ColorSpace ?? RgbColorSpace.Srgb);
         }

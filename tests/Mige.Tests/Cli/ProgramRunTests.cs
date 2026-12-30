@@ -662,7 +662,7 @@ public sealed class ProgramRunTests : IDisposable
     }
 
     private const string BandingNote =
-        "note: ProPhoto RGB at 8 bits per channel can show bands in smooth areas; use --bit-depth 16 (png, avif)";
+        "note: ProPhoto RGB at 8 bits per channel can show bands in smooth areas; for a source with more than 8 bits, use --bit-depth 16 (png, avif)";
 
     public static TheoryData<RgbColorSpace?, string[]> ColorSpaces => new()
     {

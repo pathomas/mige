@@ -64,7 +64,7 @@ public class ColorSpaceOptionTests
         Program.RegisterBuiltIns(new DecoderRegistry(), encoders, null, DngDecodeOptions.Default);
 
         Assert.Equal(
-            name is null ? null : $"{name} at 8 bits per channel can show bands in smooth areas; use --bit-depth 16 (png, tiff, avif, jxl)",
+            name is null ? null : $"{name} at 8 bits per channel can show bands in smooth areas; for a source with more than 8 bits, use --bit-depth 16 (png, tiff, avif, jxl)",
             ColorSpaceOption.BandingNote(space, bitDepth, encoders));
     }
 }

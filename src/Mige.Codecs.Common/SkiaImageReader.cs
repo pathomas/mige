@@ -16,11 +16,11 @@ public static class SkiaImageReader
     /// Decodes like <see cref="Decode(Stream, int, bool)"/>, and gives the image in the colour space that is wanted,
     /// from the one that a JPEG, PNG or WebP file names (see <see cref="ColorTag"/>); without one it is sRGB.
     /// </summary>
-    /// <param name="note">Takes a note about a colour space that cannot be used or kept, without the name of the file.</param>
+    /// <param name="note">Takes a note about a colour space that cannot be used or kept, without the name of the file. Null when nobody listens.</param>
     /// <param name="applyOrientation">As for <see cref="DecodeToRgb24"/>.</param>
     /// <param name="untagged">Gives the image in the space wanted when the file names none; null takes it as sRGB.</param>
     public static DecodedImage Decode(
-        Stream stream, DecodeContext context, Action<string> note, bool applyOrientation = true, Func<DecodedImage, DecodedImage>? untagged = null)
+        Stream stream, DecodeContext context, Action<string>? note, bool applyOrientation = true, Func<DecodedImage, DecodedImage>? untagged = null)
     {
         // The colour is read first, so the stream must go back.
         using MemoryStream? copy = stream.CanSeek ? null : CopyRest(stream);
