@@ -231,7 +231,22 @@ items), which the 266-file reference set does not have.
   M9 one failed its 4 s budget in Debug (4.27 s; `2e2ec24` takes 3.9 to 4.0 s
   there, and both about 2.6 s in Release). Debug runs only print the times; the
   Release command is in `.github/copilot-instructions.md`.
-- [ ] Track the known dngSharp gaps Mige inherits: [#29](https://github.com/pathomas/mige/issues/29)
+- [x] Track the known dngSharp gaps Mige inherits: [#29](https://github.com/pathomas/mige/issues/29).
+  On each dngSharp upgrade, review these against the new release and update this
+  list and the DNG section of the README:
+  - CFA demosaic is bilinear and supports Bayer patterns only.
+  - `ExtraCameraProfiles`, including their per-profile gain maps, are not read.
+    The default IFD 0 profile and its gain map can still be used.
+  - The historical `ShadowScale` / `Stage3Gain` report is stale: 0.2.3 reads
+    `ShadowScale` and accounts for `Stage3Gain` in its raw-domain exposure ramp.
+  - The historical saturated out-of-gamut clipping discrepancy improved with
+    camera clipping and ProPhoto pinning. Upstream pinned a synthetic red-ramp
+    regression test, but could not reproduce the exact original case.
+  Check the upstream [remaining-work report](https://github.com/pathomas/dngSharp/blob/v0.2.3/docs/plans/remaining-work.md)
+  (including its later corrections) and [TODO](https://github.com/pathomas/dngSharp/blob/v0.2.3/TODO.md)
+  as well as the new release's sources. Re-run Mige's golden and GPU parity
+  tests with the reference set and a device available; investigate any changed
+  rendering before updating the recorded status.
 
 ## 6. Distribution
 
