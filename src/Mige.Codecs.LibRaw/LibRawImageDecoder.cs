@@ -25,10 +25,10 @@ namespace Mige.Codecs.LibRaw;
 /// Another colour space is converted from that sRGB.
 ///
 /// <para>Deliberately does <b>not</b> claim <c>.dng</c>/<c>.tif</c>/<c>.tiff</c>
-/// — those stay with <see cref="Mige.Codecs.Dng.DngImageDecoder"/>. LibRaw can
-/// also decode plain DNGs, but mige only routes to it for RAW extensions the
-/// DNG decoder doesn't already own, so the two never compete for the same
-/// file.</para>
+/// — a DNG goes to <see cref="Mige.Codecs.Dng.DngImageDecoder"/>, also when it is
+/// named <c>.tif</c>, and any other TIFF to <see cref="TiffImageDecoder"/>. LibRaw
+/// can also decode plain DNGs, but mige only routes to it for the other RAW
+/// extensions, so no two decoders accept the same file.</para>
 /// </remarks>
 public sealed class LibRawImageDecoder : IImageDecoder
 {
@@ -61,11 +61,10 @@ public sealed class LibRawImageDecoder : IImageDecoder
     public bool CanDecode(string path) => SupportedExtensions.Contains(Path.GetExtension(path));
 
     // No magic-byte sniff: most of the formats above are TIFF-structured
-    // (same "II*\0"/"MM\0*" signature as DNG), so a content sniff can't
-    // reliably disambiguate them from Mige.Codecs.Dng's DngImageDecoder.
-    // Extension-based resolution (above) is the supported path; an
-    // extensionless RAW file falls back to whatever decoder's sniff claims
-    // it and will surface a clear error from Decode() if that's wrong.
+    // (same "II*\0"/"MM\0*" signature as DNG and ordinary TIFFs), so the
+    // first bytes don't tell them apart. Resolution by extension (above) is the
+    // supported path. One of those without its extension goes to
+    // TiffImageDecoder, which refuses it as a camera RAW.
     public bool CanDecode(ReadOnlySpan<byte> header) => false;
 
     public DecodedImage Decode(Stream stream) => Decode(stream, new DecodeContext());

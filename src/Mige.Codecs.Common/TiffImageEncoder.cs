@@ -11,8 +11,8 @@ namespace Mige.Codecs.Common;
 /// </summary>
 /// <remarks>
 /// Written by hand rather than via SkiaSharp: SkiaSharp has no TIFF encoder
-/// (<see cref="SkiaSharp.SKEncodedImageFormat"/> has no Tiff member, only
-/// decode support goes through libtiff internally). No native dependency is
+/// (<see cref="SkiaSharp.SKEncodedImageFormat"/> has no Tiff member), and
+/// cannot read TIFF either (see <see cref="TiffImageDecoder"/>). No native dependency is
 /// needed either, because <see cref="DecodedImage"/>'s interleaved RGB
 /// samples already match TIFF's baseline chunky-RGB layout
 /// (PhotometricInterpretation=RGB, SamplesPerPixel=3, BitsPerSample=8/8/8 or

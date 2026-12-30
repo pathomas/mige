@@ -16,6 +16,8 @@
 | – | [**M22 Colour space**](2026-12-29-m22-colour-space.md): done ([design](../specs/2026-12-29-colour-space-design.md)) | #3, #4, #24, N1 | – |
 | – | [**M23 Tone refit**](2026-12-29-m23-tone-refit.md): done | #1, #2, #5 | – |
 | – | [**M24 Export all images of a HEIC**](2026-12-29-m24-all-images.md): done | #30 | – |
+| – | **M26 Camera RAW curve**: done; `dcraw_emu` is asked for the curve of sRGB, mid grey was 104, not 118 | – | – |
+| – | [**M27 Ordinary TIFF input**](2026-12-29-m27-tiff-input.md): done | – | – |
 | 6 | **M25 Distribution channels** | D1 to D4 | the user: GitHub Releases only for now (2026-12-29) |
 | – | Waiting on the user or on dngSharp | #6 to #11, #25 to #27, #29, J1 | see "Waiting" |
 

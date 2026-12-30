@@ -198,12 +198,18 @@ items), which the 266-file reference set does not have.
   peak, and 8 threads slow a single conversion by 12-15%. dngSharp never reads
   `DngHost.Allocator`. The number of files at once bounds the memory. See
   `docs/batch-performance-2026-12.md`.
-- [ ] **An ordinary TIFF as input gives a wrong picture**, without an error or a note: `DngImageDecoder`
-  claims `.tif`/`.tiff`, and dngSharp renders it as raw data. Mige's own TIFF of (60, 160, 70) comes back
-  as (0, 0, 0).
+- [x] **An ordinary TIFF as input gave a wrong picture**, without an error or a note: `DngImageDecoder`
+  claimed every `.tif`/`.tiff`, and dngSharp rendered it as raw data. M27: `TiffImageDecoder` reads the common
+  kinds with up to 16 bits, and refuses the others with an error. The DNG decoder takes only files with the tag
+  `DNGVersion`.
+- [ ] TIFF input: fax compression (CCITT G3 and G4) is refused. SkiaSharp and .NET cannot unpack it, so it needs
+  code of its own.
+- [ ] TIFF input: tiles much larger than the picture are unpacked whole, so a small crafted file can cost much.
+  The limit is 1400 times the size of the file. Measured with a picture of one pixel: 0.9 MB of LZW took 1.7 s
+  (1.2 GB unpacked), and 0.6 MB of Deflate in one very wide tile took 600 MB of memory.
 - [x] **Camera RAW mid tones were too dark:** `dcraw_emu` writes the BT.709 curve by default
   (`-g 2.222 4.5`), and mige took it as that of sRGB. mige now passes `-g 2.4 12.92`. Every camera RAW
-  conversion is lighter than before (mid grey 118, was 104; in the dark tones up to 17 of 255). DNG is not
+  conversion is lighter than before (mid grey 118, was 104; in the dark tones up to 16 of 255). DNG is not
   changed.
 - [ ] Apply Camera Raw edits to non-DNG raws: [#25](https://github.com/pathomas/mige/issues/25)
 

@@ -15,7 +15,8 @@ Today it can decode **DNG** (via [`Dng.Sdk`](https://github.com/), a managed
 package) and other camera **RAW formats** (CR2, CR3, NEF,
 ARW, RAF, RW2, ORF, PEF, SRW, ... via [LibRaw](https://www.libraw.org/)'s
 `dcraw_emu`), **HEIC/HEIF** (decode-only, via
-[libheif](https://github.com/strukturag/libheif)'s `heif-dec`), and encode
+[libheif](https://github.com/strukturag/libheif)'s `heif-dec`), ordinary
+pictures (JPEG, PNG, WebP, BMP, GIF and [TIFF](#tiff-input)), and encode
 **JPEG / PNG / WebP / TIFF / AVIF / JPEG XL** (using SkiaSharp, native
 command-line codecs, or the built-in TIFF writer as appropriate). The whole
 point of the architecture below is that more decoders and encoders can be
@@ -95,11 +96,11 @@ error.
 
 ```
 Mige.Core              — format-agnostic abstractions + orchestration
-Mige.Codecs.Dng        — IImageDecoder for .dng/.tif via dngSharp's DngRenderer
+Mige.Codecs.Dng        — IImageDecoder for DNGs (.dng, or named .tif/.tiff) via dngSharp's DngRenderer
 Mige.Codecs.Dng.Gpu    — optional CUDA/OpenCL colour render for the DNG decoder (DngSharp.Dng.Sdk.Gpu)
 Mige.Codecs.LibRaw     — IImageDecoder for RAW camera files via LibRaw's dcraw_emu
 Mige.Codecs.Heif       — IImageDecoder for .heic/.heif/.hif via libheif's heif-dec
-Mige.Codecs.Common     — IImageDecoder for jpg/png/webp/bmp/gif + IImageEncoder for jpg/png/webp/tiff via SkiaSharp (+ a hand-written TIFF writer)
+Mige.Codecs.Common     — IImageDecoder for jpg/png/webp/bmp/gif + IImageEncoder for jpg/png/webp via SkiaSharp (+ a TIFF reader and writer of its own)
 Mige.Codecs.Jpegli     — IImageEncoder for "jpegli" via google/jpegli's cjpegli
 Mige.Codecs.Avif       — IImageEncoder for "avif" via AOMediaCodec/libavif's avifenc
 Mige.Codecs.JpegXl      — IImageEncoder for "jxl" via libjxl's cjxl
@@ -116,6 +117,8 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
   sRGB (the default), Display P3, Adobe RGB, ProPhoto RGB or Rec.2020.
 - **`IImageDecoder`** — `CanDecode(string path)` / `CanDecode(ReadOnlySpan<byte> header)`
   for extension + magic-byte matching, and `Decode(Stream) → DecodedImage`.
+  A decoder whose first bytes are not enough to know a file also overrides
+  `CanDecode(Stream)`, which sees all of it.
   `Decode(Stream, DecodeContext)` also gets the source path and the bit depth
   and colour space asked for; a decoder that cannot give 16 bits returns an
   8-bit image, and one that cannot give the colour space says in the image which
@@ -128,8 +131,9 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
   space.
 - **`DecoderRegistry`** / **`EncoderRegistry`** — mutable registries
   (`Register(...)`) that hosts populate at startup; `Resolve(...)` picks a
-  decoder by extension (falling back to TIFF/DNG magic-byte sniffing for
-  ambiguous/extension-less files) or an encoder by format string.
+  decoder by extension (by the content of the file, with `CanDecode(Stream)`,
+  when no decoder or several claim the extension) or an encoder by format
+  string. When several decoders accept a file, the first one registered gets it.
 - **`ImageConverter`** — the single orchestration entry point: resolves a
   decoder and encoder from the registries, decodes, encodes, writes the file.
   `EncodeOptions.BitDepth` (8 by default, or 16) and `EncodeOptions.ColorSpace`
@@ -137,7 +141,7 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
   Throws `MigeConversionException` with a clear message when no decoder/
   encoder is registered for a given input/output. `Convert` returns the bits
   per channel written. `ConvertAll` converts every image of a file whose
-  decoder is an **`IMultiImageDecoder`** (HEIC), one in memory at a time, and
+  decoder is an **`IMultiImageDecoder`** (HEIC, TIFF), one in memory at a time, and
   returns the paths written.
 - **Diagnostics:** `ImageConverter`, `BatchConverter` and `BenchmarkRunner`
   take an optional callback for non-fatal notes, such as a source that decodes
@@ -146,9 +150,10 @@ Mige.Cli               — `mige <input> <output> [--format <fmt>] [--bit-depth 
 
 ### `Mige.Codecs.Dng`
 
-`DngImageDecoder` claims `.dng`/`.tif`/`.tiff` files (confirmed via TIFF
-magic bytes `II*\0` / `MM\0*`) and renders them with dngSharp's
-`DngRenderer`, the chain dngSharp checks against Adobe's native
+`DngImageDecoder` reads DNGs, also those named `.tif` or `.tiff`. A DNG is a TIFF
+with the tag `DNGVersion`; a file without it is refused here, and a `.tif` or
+`.tiff` without it goes to the [TIFF reader](#tiff-input). DNGs are rendered with
+dngSharp's `DngRenderer`, the chain dngSharp checks against Adobe's native
 `dng_validate`:
 
 `CodecRegistry` (Uncompressed + Deflate + LosslessJpeg, + `JxlDecoder` when
@@ -214,9 +219,12 @@ repo to nuget.org.
 `.crw`, `.nef`/`.nrw`, `.arw`/`.srf`/`.sr2`, `.raf`, `.rw2`, `.orf`, `.pef`/
 `.ptx`, `.dcr`/`.kdc`/`.k25`, `.mrw`, `.mos`, `.3fr`/`.fff`, `.iiq`, `.x3f`,
 `.erf`, `.mef`, `.rwl`, `.srw`, `.raw` — deliberately **not** `.dng`/`.tif`/
-`.tiff`, which stay with `Mige.Codecs.Dng`'s `DngImageDecoder` so the two
-decoders never compete for the same file. It decodes via
-[LibRaw](https://www.libraw.org/)'s `dcraw_emu` sample tool, a near-complete
+`.tiff`, which belong to the DNG decoder and the TIFF reader, so no two decoders
+accept the same file. A camera RAW is known by its extension only. Many are built
+like a TIFF (CR2, NEF, ARW, ...); one of those without its extension, or named
+`.tif`, is refused with an error that says it is, or may be, a camera RAW.
+
+`LibRawImageDecoder` decodes via [LibRaw](https://www.libraw.org/)'s `dcraw_emu` sample tool, a near-complete
 `dcraw` emulator that reads hundreds of RAW formats and demosaics/renders them
 to sRGB. Another colour space is converted from that sRGB, so it holds no more
 colours.
@@ -397,9 +405,8 @@ raster formats as *input* — `.jpg`/`.jpeg`, `.png`, `.webp`, `.bmp`, `.gif` �
 via `SkiaImageReader.Decode` (the same shared helper `Mige.Codecs.Heif` uses
 internally to read `heif-dec`'s PNG output). When 16 bits are asked for,
 `Png16Reader` reads a 16-bit PNG, because SkiaSharp gives only 8.
-Deliberately does **not** claim `.tif`/`.tiff` — those stay with
-`Mige.Codecs.Dng`'s `DngImageDecoder`, preserving the existing
-decoder-overlap rule. GIF decodes only the first/static frame (SkiaSharp's
+Does **not** claim `.tif`/`.tiff`: those go to the [TIFF reader](#tiff-input), or
+to the DNG decoder. GIF decodes only the first/static frame (SkiaSharp's
 `SKBitmap.Decode` behavior); no animated-GIF support.
 
 A JPEG or WebP with an EXIF orientation (a photo taken with the phone turned) is
@@ -419,6 +426,35 @@ single strip + IFD wrapped around the existing samples (little-endian at
 16 bits). An image whose samples take about 2 GB or more (357.9 MP at 16 bits)
 is refused with an error. Always lossless — `EncodeOptions.Quality` is ignored,
 same as PNG.
+
+#### TIFF input
+
+`TiffImageDecoder` reads ordinary TIFF pictures (`.tif`, `.tiff`), BigTIFFs too.
+It is mige's own code, because SkiaSharp cannot read TIFF; SkiaSharp unpacks only
+the JPEG data inside one, and .NET the Deflate data. A DNG named `.tif` still goes
+to the DNG decoder.
+
+| | Read | Refused, with an error that names it |
+|---|---|---|
+| Colours | grey, RGB, palette, YCbCr | CMYK and other inks, Lab, LogLuv, camera RAW data; YCbCr with subsampled colours that is not a JPEG |
+| Bits per sample | grey 1, 2, 4, 8, 16; palette 1, 2, 4, 8; RGB 8, 16; YCbCr 8 | other depths, floating point, signed numbers |
+| Compression | none, LZW, Deflate, PackBits, JPEG (also progressive) | CCITT fax, old-style LZW and JPEG, Zstandard, WebP, LERC and others; JPEG with transparency, unless each channel is stored apart |
+| Layout | strips and tiles, channels together or apart, both byte orders | – |
+
+- **Bit depth:** with `--bit-depth 16` a 16-bit TIFF keeps its 16 bits; one with
+  fewer gives an 8-bit file, with a note.
+- **Colour profile:** converted as described under [Colour space](#colour-space). One with
+  tables cannot be used, so the numbers stay as they are, with a note.
+- **Orientation:** the picture is turned or mirrored upright.
+- **Transparency** is dropped. Colours that were multiplied by it are divided by it
+  first.
+- **Several pages:** the first full picture is converted, with a note that says how
+  many there are; `--all-images` converts them all. Small copies and masks are not
+  counted. When the file is damaged after the first picture, that one is converted,
+  with a note; with `--all-images` it is an error.
+- **Damaged files** are an error. One damage is not noticed, as in an ordinary
+  `.jpg`: JPEG data that is missing in the middle while its end is there. That part
+  of the picture can come out grey.
 
 ### `Mige.Codecs.Jpegli`
 
@@ -615,8 +651,8 @@ mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]
 mige --version
 ```
 
-Registers the built-in DNG/LibRaw/HEIF decoders and JPEG/PNG/WebP/TIFF/
-jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,
+Registers the built-in decoders (TIFF, DNG, LibRaw, HEIF, and the common formats
+of SkiaSharp) and the JPEG/PNG/WebP/TIFF/jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,
 then calls `ImageConverter`.
 `--format` overrides the format inferred from `<output>`'s extension.
 `--bit-depth 16` keeps more than 8 bits per channel; see **Bit depth** below.
@@ -642,11 +678,13 @@ the CPU (25.5 to 38.1 s) and at 8.1 to 9.2 GB on the GPU (15.8 to 17.1 s). See
 `--jobs` with a single file or with `benchmark` is an error, since both convert
 one at a time.
 
-`--all-images` converts every image of a HEIC that holds several, to numbered
-files in the order `heif-dec` gives them: `out.jpg` becomes `out-1.jpg`,
+`--all-images` converts every image of a HEIC or TIFF that holds several, to
+numbered files, in the order of the file (TIFF) or that of `heif-dec`:
+`out.jpg` becomes `out-1.jpg`,
 `out-2.jpg`, and so on, and a note says how many were written. It does not say
-which one is the main image. A file with one image, or of another format, gives
-`out.jpg` as without the option. When `heif-dec` cannot decode every image, the
+which one is the main image of a HEIC. A file with one image, or of another format, gives
+`out.jpg` as without the option. When `heif-dec` cannot decode every image, or a
+page of a TIFF is of a kind that mige does not read, the
 conversion fails and writes nothing. When a later step fails, such as encoding
 the second image, the images before it stay, and the error says how many.
 
@@ -694,8 +732,8 @@ space of the output:
 | `rec2020` | Rec.2020, with its own SDR curve |
 | `source` | the space of the input when it is one of these five, else sRGB with a note; sRGB for DNG and camera RAW |
 
-- **By default everything becomes sRGB.** A JPEG, PNG, WebP or HEIC with a colour
-  profile, such as most iPhone photos (Display P3), is converted, so its colours
+- **By default everything becomes sRGB.** A JPEG, PNG, WebP, TIFF or HEIC with a
+  colour profile, such as most iPhone photos (Display P3), is converted, so its colours
   look right everywhere; colours outside sRGB are clipped. A file without a
   profile is taken as sRGB, and it and a file tagged as sRGB keep their numbers.
 - **sRGB output has no tag:** programs take a file without one as sRGB. Output in
@@ -713,7 +751,7 @@ space of the output:
   as they are, as sRGB, also with another `--color-space`, and a note names the
   file and the reason: a damaged profile, a CMYK one, an HDR one (PQ or HLG), or
   one with tables instead of a matrix and a curve. One with tables is used after
-  all for most grey or transparent images read at 8 bits: they are converted from
+  all for most grey or transparent images read at 8 bits (not a TIFF): they are converted from
   it to sRGB, without a note.
 - **Not seen:** Adobe RGB that a camera names only in the EXIF data of a JPEG, a
   profile in a BMP or GIF, and colour that a HEIC names only inside its video
@@ -725,7 +763,7 @@ space of the output:
 - **`prophoto` and `rec2020` need 16 bits.** Their steps at 8 bits are so wide that
   smooth areas can show bands. It works, with one note per run that recommends
   `--bit-depth 16`. That helps only a source with more than 8 bits (DNG, camera
-  RAW, 16-bit PNG, HEIC over 8 bits); any other stays at 8 bits, never padded.
+  RAW, 16-bit PNG or TIFF, HEIC over 8 bits); any other stays at 8 bits, never padded.
 - **Some Camera Raw settings look different in a wide space**, because they were
   fitted for sRGB. A note names them: the red, green and blue point curves in
   every space but sRGB, `Dehaze` in Adobe RGB, ProPhoto RGB and Rec.2020, and
@@ -740,20 +778,20 @@ space of the output:
 `--bit-depth 8|16` (every mode, default 8) sets the bits per channel. 16 means
 as many as the format holds, up to 16:
 
-| Format | `--bit-depth 16` writes, from a DNG, camera RAW, 16-bit PNG or HEIC over 8 bits |
+| Format | `--bit-depth 16` writes, from a DNG, camera RAW, 16-bit PNG or TIFF, or HEIC over 8 bits |
 |---|---|
 | `png`, `tif`/`tiff`, `jxl` | 16 bits |
 | `avif` | 12 bits, the most it holds, with one note per run |
 | `jpg`/`jpeg`, `webp`, `jpegli` | nothing: a usage error (exit 2) before any file is decoded |
 
-- **Only DNGs, camera RAW, 16-bit PNGs and HEIC files over 8 bits give 16
-  bits.** Every other source (JPEG, WebP, an 8-bit PNG or HEIC) is decoded to 8
+- **Only DNGs, camera RAW, 16-bit PNGs and TIFFs, and HEIC files over 8 bits give
+  16 bits.** Every other source (JPEG, WebP, an 8-bit PNG, TIFF or HEIC) is decoded to 8
   bits in Mige, and so is an interlaced 16-bit PNG. It is still converted, to an
   8-bit file, with a note that names it. Camera RAW is rendered by `dcraw_emu`
-  (`-6`), and its high bytes are the 8-bit render. Of a 16-bit PNG the samples
+  (`-6`), and its high bytes are the 8-bit render. Of a 16-bit PNG or TIFF the samples
   are kept as stored, unless its colour profile calls for a conversion (at 16
   bits too); alpha is dropped. A
-  damaged one is an error, where at 8 bits a file that is cut off still gives
+  damaged one is an error, where at 8 bits a PNG that is cut off still gives
   the part that is there. A HEIC over 8 bits reaches Mige as such a PNG from
   `heif-dec`; this is untested with real files.
 - **`--gpu` works as at 8 bits:** 16-bit renders run on the GPU when it takes
@@ -1132,8 +1170,8 @@ needed to add a new format.
   except one synthetic sample (within 4).
 - xUnit tests in `tests\Mige.Tests` cover the golden DNG renders, GPU/CPU
   parity, decoder failure behaviour and CLI option parsing (see **Tests**).
-- Not supported: an ordinary TIFF as input. `.tif`/`.tiff` files are read as DNGs,
-  so one gives a wrong picture, without an error or a note.
+- ✅ Ordinary TIFF input of the common kinds; the others are an error, see
+  [TIFF input](#tiff-input).
 
 ## Tests
 

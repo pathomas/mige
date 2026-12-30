@@ -102,12 +102,29 @@ NativeAOT/trimming (its `Context` fails to initialize), so keep it out of
 
 ### Decoder overlap rule
 
-`Mige.Codecs.Dng`'s `DngImageDecoder` claims `.dng`/`.tif`/`.tiff` (TIFF
-magic bytes `II*\0`/`MM\0*`). `Mige.Codecs.LibRaw`'s `LibRawImageDecoder`
-deliberately claims every other camera RAW extension (`.cr2`, `.nef`, `.arw`,
-`.raf`, `.rw2`, `.orf`, ...) but **never** `.dng`/`.tif`/`.tiff`, so the two
-decoders never compete for the same file. Preserve this split when adding
-new RAW-ish decoders.
+At most one decoder accepts a file. Preserve this when adding decoders.
+
+- `Mige.Codecs.Dng`'s `DngImageDecoder` claims `.dng`/`.tif`/`.tiff`, and
+  `Mige.Codecs.Common`'s `TiffImageDecoder` claims `.tif`/`.tiff`. The tag
+  `DNGVersion` decides (`DngSignature.IsDng` in `Mige.Core`): with it the file is
+  a DNG, without it an ordinary TIFF.
+- `Mige.Codecs.LibRaw`'s `LibRawImageDecoder` claims every other camera RAW
+  extension (`.cr2`, `.nef`, `.arw`, ...) but **never** `.dng`/`.tif`/`.tiff`.
+  A camera RAW without its extension that is built like a TIFF is refused by
+  `TiffImageDecoder`; its small preview must never come out as the picture.
+- When no decoder or several claim an extension, `DecoderRegistry` asks
+  `IImageDecoder.CanDecode(Stream)`; override it when the first 16 bytes are not
+  enough. The first registered decoder wins a tie (before, it was in practice the
+  last). `TiffImageDecoder` is registered before `DngImageDecoder`, so a `.tif`
+  that is neither gets its error.
+
+### TIFF input and new packages
+
+Mige reads ordinary TIFFs with its own code (`Tiff*.cs` in `Mige.Codecs.Common`),
+because SkiaSharp has no TIFF codec; it uses SkiaSharp for JPEG data and
+`ZLibStream` for Deflate. `BitMiracle.LibTiff.NET` is for the tests only, by the
+user's decision. **Ask the user before a new package becomes part of what ships**;
+`ThirdPartyNoticesTests.Only_these_packages_ship` lists those that do.
 
 ### Camera Raw develop (`Mige.Codecs.Dng/Develop`)
 

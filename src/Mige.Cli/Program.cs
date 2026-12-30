@@ -733,9 +733,9 @@ internal static class Program
         Console.Error.WriteLine("                   Renders on the CPU (such as with --gpu off) do not wait for");
         Console.Error.WriteLine("                   each other, so the peak varies more and can be higher.");
         Console.Error.WriteLine("  --bit-depth <n>  bits per channel, 8 (default) or 16. 16 keeps the precision of");
-        Console.Error.WriteLine("                   DNG, camera RAW, 16-bit PNG and HEIC over 8 bits in png,");
-        Console.Error.WriteLine("                   tiff and jxl, and at most 12 bits in avif; other formats are");
-        Console.Error.WriteLine("                   an error (benchmark writes them at 8).");
+        Console.Error.WriteLine("                   DNG, camera RAW, 16-bit PNG and TIFF, and HEIC over 8 bits in");
+        Console.Error.WriteLine("                   png, tiff and jxl, and at most 12 bits in avif; other formats");
+        Console.Error.WriteLine("                   are an error (benchmark writes them at 8).");
         Console.Error.WriteLine("                   Sources that decode to 8 bits give 8-bit files, with a note.");
         Console.Error.WriteLine("  --color-space <space>       colours of the output: srgb (default), p3, adobergb,");
         Console.Error.WriteLine("                   prophoto, rec2020, or source (that of the input; sRGB for DNG");
@@ -743,10 +743,11 @@ internal static class Program
         Console.Error.WriteLine("                   Any output but sRGB is tagged with its space. For prophoto");
         Console.Error.WriteLine("                   and rec2020, use --bit-depth 16 if the source has more");
         Console.Error.WriteLine("                   than 8 bits.");
-        Console.Error.WriteLine("  --all-images     convert every image of a HEIC that holds several, to numbered");
-        Console.Error.WriteLine("                   files: out.jpg gives out-1.jpg, out-2.jpg, ... Without it, only");
-        Console.Error.WriteLine("                   the main image is converted. A file with one image keeps the");
-        Console.Error.WriteLine("                   name. Not for benchmark.");
+        Console.Error.WriteLine("  --all-images     convert every image of a HEIC or TIFF that holds several, to");
+        Console.Error.WriteLine("                   numbered files: out.jpg gives out-1.jpg, out-2.jpg, ... Without");
+        Console.Error.WriteLine("                   it, only the main image of a HEIC or the first of a TIFF is");
+        Console.Error.WriteLine("                   converted. A file with one image keeps the name. Not for");
+        Console.Error.WriteLine("                   benchmark.");
         Console.Error.WriteLine("  --gpu <mode>     where DNG colour rendering runs: auto (default; CUDA,");
         Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
         Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");
@@ -794,7 +795,7 @@ internal static class Program
         Console.Error.WriteLine("directory is created under the current directory. Each input file gets its");
         Console.Error.WriteLine("own subfolder holding one output file per format.");
         Console.Error.WriteLine();
-        Console.Error.WriteLine("built-in decoders: dng, tif/tiff (DNG-flavored), " +
+        Console.Error.WriteLine("built-in decoders: dng, tif/tiff, jpg/jpeg, png, webp, bmp, gif, " +
             "cr2/cr3/nef/arw/raf/rw2/orf/pef/... (LibRaw, needs dcraw_emu), " +
             "heic/heif/hif (needs heif-dec)");
         Console.Error.WriteLine("built-in encoders: jpg/jpeg, png, webp, tif/tiff (uncompressed), " +
