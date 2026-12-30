@@ -10,7 +10,8 @@ namespace Mige.Codecs.Common;
 /// </summary>
 public static class IccProfile
 {
-    // The white of the connection space, as the ICC specification writes it.
+    // The white of the connection space, as the ICC specification writes it. The matrices in RgbNumbers add up to the
+    // D50 of x and y (0.3457, 0.3585), whose Z is 0.8251, as those of the usual sRGB profiles do.
     private static readonly double[] D50 = [0.9642, 1, 0.8249];
 
     // Bradford, from D65 to D50: how the white of every space but ProPhoto was adapted.
@@ -52,12 +53,19 @@ public static class IccProfile
         var table = new List<byte>(Int(tags.Count));
         var data = new List<byte>();
         byte[]? last = null;
+        int start = 0;
         foreach (var (tag, bytes) in tags)
         {
-            // The three curves are one piece of data.
-            if (bytes != last) data.AddRange(bytes);
+            // The three curves are one piece of data. Each piece starts at a multiple of 4; its size is without the
+            // padding.
+            if (bytes != last)
+            {
+                start = data.Count;
+                data.AddRange([.. bytes, .. new byte[-bytes.Length & 3]]);
+            }
+
             last = bytes;
-            table.AddRange([.. Encoding.ASCII.GetBytes(tag), .. Int(offset + data.Count - bytes.Length), .. Int(bytes.Length)]);
+            table.AddRange([.. Encoding.ASCII.GetBytes(tag), .. Int(offset + start), .. Int(bytes.Length)]);
         }
 
         var header = new byte[128];
@@ -72,12 +80,12 @@ public static class IccProfile
 
     private static byte[] Text(string text)
     {
-        // One text, in American English, at offset 28. Every tag starts at a multiple of 4.
+        // One text, in American English, at offset 28.
         byte[] utf16 = Encoding.BigEndianUnicode.GetBytes(text);
         return
         [
             .. Encoding.ASCII.GetBytes("mluc"), .. Int(0), .. Int(1), .. Int(12), .. Encoding.ASCII.GetBytes("enUS"),
-            .. Int(utf16.Length), .. Int(28), .. utf16, .. new byte[utf16.Length % 4],
+            .. Int(utf16.Length), .. Int(28), .. utf16,
         ];
     }
 

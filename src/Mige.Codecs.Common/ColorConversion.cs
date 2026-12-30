@@ -16,13 +16,15 @@ public static class ColorConversion
     // the steps are fine near black, where the curves are steep.
     private const int EncodeSteps = 4096;
 
-    // Skia has only one sRGB object. CreateSrgb protects it; one made in another way is gone for everybody as soon
-    // as somebody disposes the sRGB space of a file.
-    private static readonly SKColorSpace[] Spaces = Array.ConvertAll(Enum.GetValues<RgbColorSpace>(), space =>
-        space == RgbColorSpace.Srgb ? SKColorSpace.CreateSrgb() : SKColorSpace.CreateIcc(IccProfile.For(space)));
+    // Only to recognise a space. They never leave this class, where a caller could dispose them.
+    private static readonly SKColorSpace[] Spaces = Array.ConvertAll(Enum.GetValues<RgbColorSpace>(), Skia);
 
-    /// <summary>Skia's object for <paramref name="space"/>. It is shared: do not dispose it.</summary>
-    public static SKColorSpace Skia(RgbColorSpace space) => Spaces[(int)space];
+    /// <summary>
+    /// Skia's object for <paramref name="space"/>, a new one per call. Only sRGB is one object for everybody, which
+    /// CreateSrgb protects: disposing it does nothing.
+    /// </summary>
+    public static SKColorSpace Skia(RgbColorSpace space) =>
+        space == RgbColorSpace.Srgb ? SKColorSpace.CreateSrgb() : SKColorSpace.CreateIcc(IccProfile.For(space));
 
     /// <summary>
     /// Converts <paramref name="image"/>, whose numbers are in <paramref name="from"/> (its own
@@ -92,7 +94,7 @@ public static class ColorConversion
         SKColorSpace? space = SKColorSpace.CreateCicp(
             (SKColorspacePrimariesCicp)primaries, standard ? SKColorspaceTransferFnCicp.Iec6196621 : (SKColorspaceTransferFnCicp)curve);
         return space is null || !standard ? space
-            : SKColorSpace.CreateRgb(Skia(RgbColorSpace.Rec2020).GetNumericalTransferFunction(), space.ToColorSpaceXyz());
+            : SKColorSpace.CreateRgb(Spaces[(int)RgbColorSpace.Rec2020].GetNumericalTransferFunction(), space.ToColorSpaceXyz());
     }
 
     /// <summary>The colour space of an ICC profile.</summary>
@@ -137,7 +139,9 @@ public static class ColorConversion
     private static RgbNumbers? Numbers(SKColorSpace space)
     {
         int own = Array.FindIndex(Spaces, s => SKColorSpace.Equal(s, space));
-        return own >= 0 ? RgbNumbers.Of((RgbColorSpace)own) : RgbNumbers.Of(space);
+        RgbNumbers? numbers = own >= 0 ? RgbNumbers.Of((RgbColorSpace)own) : RgbNumbers.Of(space);
+        GC.KeepAlive(space); // often nobody else holds it, and its finalizer frees what Skia is reading
+        return numbers;
     }
 
     private static DecodedImage Convert(DecodedImage image, RgbNumbers from, RgbColorSpace to)

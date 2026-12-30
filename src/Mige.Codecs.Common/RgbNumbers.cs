@@ -77,13 +77,14 @@ internal sealed record RgbNumbers(double[] ToXyz, double G, double A, double B, 
     }
 
     /// <summary>
-    /// Whether no number of the matrix and no linear value differs by more than 0.001, a quarter of an 8-bit step.
-    /// That allows for the rounding of other vendors and for a ProPhoto profile without the straight start of the
-    /// curve, and tells gamma 2.2 from sRGB (0.0036).
+    /// Whether the two are the same space: no number of the matrix differs by more than 0.0003 and no value of the
+    /// curve by more than 0.0005. That allows for the rounding of other vendors (0.0002) and for a ProPhoto profile
+    /// without the straight start of the curve (0.0004), and tells gamma 2.2 from sRGB (0.0036). These are
+    /// differences in linear light: near black, where the curves are steep, a sample can differ by some codes.
     /// </summary>
     public bool IsNear(RgbNumbers other) =>
-        ToXyz.Zip(other.ToXyz).All(v => Math.Abs(v.First - v.Second) <= 0.001)
-        && Enumerable.Range(0, 65).All(i => Math.Abs(Decode(i / 64.0) - other.Decode(i / 64.0)) <= 0.001);
+        ToXyz.Zip(other.ToXyz).All(v => Math.Abs(v.First - v.Second) <= 0.0003)
+        && Enumerable.Range(0, 65).All(i => Math.Abs(Decode(i / 64.0) - other.Decode(i / 64.0)) <= 0.0005);
 
     private static RgbNumbers SrgbCurve(double[] toXyz) => new(toXyz, 2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045);
 }

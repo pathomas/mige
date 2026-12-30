@@ -20,13 +20,44 @@ public class IccProfileTests
             other => Assert.False(SKColorSpace.Equal(read, ColorConversion.Skia(other))));
     }
 
+    // Against the published primaries, whites and curves, not against the numbers of the product.
     [Theory, MemberData(nameof(Spaces))]
-    public void Disposing_the_space_of_a_file_leaves_the_shared_one_usable(RgbColorSpace space)
+    public void The_numbers_are_those_of_the_space(RgbColorSpace space)
     {
-        SKColorSpace shared = ColorConversion.Skia(space);
+        byte[] profile = IccProfile.For(space);
+        double[] white = [0.9642, 1, 0.8249]; // of the connection space
+        double[,] matrix = ColorConversionTests.ToXyzD50(space);
+        string[] primaries = ["rXYZ", "gXYZ", "bXYZ"];
+        for (int c = 0; c < 3; c++) AssertNumbers([matrix[0, c], matrix[1, c], matrix[2, c]], Numbers(profile, primaries[c], "XYZ ", 8));
+        AssertNumbers(white, Numbers(profile, "wtpt", "XYZ ", 8));
+        if (space != RgbColorSpace.ProPhotoRgb)
+        {
+            double[,] adapted = ColorConversionTests.Bradford(ColorConversionTests.Xyz(0.3127, 0.3290), white);
+            AssertNumbers([.. adapted.Cast<double>()], Numbers(profile, "chad", "sf32", 8));
+        }
+
+        // Type 3: g, a, b, c and d of (a x + b)^g from d on, and c x below it.
+        double[] curve = space switch
+        {
+            RgbColorSpace.AdobeRgb => [563 / 256.0, 1, 0, 0, 0],
+            RgbColorSpace.ProPhotoRgb => [1.8, 1, 0, 1 / 16.0, 1 / 32.0],
+            RgbColorSpace.Rec2020 => [1 / 0.45, 1 / 1.0992968, 0.0992968 / 1.0992968, 1 / 4.5, 0.0812429],
+            _ => [2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045],
+        };
+        foreach (string tag in new[] { "rTRC", "gTRC", "bTRC" })
+        {
+            Assert.Equal(3 << 16, Int(profile, Tags(profile)[tag].Offset + 8));
+            AssertNumbers(curve, Numbers(profile, tag, "para", 12));
+        }
+    }
+
+    [Theory, MemberData(nameof(Spaces))]
+    public void Disposing_the_space_of_a_file_leaves_that_of_mige_usable(RgbColorSpace space)
+    {
+        SKColorSpace own = ColorConversion.Skia(space);
         SKColorSpace.CreateIcc(IccProfile.For(space)).Dispose();
-        Assert.NotEqual(0, shared.Handle);
-        Assert.True(shared.GetNumericalTransferFunction(out _));
+        Assert.NotEqual(0, own.Handle);
+        Assert.True(own.GetNumericalTransferFunction(out _));
     }
 
     [Theory, MemberData(nameof(Spaces))]
@@ -70,6 +101,20 @@ public class IccProfileTests
         Assert.All(Enum.GetValues<RgbColorSpace>(), s => Assert.Contains("ublic domain", Text(IccProfile.For(s), "cprt")));
     }
 
+    // The numbers of a tag, stored as multiples of 1/65536.
+    private static double[] Numbers(byte[] profile, string tag, string type, int start)
+    {
+        var (at, size) = Tags(profile)[tag];
+        Assert.Equal(type, Encoding.ASCII.GetString(profile, at, 4));
+        return [.. Enumerable.Range(0, (size - start) / 4).Select(i => Int(profile, at + start + 4 * i) / 65536.0)];
+    }
+
+    private static void AssertNumbers(double[] expected, double[] actual)
+    {
+        Assert.Equal(expected.Length, actual.Length);
+        Assert.All(expected.Zip(actual), v => Assert.InRange(v.Second, v.First - 1 / 65536.0, v.First + 1 / 65536.0));
+    }
+
     private static int Int(byte[] data, int offset) => BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(offset));
 
     private static Dictionary<string, (int Offset, int Size)> Tags(byte[] profile) =>
@@ -79,8 +124,9 @@ public class IccProfileTests
     // One text in a multiLocalizedUnicodeType: its length and place are at 20 and 24.
     private static string Text(byte[] profile, string tag)
     {
-        int at = Tags(profile)[tag].Offset;
+        var (at, size) = Tags(profile)[tag];
         Assert.Equal("mluc", Encoding.ASCII.GetString(profile, at, 4));
+        Assert.Equal(size, Int(profile, at + 24) + Int(profile, at + 20)); // without the padding
         return Encoding.BigEndianUnicode.GetString(profile, at + Int(profile, at + 24), Int(profile, at + 20));
     }
 }

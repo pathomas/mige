@@ -161,17 +161,57 @@ public class ColorConversionTests(ITestOutputHelper output)
     {
         var image = new DecodedImage(1, 1, [60, 160, 70]);
 
-        // Display P3 as Apple's profile rounds it, and ProPhoto as Adobe's has it: plain gamma 1.8.
+        // Display P3 as Apple's profile rounds it, Adobe RGB (1998), sRGB as in the profile of HP and Windows, and
+        // ProPhoto as Adobe's has it: plain gamma 1.8.
         SKColorSpace p3 = SKColorSpace.CreateRgb(SKColorSpaceTransferFn.Srgb,
             new SKColorSpaceXyz(0.51512f, 0.29198f, 0.15710f, 0.24120f, 0.69225f, 0.06657f, -0.00105f, 0.04189f, 0.78407f));
+        SKColorSpace adobe = SKColorSpace.CreateRgb(new SKColorSpaceTransferFn(563 / 256f, 1, 0, 0, 0, 0, 0),
+            new SKColorSpaceXyz(0.60974f, 0.20528f, 0.14919f, 0.31111f, 0.62567f, 0.06322f, 0.01947f, 0.06087f, 0.74457f));
+        SKColorSpace srgb = SKColorSpace.CreateRgb(SKColorSpaceTransferFn.Srgb,
+            new SKColorSpaceXyz(0.43607f, 0.38515f, 0.14307f, 0.22249f, 0.71687f, 0.06061f, 0.01392f, 0.09708f, 0.71410f));
         SKColorSpace proPhoto = SKColorSpace.CreateRgb(new SKColorSpaceTransferFn(1.8f, 1, 0, 0, 0, 0, 0),
             new SKColorSpaceXyz(0.79767f, 0.13519f, 0.03134f, 0.28804f, 0.71188f, 0.00009f, 0, 0, 0.82491f));
 
-        foreach (var (tagged, space) in new[] { (p3, RgbColorSpace.DisplayP3), (proPhoto, RgbColorSpace.ProPhotoRgb) })
+        foreach (var (tagged, space) in new[]
+        {
+            (p3, RgbColorSpace.DisplayP3), (adobe, RgbColorSpace.AdobeRgb), (srgb, RgbColorSpace.Srgb), (proPhoto, RgbColorSpace.ProPhotoRgb),
+        })
         {
             DecodedImage result = ColorConversion.FromTagged(image, tagged, null, NoNote);
             Assert.Same(image.Pixels, result.Pixels);
             Assert.Equal(space, result.ColorSpace);
+        }
+    }
+
+    [Fact]
+    public void A_space_close_to_one_of_the_five_is_another_space()
+    {
+        // A monitor whose primaries are nearly those of P3: one number is 0.0008 off.
+        SKColorSpace monitor = SKColorSpace.CreateRgb(SKColorSpaceTransferFn.Srgb,
+            new SKColorSpaceXyz(0.51515f, 0.29201f, 0.15714f, 0.24120f, 0.69222f, 0.06658f, -0.00105f, 0.04268f, 0.78428f));
+        var image = new DecodedImage(1, 1, [60, 160, 70]);
+        var notes = new List<string>();
+
+        Assert.Equal(RgbColorSpace.Srgb, ColorConversion.FromTagged(image, monitor, null, notes.Add).ColorSpace);
+        Assert.Single(notes);
+        Assert.NotSame(image.Pixels, ColorConversion.FromTagged(image, monitor, RgbColorSpace.DisplayP3, NoNote).Pixels);
+    }
+
+    [Fact]
+    public void Disposing_a_space_leaves_the_next_one_usable()
+    {
+        var image = new DecodedImage(1, 1, [60, 160, 70]);
+        foreach (RgbColorSpace space in Spaces)
+        {
+            ColorConversion.Skia(space).Dispose();
+            using (var bitmap = new SKBitmap(new SKImageInfo(1, 1, SKColorType.Rgba8888, SKAlphaType.Opaque, ColorConversion.Skia(space))))
+            {
+                bitmap.ColorSpace!.Dispose();
+            }
+
+            // First the handle: using a disposed space ends the whole test run.
+            Assert.NotEqual(0, ColorConversion.Skia(space).Handle);
+            Assert.Same(image.Pixels, ColorConversion.Convert(image, ColorConversion.Skia(space), space).Pixels);
         }
     }
 
@@ -252,7 +292,8 @@ public class ColorConversionTests(ITestOutputHelper output)
         };
     }
 
-    private static double[,] ToXyzD50(RgbColorSpace space)
+    /// <summary>The matrix from linear light to XYZ with the white D50 (0.3457, 0.3585).</summary>
+    internal static double[,] ToXyzD50(RgbColorSpace space)
     {
         double[] p = space switch
         {
@@ -269,14 +310,19 @@ public class ColorConversionTests(ITestOutputHelper output)
         double[,] primaries = Columns(Xyz(p[0], p[1]), Xyz(p[2], p[3]), Xyz(p[4], p[5]));
         double[,] rgbToXyz = Multiply(primaries, Diagonal(Apply(Invert(primaries), white)));
 
-        // Bradford, from the white of the space to D50.
-        double[,] bradford = { { 0.8951, 0.2664, -0.1614 }, { -0.7502, 1.7135, 0.0367 }, { 0.0389, -0.0685, 1.0296 } };
-        double[] source = Apply(bradford, white), target = Apply(bradford, d50);
-        double[,] scale = Diagonal([target[0] / source[0], target[1] / source[1], target[2] / source[2]]);
-        return Multiply(Invert(bradford), Multiply(scale, Multiply(bradford, rgbToXyz)));
+        return Multiply(Bradford(white, d50), rgbToXyz);
     }
 
-    private static double[] Xyz(double x, double y) => [x / y, 1, (1 - x - y) / y];
+    /// <summary>The Bradford matrix that adapts XYZ from one white to another.</summary>
+    internal static double[,] Bradford(double[] from, double[] to)
+    {
+        double[,] bradford = { { 0.8951, 0.2664, -0.1614 }, { -0.7502, 1.7135, 0.0367 }, { 0.0389, -0.0685, 1.0296 } };
+        double[] source = Apply(bradford, from), target = Apply(bradford, to);
+        double[,] scale = Diagonal([target[0] / source[0], target[1] / source[1], target[2] / source[2]]);
+        return Multiply(Invert(bradford), Multiply(scale, bradford));
+    }
+
+    internal static double[] Xyz(double x, double y) => [x / y, 1, (1 - x - y) / y];
 
     private static double[,] Columns(double[] a, double[] b, double[] c) => new[,] { { a[0], b[0], c[0] }, { a[1], b[1], c[1] }, { a[2], b[2], c[2] } };
 
