@@ -169,6 +169,49 @@ public class HdrProfileTests(ITestOutputHelper output)
         Assert.Equal(["Dng decoder: a.dng: " + Note], notes);
     }
 
+    private static List<string> DevelopNotes(DevelopSettings settings, params (string Name, string Value)[] overrides)
+    {
+        var notes = new List<string>();
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: [], Overrides: overrides.ToDictionary(o => o.Name, o => o.Value));
+        DngDevelop.Render(Prepare(File((0.3, 0.1, 0.1), (4, 2, 1))), settings, options, null, notes.Add);
+        Assert.Equal(Note, Assert.Single(notes, n => n == Note));
+        notes.Remove(Note);
+        return notes;
+    }
+
+    [Fact]
+    public void Grayscale_and_the_mix_have_a_note() => Assert.Equal(
+        ["grayscale and the B&W mix on an HDR profile: applied, but not checked against Camera Raw"],
+        DevelopNotes(DevelopSettings.Empty, ("ConvertToGrayscale", "True"), ("GrayMixerRed", "20")));
+
+    private static DevelopSettings Look(string curve) => DevelopSettings.Parse(System.Text.Encoding.UTF8.GetBytes($"""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:ProcessVersion="15.4">
+         <crs:Look><rdf:Description crs:Name="Test" crs:Amount="1"><crs:Parameters><rdf:Description>
+          <crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>{curve}</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>
+         </rdf:Description></crs:Parameters></rdf:Description></crs:Look>
+        </rdf:Description></rdf:RDF></x:xmpmeta>
+        """));
+
+    // dngSharp puts the curve of a look only after the tone curve of an SDR profile.
+    [Theory]
+    [InlineData("128, 160", true)]
+    [InlineData("128, 128", false)] // does nothing anyway
+    public void The_curve_of_a_look_has_a_note(string curve, bool noted) =>
+        Assert.Equal(noted ? ["look 'Test': tone curve not applied: HDR profile"] : [], DevelopNotes(Look(curve)));
+
+    // Camera Raw's defaults name Adobe Color, whose curve is in the installed presets. Installing them would not help.
+    [Fact]
+    public void A_curve_that_was_not_found_is_not_asked_for()
+    {
+        var defaults = XmpSidecar.ReadSettings(null, ReadOnlyMemory<byte>.Empty, floatingPoint: true, _ => { });
+
+        var notes = DevelopNotes(defaults);
+
+        Assert.DoesNotContain(notes, n => n.Contains("tone curve not found"));
+        Assert.Single(notes, "look 'Adobe Color': tone curve not applied: HDR profile");
+    }
+
     [Fact]
     public void Colour_sliders_and_hsl_have_a_note()
     {

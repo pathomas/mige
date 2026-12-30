@@ -20,7 +20,7 @@ public sealed class ChannelCurveStepTests
     private static readonly string[] Straight = ["0, 0", "255, 255"];
     private static readonly DngDecodeOptions Develop = new(ApplyXmpDevelop: true, LookDirectories: []);
 
-    private static DevelopSettings Xmp(string attributes, params (string Name, string[] Points)[] curves)
+    internal static DevelopSettings Xmp(string attributes, params (string Name, string[] Points)[] curves)
     {
         string elements = string.Concat(curves.Select(c =>
             $"<crs:{c.Name}><rdf:Seq>{string.Concat(c.Points.Select(p => $"<rdf:li>{p}</rdf:li>"))}</rdf:Seq></crs:{c.Name}>"));

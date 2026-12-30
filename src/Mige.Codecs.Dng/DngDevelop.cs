@@ -4,6 +4,8 @@ using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng.Develop;
+using Mige.Codecs.Dng.Develop.Color;
+using Mige.Codecs.Dng.Develop.Local;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
@@ -100,6 +102,19 @@ public static class DngDevelop
         // dngSharp gives every space the curve of sRGB, for which the post steps were fitted too. A space with
         // another curve gets its own after them, from 16 bits, so that the result is rounded once.
         bool ownCurve = colorSpace is not (RgbColorSpace.Srgb or RgbColorSpace.DisplayP3);
+
+        // These steps work on the numbers of the space as they are. The tints of colour grading are converted for a
+        // mid grey, which leaves a visible difference only in ProPhoto.
+        string[] different = [.. plan.PostSteps.SelectMany(step => step switch
+        {
+            ChannelCurveStep curves when colorSpace != RgbColorSpace.Srgb => curves.CurveNames,
+            DehazeStep when ownCurve => ["Dehaze"], // hardly visible in P3
+            ColorGradeStep { HasTint: true } when colorSpace == RgbColorSpace.ProPhotoRgb => [step.Name],
+            _ => (IReadOnlyList<string>)[],
+        })];
+        if (different.Length > 0) note($"{string.Join(", ", different)}: fitted for sRGB, look different in {NameOf(colorSpace)}");
+        var steps = plan.PostSteps.Select(step => step is ColorGradeStep grade ? grade.In(colorSpace) : step).ToList();
+
         int width = (int)plan.Negative.Stage3.Bounds.W;
         int height = (int)plan.Negative.Stage3.Bounds.H;
         // Native dng_validate turns the final image upright for its Orientation
@@ -126,7 +141,7 @@ public static class DngDevelop
         }
 
         // Post-render steps (crop, ...) work on the upright image, as Camera Raw measures them.
-        image = ApplyPostSteps(image, plan.PostSteps, note);
+        image = ApplyPostSteps(image, steps, note);
         return ownCurve ? ColorConversion.FromSrgbCurve(image, colorSpace, bitDepth) : image with { ColorSpace = colorSpace };
     }
 
@@ -138,6 +153,15 @@ public static class DngDevelop
         RgbColorSpace.ProPhotoRgb => OutputColorSpace.ProPhotoRgb,
         RgbColorSpace.Rec2020 => OutputColorSpace.Rec2020,
         _ => throw new ArgumentOutOfRangeException(nameof(space), space, null),
+    };
+
+    private static string NameOf(RgbColorSpace space) => space switch
+    {
+        RgbColorSpace.DisplayP3 => "Display P3",
+        RgbColorSpace.AdobeRgb => "Adobe RGB",
+        RgbColorSpace.ProPhotoRgb => "ProPhoto RGB",
+        RgbColorSpace.Rec2020 => "Rec.2020",
+        _ => "sRGB",
     };
 
     /// <summary>The plan <see cref="Render"/> executes: <paramref name="settings"/> with the overrides on top.</summary>

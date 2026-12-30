@@ -11,6 +11,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Mige.Tests" />
     <InternalsVisibleTo Include="Mige.Codecs.Avif" />
+    <InternalsVisibleTo Include="Mige.Codecs.Dng" />
   </ItemGroup>
 
   <ItemGroup>

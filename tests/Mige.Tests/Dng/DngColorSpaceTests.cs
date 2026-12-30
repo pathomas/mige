@@ -4,6 +4,7 @@ using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
 using Mige.Codecs.Dng.Gpu;
 using Mige.Core;
+using Mige.Tests.Develop;
 using Mige.Tests.Develop.Post;
 using Mige.Tests.Support;
 using Xunit.Abstractions;
@@ -152,6 +153,127 @@ public class DngColorSpaceTests(ITestOutputHelper output)
 
         output.WriteLine($"{space}: max {max:0.00}, P99 {p99:0.00} codes of 255, {share:P1} of the pixels inside sRGB");
         Assert.True(p99 <= 12, $"P99 {p99}");
+    }
+
+    private const string Grading = """
+        crs:ProcessVersion="15.4" crs:SplitToningShadowHue="220" crs:SplitToningShadowSaturation="40"
+        crs:SplitToningHighlightHue="40" crs:SplitToningHighlightSaturation="40"
+        """;
+
+    // Without the conversion of the tints P99 is 2.4, 4.3, 23.5 and 10.6.
+    [GoldenTheory]
+    [InlineData(RgbColorSpace.DisplayP3, 1.5)]
+    [InlineData(RgbColorSpace.AdobeRgb, 2.5)]
+    [InlineData(RgbColorSpace.ProPhotoRgb, 8)] // which has a note
+    [InlineData(RgbColorSpace.Rec2020, 4)]
+    public void Colour_grading_looks_nearly_the_same(RgbColorSpace space, double limit)
+    {
+        var n = Golden("12_ImageStats_WeightedAverage");
+        var settings = TestImages.Settings(Grading);
+
+        var (max, p99, share) = Inside(ToSrgb(Render(n, space, 16, settings)), Render(n, RgbColorSpace.Srgb, 16, settings));
+
+        output.WriteLine($"grading {space}: max {max:0.00}, P99 {p99:0.00} codes of 255, {share:P1} of the pixels inside sRGB");
+        Assert.True(p99 <= limit, $"P99 {p99}");
+    }
+
+    // They act on the numbers of the space, which has a note. The limits, a little above what is measured, show a
+    // wrong matrix or curve.
+    [GoldenTheory]
+    [InlineData(RgbColorSpace.DisplayP3, 10)]
+    [InlineData(RgbColorSpace.AdobeRgb, 17)]
+    [InlineData(RgbColorSpace.ProPhotoRgb, 48)]
+    [InlineData(RgbColorSpace.Rec2020, 29)]
+    public void Channel_curves_look_different_by_a_known_amount(RgbColorSpace space, double limit)
+    {
+        var n = Golden("12_ImageStats_WeightedAverage");
+        var settings = Curves();
+
+        var (max, p99, share) = Inside(ToSrgb(Render(n, space, 16, settings)), Render(n, RgbColorSpace.Srgb, 16, settings));
+
+        output.WriteLine($"curves {space}: max {max:0.00}, P99 {p99:0.00} codes of 255, {share:P1} of the pixels inside sRGB");
+        Assert.True(p99 <= limit, $"P99 {p99}");
+    }
+
+    // On grey the tint is all that there is, so nothing but its conversion counts.
+    [Theory, MemberData(nameof(Others))]
+    public void The_tint_of_a_mid_grey_is_the_same_colour(RgbColorSpace space)
+    {
+        var n = DngDevelop.Prepare(new MemoryStream(SyntheticDng.LinearRaw(16, 16, [.. Enumerable.Repeat((ushort)8000, 16 * 16 * 3)])));
+        var settings = TestImages.Settings("""crs:ProcessVersion="15.4" crs:ColorGradeGlobalHue="120" crs:ColorGradeGlobalSat="60" crs:ColorGradeGlobalLum="10" """);
+        var srgb = Render(n, RgbColorSpace.Srgb, 16, settings);
+
+        var (max, _, _) = Inside(ToSrgb(Render(n, space, 16, settings)), srgb);
+
+        output.WriteLine($"{space}: sRGB {string.Join(' ', srgb.Pixels16[..3].Select(v => v / 257))}, max {max:0.00}");
+        Assert.True(srgb.Pixels16[1] - srgb.Pixels16[0] > 20 * 257, "a visible tint");
+        Assert.True(max <= 1, $"max {max}");
+    }
+
+    private static DevelopSettings Curves(string attributes = "") => ChannelCurveStepTests.Xmp("crs:ProcessVersion=\"15.4\" " + attributes,
+        ("ToneCurvePV2012Red", ["0, 0", "128, 160", "255, 255"]), ("ToneCurvePV2012Blue", ["0, 0", "128, 100", "255, 255"]));
+
+    [Theory]
+    [InlineData(RgbColorSpace.Srgb, null)]
+    [InlineData(RgbColorSpace.DisplayP3, "ToneCurvePV2012Red, ToneCurvePV2012Blue: fitted for sRGB, look different in Display P3")]
+    [InlineData(RgbColorSpace.AdobeRgb, "ToneCurvePV2012Red, ToneCurvePV2012Blue, Dehaze: fitted for sRGB, look different in Adobe RGB")]
+    [InlineData(RgbColorSpace.ProPhotoRgb, "ToneCurvePV2012Red, ToneCurvePV2012Blue, Dehaze: fitted for sRGB, look different in ProPhoto RGB")]
+    [InlineData(RgbColorSpace.Rec2020, "ToneCurvePV2012Red, ToneCurvePV2012Blue, Dehaze: fitted for sRGB, look different in Rec.2020")]
+    public void Settings_that_look_different_in_another_space_are_noted_once(RgbColorSpace space, string? expected)
+    {
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []);
+        var notes = new List<string>();
+
+        DngDevelop.Render(Synthetic(), Curves("crs:Dehaze=\"20\""), options, null, notes.Add, 16, space);
+
+        Assert.Equal(expected is null ? [] : [expected], notes.Where(n => n.Contains("fitted for sRGB")));
+    }
+
+    [Fact]
+    public void Colour_grading_is_noted_in_prophoto()
+    {
+        var notes = new List<string>();
+        DngDevelop.Render(Synthetic(), TestImages.Settings(Grading), new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []), null, notes.Add, 16, RgbColorSpace.ProPhotoRgb);
+        Assert.Single(notes, "colour grading: fitted for sRGB, look different in ProPhoto RGB");
+    }
+
+    [Theory]
+    [InlineData(RgbColorSpace.Rec2020, Grading)]
+    [InlineData(RgbColorSpace.ProPhotoRgb, "crs:ColorGradeGlobalLum=\"10\"")] // no tint
+    [InlineData(RgbColorSpace.DisplayP3, "crs:Dehaze=\"20\"")]
+    [InlineData(RgbColorSpace.ProPhotoRgb, "crs:Clarity2012=\"20\" crs:Sharpness=\"40\"")]
+    public void Other_settings_have_no_such_note(RgbColorSpace space, string settings)
+    {
+        var notes = new List<string>();
+        DngDevelop.Render(Synthetic(), TestImages.Settings(settings), new DngDecodeOptions(ApplyXmpDevelop: true, LookDirectories: []), null, notes.Add, 16, space);
+        Assert.DoesNotContain(notes, n => n.Contains("fitted for sRGB"));
+    }
+
+    private sealed class Broken : IRenderBackend
+    {
+        public string Name => "Fake";
+        public bool CanRender(PreparedNegative n, RenderSettings s) => true;
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("driver fault");
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("driver fault");
+    }
+
+    [Theory]
+    [InlineData(RgbColorSpace.DisplayP3, 8)]
+    [InlineData(RgbColorSpace.DisplayP3, 16)]
+    [InlineData(RgbColorSpace.AdobeRgb, 8)]
+    [InlineData(RgbColorSpace.AdobeRgb, 16)]
+    public void After_a_broken_backend_the_cpu_renders_into_the_same_space(RgbColorSpace space, int bitDepth)
+    {
+        var notes = new List<string>();
+        DecodedImage Decode(DngImageDecoder decoder) => decoder.Decode(new MemoryStream(File()), new DecodeContext(null, bitDepth, space));
+
+        var image = Decode(new DngImageDecoder(new Broken(), notes.Add));
+
+        var cpu = Decode(new DngImageDecoder());
+        Assert.Equal((space, bitDepth), (image.ColorSpace, image.BitDepth));
+        if (bitDepth == 16) Assert.Equal(cpu.Pixels16, image.Pixels16);
+        else Assert.Equal(cpu.Pixels, image.Pixels);
+        Assert.Equal("Dng decoder: Fake render failed, using the CPU: driver fault", Assert.Single(notes));
     }
 
     [GpuTheory, MemberData(nameof(GoldenCases))]

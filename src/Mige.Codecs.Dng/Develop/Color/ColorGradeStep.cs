@@ -1,3 +1,4 @@
+using Mige.Codecs.Common;
 using Mige.Codecs.Dng.Develop.Post;
 using Mige.Core;
 
@@ -37,19 +38,33 @@ public sealed class ColorGradeStep : IPostRenderStep
     // What each zone adds to R, G and B at weight 1.
     private readonly (float R, float G, float B) _shadow, _midtone, _highlight, _global;
 
+    // The same step for images in another colour space.
+    private readonly Func<RgbColorSpace, ColorGradeStep> _in;
+
     private ColorGradeStep(Zone shadow, Zone midtone, Zone highlight, Zone global, double balance, double blending,
-        DevelopTuning tuning)
+        DevelopTuning tuning, RgbColorSpace space = RgbColorSpace.Srgb)
     {
         double tint = tuning["Grade.TintStrength"], lum = tuning["Grade.LumStrength"];
-        _shadow = Offset(shadow, tint, lum);
-        _midtone = Offset(midtone, tint, lum);
-        _highlight = Offset(highlight, tint, lum);
-        _global = Offset(global, tint, lum);
+        _shadow = Offset(shadow, tint, lum, space);
+        _midtone = Offset(midtone, tint, lum, space);
+        _highlight = Offset(highlight, tint, lum, space);
+        _global = Offset(global, tint, lum, space);
+        HasTint = new[] { shadow, midtone, highlight, global }.Any(zone => zone.Saturation != 0);
+        _in = other => new ColorGradeStep(shadow, midtone, highlight, global, balance, blending, tuning, other);
         _split = Math.Clamp(0.5 - 0.5 * tuning["Grade.BalanceShift"] * balance, MinSplit, MaxSplit);
         _gamma = Math.Pow(2, tuning["Grade.BlendingPower"] * (0.5 - blending));
     }
 
     public string Name => Label;
+
+    /// <summary>Whether a zone has a colour, not only a luminance.</summary>
+    internal bool HasTint { get; }
+
+    /// <summary>
+    /// The step whose tints look the same on images with the primaries of <paramref name="space"/> and the curve of
+    /// sRGB. This one is for sRGB.
+    /// </summary>
+    internal ColorGradeStep In(RgbColorSpace space) => space == RgbColorSpace.Srgb ? this : _in(space);
 
     /// <summary>
     /// The step for <paramref name="s"/>, or null when every zone has saturation 0 and luminance 0; a hue,
@@ -169,10 +184,20 @@ public sealed class ColorGradeStep : IPostRenderStep
         return PostPixels.FromGamma(rgb, width, height, image.BitDepth);
     }
 
-    private static (float, float, float) Offset(Zone zone, double tintStrength, double lumStrength)
+    private static (float, float, float) Offset(Zone zone, double tintStrength, double lumStrength, RgbColorSpace space)
     {
         var (r, g, b) = Chroma(zone.Hue);
         double tint = tintStrength * zone.Saturation, lift = lumStrength * zone.Lum;
+        if (tint != 0 && space != RgbColorSpace.Srgb)
+        {
+            // The colour that mid grey gets, in the other primaries. Grey is the same numbers in every space.
+            const double Mid = 0.5;
+            RgbNumbers srgb = RgbNumbers.Of(RgbColorSpace.Srgb);
+            double[] m = srgb.MatrixTo(RgbNumbers.Of(space)), light = [srgb.Decode(Mid + tint * r), srgb.Decode(Mid + tint * g), srgb.Decode(Mid + tint * b)];
+            double Channel(int row) => (srgb.Encode(m[row] * light[0] + m[row + 1] * light[1] + m[row + 2] * light[2]) - Mid) / tint;
+            (r, g, b) = (Channel(0), Channel(3), Channel(6));
+        }
+
         return ((float)(tint * r + lift), (float)(tint * g + lift), (float)(tint * b + lift));
     }
 

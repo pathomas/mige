@@ -107,6 +107,7 @@ public static class DevelopRenderer
         }
 
         CreativeLook? look = null;
+        bool curveNotFound = false; // of Camera Raw's defaults, whose look has one
         if (!settings.Packet.IsEmpty)
         {
             try
@@ -142,7 +143,7 @@ public static class DevelopRenderer
                 }
                 else if (!presetsFailed && CameraRawDefaults.IsUnprocessedPacket(settings.Packet))
                 {
-                    notes.Add($"look '{look.Name}': tone curve not found; install Camera Raw profiles or pass --look-dir");
+                    curveNotFound = true;
                 }
             }
         }
@@ -155,6 +156,19 @@ public static class DevelopRenderer
         if (look is not null)
         {
             renderSettings = renderSettings with { Look = LookAmount.Apply(look, Amount(look, notes)) };
+            // dngSharp leaves the curve out with an HDR profile, so installing the presets would change nothing.
+            if (!CreativeLook.CurveApplies(negative, renderSettings))
+            {
+                if (curveNotFound || renderSettings.Look.ToneCurve?.Any(p => p.Input != p.Output) == true)
+                {
+                    notes.Add($"look '{look.Name}': tone curve not applied: HDR profile");
+                }
+            }
+            else if (curveNotFound)
+            {
+                notes.Add($"look '{look.Name}': tone curve not found; install Camera Raw profiles or pass --look-dir");
+            }
+
             if (look.MissingTableDigest is { } digest)
             {
                 notes.Add($"look '{look.Name}': table not found (digest {digest}); install Camera Raw profiles or pass --look-dir");
@@ -293,6 +307,7 @@ public static class DevelopRenderer
                     ProfileOverride = LookTableBuilder.WithEdit(negative, renderSettings,
                         (h, s, v) => GrayscaleMix.Edit(h, s, oneValue ? OneValueDivision : v, mixer, tuning, encoding)),
                 };
+                if (DngRenderer.IsHdrOutput(negative, renderSettings)) notes.Add($"grayscale and the B&W mix {UncheckedOnHdr}");
                 applied.Add("ConvertToGrayscale");
                 applied.UnionWith(GrayscaleMix.Names);
                 applied.UnionWith(HslAdjust.Names);
