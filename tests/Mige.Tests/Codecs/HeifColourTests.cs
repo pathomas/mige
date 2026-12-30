@@ -235,6 +235,70 @@ public sealed class HeifColourTests : IDisposable
         Assert.Empty(_notes);
     }
 
+    // For example an identity (iden) over a hidden grid.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(8)]
+    public void The_colour_of_the_innermost_part_counts(int depth)
+    {
+        byte[] file = Nested(depth, [.. Enumerable.Range(1, depth).Select(i => ("dimg", (uint)i, new[] { (uint)i + 1 }))]);
+
+        Assert.Equal(12, HeifColour.Read(new MemoryStream(file), 1, 1)!.Primaries);
+    }
+
+    [Fact]
+    public void Parts_too_deep_or_in_a_circle_are_an_error()
+    {
+        byte[] deep = Nested(9, [.. Enumerable.Range(1, 9).Select(i => ("dimg", (uint)i, new[] { (uint)i + 1 }))]);
+        byte[] circle = Nested(3, ("dimg", 1, [2]), ("dimg", 2, [1]));
+
+        foreach (byte[] file in new[] { deep, circle })
+        {
+            Assert.Equal("its images are made of others more than 8 deep",
+                Assert.Throws<InvalidDataException>(() => HeifColour.Read(new MemoryStream(file), 1, 1)).Message);
+        }
+    }
+
+    /// <summary>Item 1 is the main one, and only item <paramref name="depth"/> + 1 has a colour.</summary>
+    private static byte[] Nested(int depth, params (string, uint, uint[])[] references) => HeifFile(1, false,
+        [.. Enumerable.Range(1, depth + 1).Select(i => new HeifItem((uint)i, null, Hidden: i > 1, Type: "iden"))],
+        HeifBoxes.Iprp([P3Box], false, ((uint)depth + 1, [1])), HeifBoxes.Iref(false, references));
+
+    // libheif takes such a main image off its list, and heif-dec writes the other one.
+    [Theory]
+    [InlineData("thmb")]
+    [InlineData("auxl")]
+    public void A_main_image_that_belongs_to_another_gives_the_colour_of_that_one(string reference)
+    {
+        byte[] iprp = HeifBoxes.Iprp([P3Box, Rec2020Box], false, (1, [1]), (2, [2]), (3, [2]));
+        byte[] iref = HeifBoxes.Iref(false, (reference, 2, [1]));
+
+        Assert.Equal(12, Primaries(new(1, null), new(2, null), new(3, null, Hidden: true)));
+        // With several others it is not known which one, so the main one stands.
+        Assert.Equal(9, Primaries(new(1, null), new(2, null), new(3, null)));
+
+        int Primaries(params HeifItem[] items) => HeifColour.Read(new MemoryStream(HeifFile(2, false, items, iprp, iref)), 1, 1)!.Primaries;
+    }
+
+    // The version of the box is about the ids, its flag about the numbers of the properties.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void The_properties_of_an_item_are_found_in_every_form(bool wideIds, bool wideNumbers)
+    {
+        // The first item is not the one looked for, so it must be passed over with the right length.
+        byte[] one = HeifBoxes.Iprp([Rec2020Box, P3Box], HeifBoxes.Ipma(wideIds, wideNumbers, (2, [1, 1, 1]), (1, [2])));
+        byte[] two = HeifBoxes.Iprp([Rec2020Box, P3Box],
+            HeifBoxes.Ipma(!wideIds, !wideNumbers, (2, [1])), HeifBoxes.Ipma(wideIds, wideNumbers, (3, [1]), (1, [2])));
+
+        foreach (byte[] iprp in new[] { one, two })
+        {
+            Assert.Equal(12, HeifColour.Read(new MemoryStream(HeifFile(1, false, [new(1, null)], iprp)), 1, 1)!.Primaries);
+        }
+    }
+
     // A damaged box is no reason to fail when heif-dec has decoded the file.
     [Fact]
     public void Boxes_that_cannot_be_read_leave_it_to_the_png()
@@ -257,6 +321,9 @@ public sealed class HeifColourTests : IDisposable
 
             TaggedInputTests.AssertSame(Stored(Png8, 8), Decode(WriteFile(1, false, [new(1, 0, Png: Png8)], iprp)));
             Assert.Equal([$"Heif decoder: photo.heic: {NotRead}{reason}{Kept}"], _notes);
+
+            // Kept in another space too, as the note says.
+            TaggedInputTests.AssertSame(Stored(Png8, 8), Decode(WriteFile(1, false, [new(1, 0, Png: Png8)], iprp), wanted: RgbColorSpace.DisplayP3));
         }
     }
 
@@ -280,8 +347,8 @@ public sealed class HeifColourTests : IDisposable
         List<DecodedImage> images = DecodeAll(WriteFile(1, false, items, HeifBoxes.Iprp([P3Box], false, (1, [1]), (2, [1])), iref), wanted: null);
 
         Assert.Equal([RgbColorSpace.AdobeRgb, RgbColorSpace.Srgb, RgbColorSpace.Srgb], images.Select(image => image.ColorSpace));
-        Assert.Equal(new[] { 2, 3 }.Select(i =>
-            $"Heif decoder: photo.heic: image {i}: {NotRead}they are of 2 images, and heif-dec gives 3{Kept}"), _notes);
+        // Once, as it is about the file.
+        Assert.Equal([$"Heif decoder: photo.heic: {NotRead}they are of 2 images, and heif-dec gives 3{Kept}"], _notes);
 
         // Without a colour box there is nothing to say.
         _notes.Clear();

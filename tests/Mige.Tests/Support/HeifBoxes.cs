@@ -53,15 +53,20 @@ internal static class HeifBoxes
     private static byte[]? Picture(HeifItem item) => item.Png ?? (item.Shade is { } shade ? Png(shade, item.Deep) : null);
 
     /// <summary>The properties, and which of them each item has, counted from 1.</summary>
-    /// <param name="wide">32-bit ids and 15-bit numbers (ipma version 1 with flag 1) instead of 16-bit and 7-bit ones.</param>
-    public static byte[] Iprp(byte[][] properties, bool wide, params (uint Item, int[] Properties)[] owners) => Box("iprp",
-    [
-        .. Box("ipco", [.. properties.SelectMany(box => box)]),
-        .. Box("ipma", [(byte)(wide ? 1 : 0), 0, 0, (byte)(wide ? 1 : 0), .. Number((uint)owners.Length, true),
-            .. owners.SelectMany(owner => (byte[])[.. Number(owner.Item, wide), (byte)owner.Properties.Length,
+    /// <param name="wide">For both the ids and the numbers, see <see cref="Ipma"/>.</param>
+    public static byte[] Iprp(byte[][] properties, bool wide, params (uint Item, int[] Properties)[] owners) =>
+        Iprp(properties, Ipma(wide, wide, owners));
+
+    public static byte[] Iprp(byte[][] properties, params byte[][] ipma) =>
+        Box("iprp", [.. Box("ipco", [.. properties.SelectMany(box => box)]), .. ipma.SelectMany(box => box)]);
+
+    /// <param name="wideIds">32-bit ids (version 1) instead of 16-bit ones.</param>
+    /// <param name="wideNumbers">15-bit property numbers (flag 1) instead of 7-bit ones.</param>
+    public static byte[] Ipma(bool wideIds, bool wideNumbers, params (uint Item, int[] Properties)[] owners) =>
+        Box("ipma", [(byte)(wideIds ? 1 : 0), 0, 0, (byte)(wideNumbers ? 1 : 0), .. Number((uint)owners.Length, true),
+            .. owners.SelectMany(owner => (byte[])[.. Number(owner.Item, wideIds), (byte)owner.Properties.Length,
                 // The highest bit says that the property is essential.
-                .. owner.Properties.SelectMany(p => wide ? Number((uint)p | 0x8000, false) : [(byte)(p | 0x80)])])]),
-    ]);
+                .. owner.Properties.SelectMany(p => wideNumbers ? Number((uint)p | 0x8000, false) : [(byte)(p | 0x80)])])]);
 
     /// <param name="kind">"nclx", which has the byte for the full range, or QuickTime's "nclc", which has not.</param>
     public static byte[] Nclx(int primaries, int curve, int matrix = 6, string kind = "nclx") => Box("colr",

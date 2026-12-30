@@ -125,7 +125,8 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
                 throw Failure(run);
             }
 
-            var image = ReadPng(outPath, source ?? copyPath, context);
+            bool noted = false;
+            var image = ReadPng(outPath, source ?? copyPath, context, 1, 1, ref noted);
             if (note is not null) _diagnostics?.Invoke(NotePrefix(context) + note);
             return image;
         }
@@ -145,6 +146,7 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
         string folder = Directory.CreateTempSubdirectory("mige-heif-").FullName;
         string copyPath = Path.Combine(folder, "in.heic");
         string outPath = Path.Combine(folder, "out.png");
+        bool noted = false;
         try
         {
             if (source is null) CopyInput(stream, copyPath);
@@ -170,7 +172,7 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
         // A method of its own, so that nothing holds the image when the next one is read.
         void GiveImage(string path, int index, int count)
         {
-            var image = ReadPng(path, source ?? copyPath, context, index, count);
+            var image = ReadPng(path, source ?? copyPath, context, index, count, ref noted);
             TryDelete(path);
             onImage(index, count, image);
         }
@@ -184,7 +186,8 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
 
     /// <summary>Reads image <paramref name="index"/> of <paramref name="count"/>, in the colour space that is wanted.</summary>
     /// <param name="heicPath">The file that heif-dec has made the PNG from.</param>
-    private DecodedImage ReadPng(string path, string heicPath, DecodeContext context, int index = 1, int count = 1)
+    /// <param name="noted">Whether the note that the colour boxes cannot be read was given. It is about the whole file.</param>
+    private DecodedImage ReadPng(string path, string heicPath, DecodeContext context, int index, int count, ref bool noted)
     {
         HeifColour? colour = null;
         string? problem = null;
@@ -216,11 +219,19 @@ public sealed class HeifImageDecoder : IMultiImageDecoder
 
         // The profile of the box is in the PNG too, unless heif-dec found it wrong. The reader must see it there,
         // because Skia uses some profiles itself.
-        return SkiaImageReader.Decode(pngStream, context, Note, applyOrientation, image =>
+        bool unknown = false;
+        var result = SkiaImageReader.Decode(pngStream, context, Note, applyOrientation, image =>
         {
-            if (problem is not null) Note($"the colour boxes of the file cannot be read: {problem}; the numbers are kept as they are, as sRGB");
-            return ColorConversion.FromIcc(image, colour?.Icc, context.ColorSpace, Note);
+            unknown = problem is not null;
+            return unknown ? image : ColorConversion.FromIcc(image, colour?.Icc, context.ColorSpace, Note);
         });
+        if (unknown && !noted)
+        {
+            noted = true;
+            _diagnostics?.Invoke($"{NotePrefix(context)}the colour boxes of the file cannot be read: {problem}; the numbers are kept as they are, as sRGB");
+        }
+
+        return result;
 
         void Note(string text) => _diagnostics?.Invoke(NotePrefix(context) + (count > 1 ? $"image {index}: " : "") + text);
     }

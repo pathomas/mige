@@ -16,11 +16,14 @@ internal sealed record HeifColour(byte[]? Icc, ushort Primaries, ushort Curve)
     /// <summary>A longer profile is not read, as for the other formats.</summary>
     private const int MaxProfile = 16 << 20;
 
+    /// <summary>How deep images can be made of others. The limit also ends a circle.</summary>
+    private const int MaxDepth = 8;
+
     private const ushort Unspecified = 2;
 
     /// <summary>
     /// The colour of image <paramref name="index"/>, counted from 1, of the <paramref name="count"/> that heif-dec has
-    /// written, or null when the file says none. The only one is the main image.
+    /// written, or null when the file says none.
     /// </summary>
     /// <exception cref="InvalidDataException">The boxes cannot be read, or hold another number of images.</exception>
     public static HeifColour? Read(Stream file, int index, int count)
@@ -42,28 +45,35 @@ internal sealed record HeifColour(byte[]? Icc, ushort Primaries, ushort Curve)
 
         if (colours.Count == 0) return null;
 
-        uint item = count == 1 ? ReadMain(file, meta) : ImageAt(file, meta, index, count);
-        if (OfItem(file, iprp, colours, item) is { } own) return own;
+        uint item = ImageAt(file, meta, index, count);
+        for (int depth = 0; depth <= MaxDepth; depth++)
+        {
+            if (OfItem(file, iprp, colours, item) is { } colour) return colour;
 
-        // An image made of others, as a grid of its tiles, can leave the colour to them.
-        var parts = References(file, meta).Where(r => r.Type == "dimg" && r.From == item).Take(1).ToList();
-        return parts.Count == 0 ? null : OfItem(file, iprp, colours, parts[0].To);
+            // An image made of others, as a grid of its tiles, can leave the colour to them.
+            var parts = References(file, meta).Where(r => r.Type == "dimg" && r.From == item).Take(1).ToList();
+            if (parts.Count == 0) return null;
+            item = parts[0].To;
+        }
+
+        throw new InvalidDataException($"its images are made of others more than {MaxDepth} deep");
     }
 
     /// <summary>
     /// The item of an image. libheif lists the images that are not hidden by their ids, not in the order of the file,
-    /// and takes the thumbnails and the auxiliary images off its list.
+    /// and takes the thumbnails and the auxiliary images off its list. One image is the main one, unless that is off
+    /// the list: then it is the only one left.
     /// </summary>
     private static uint ImageAt(Stream file, Box meta, int index, int count)
     {
+        var off = References(file, meta).Where(r => r.Type is "thmb" or "auxl").Select(r => r.From).ToHashSet();
+        uint main = count == 1 ? ReadMain(file, meta) : 0;
+        if (count == 1 && !off.Contains(main)) return main;
+
         var images = new SortedDictionary<uint, bool>();
         foreach (Item item in Items(file, meta)) images.TryAdd(item.Id, item is { Hidden: false, IsImage: true });
-        foreach (var reference in References(file, meta))
-        {
-            if (reference.Type is "thmb" or "auxl") images[reference.From] = false;
-        }
-
-        List<uint> ids = [.. images.Where(image => image.Value).Select(image => image.Key)];
+        List<uint> ids = [.. images.Where(image => image.Value && !off.Contains(image.Key)).Select(image => image.Key)];
+        if (count == 1 && ids.Count != 1) return main;
         return ids.Count == count ? ids[index - 1]
             : throw new InvalidDataException($"they are of {ids.Count} images, and heif-dec gives {count}");
     }
