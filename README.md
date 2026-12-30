@@ -165,6 +165,13 @@ tables, gain map, RGB tables; GPU when available, else
 asked for) → `ImageTurn` (Mige's own, upright for
 the Orientation tag or its XMP fallback).
 
+The pinned dngSharp 0.2.3 supports bilinear demosaic for Bayer CFA patterns
+only. It does not read `ExtraCameraProfiles`, including their per-profile gain
+maps; the default IFD 0 profile can still supply a gain map. The original
+out-of-gamut clipping report was improved upstream and a saturated-red
+synthetic case is now a regression test, but the exact original case was not
+reproduced. See the [upgrade tracking notes](TODO.md#5-upstream-and-housekeeping).
+
 When 16 bits are asked for, the post-render steps work on 16-bit samples too.
 
 Another colour space than sRGB is rendered directly, not converted from sRGB, so
