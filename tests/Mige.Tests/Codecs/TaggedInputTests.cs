@@ -28,7 +28,7 @@ public sealed class TaggedInputTests
         var data = new TheoryData<string, int, RgbColorSpace>();
         foreach (RgbColorSpace space in Enum.GetValues<RgbColorSpace>())
         {
-            foreach (string format in new[] { "jpg", "png", "webp" }) data.Add(format, 8, space);
+            foreach (string format in new[] { "jpg", "png", "webp", "transparent png", "transparent webp" }) data.Add(format, 8, space);
             data.Add("png", 16, space);
         }
 
@@ -68,7 +68,12 @@ public sealed class TaggedInputTests
         byte[] plain = Plain(format, depth);
         Array stored = depth == 16 ? Samples16 : ExifOrientationTests.Plain(plain).Pixels;
         var files = new List<byte[]> { plain, WithProfile(plain, IccProfile.For(RgbColorSpace.Srgb)), WithProfile(plain, Icc("RGB ", SrgbTable)) };
-        if (format == "png") files.AddRange([WithChunks(plain, ("sRGB", [0])), WithChunks(plain, ("cICP", [1, 13, 0, 1]))]);
+        if (format == "png")
+        {
+            files.AddRange([WithChunks(plain, ("sRGB", [0])), WithChunks(plain, ("cICP", [1, 13, 0, 1]))]);
+            // The PNG standard gives these numbers to writers of sRGB. Some round them.
+            files.AddRange([WithChunks(plain, Gama(45455), Chrm(SrgbChroma)), WithChunks(plain, Gama(45450), Chrm([.. SrgbChroma.Select(v => v + 4)]))]);
+        }
 
         foreach (byte[] file in files)
         {
@@ -107,7 +112,6 @@ public sealed class TaggedInputTests
         DecodedImage expected = ColorConversion.Convert(Decode(plain, depth), gamma, RgbColorSpace.Srgb);
 
         AssertNear(expected, Decode(WithProfile(plain, Icc("RGB ", Gamma22)), depth));
-        if (format == "png") AssertNear(expected, Decode(WithChunks(plain, Gama(45455), Chrm(SrgbChroma)), depth));
         Assert.NotEqual(Samples(Decode(plain, depth)), Samples(expected));
         Assert.Empty(_notes);
     }
@@ -123,6 +127,9 @@ public sealed class TaggedInputTests
         AssertChunks(RgbColorSpace.DisplayP3, ("cICP", [12, 13, 0, 1]));
         AssertChunks(RgbColorSpace.AdobeRgb, Gama(45455), Chrm(AdobeChroma));
         AssertChunks(RgbColorSpace.AdobeRgb, Chrm(AdobeChroma), Gama(45455));
+        // The sRGB primaries with another gamma are not sRGB.
+        SKColorSpace gamma = SKColorSpace.CreateRgb(new SKColorSpaceTransferFn(1.8f, 1, 0, 0, 0, 0, 0), SKColorSpaceXyz.Srgb);
+        AssertNear(ColorConversion.Convert(stored, gamma, RgbColorSpace.Srgb), Decode(WithChunks(plain, Gama(55556), Chrm(SrgbChroma)), depth));
         // All four codes of the SDR curve of Rec.709 and Rec.2020 mean the same curve.
         foreach (byte curve in new byte[] { 1, 6, 14, 15 }) AssertChunks(RgbColorSpace.Rec2020, ("cICP", [9, curve, 0, 1]));
 
@@ -152,6 +159,14 @@ public sealed class TaggedInputTests
         AssertSpace(RgbColorSpace.ProPhotoRgb, [iccp, srgb, .. gamma]);
         AssertSpace(RgbColorSpace.Srgb, [srgb, .. gamma]);
         AssertSpace(RgbColorSpace.AdobeRgb, gamma);
+        // Codes that mige does not know say nothing.
+        foreach (byte[] codes in new byte[][] { [2, 2, 0, 1], [12, 13, 1, 1], [12, 13, 0, 0], [12, 13] })
+        {
+            AssertSpace(RgbColorSpace.ProPhotoRgb, [("cICP", codes), iccp, srgb, .. gamma]);
+            AssertSpace(RgbColorSpace.Srgb, [("cICP", codes), srgb, .. gamma]);
+            AssertSpace(RgbColorSpace.AdobeRgb, [("cICP", codes), .. gamma]);
+        }
+
         Assert.Empty(_notes);
 
         void AssertSpace(RgbColorSpace expected, (string, byte[])[] chunks)
@@ -175,6 +190,9 @@ public sealed class TaggedInputTests
             (Icc("RGB ", Table(256, v => Math.Pow(v, 1.8))), "with a matrix and one curve"),
             (Icc("RGB ", curve: null), "it is damaged or incomplete"),
             (notAProfile, "it is damaged"),
+            (Icc("RGB ", [.. Gamma22[..12], 0xFF, 0, 0, 0]), "it is damaged"), // gamma 255: all black
+            (Icc("RGB ", [.. "para"u8, 0, 0, 0, 0, 0, 1, 0, 0, .. BigEndian(300 << 16), .. BigEndian(200 << 16), .. BigEndian(1 << 16)]), "it is damaged"), // infinite
+            (Dark, "it is damaged"),
             .. new[] { 0, 1, 40, 131, 200, P3.Length - 1 }.Select(length => (P3[..length], "it is damaged")),
         ];
     }
@@ -191,6 +209,30 @@ public sealed class TaggedInputTests
         {
             AssertUnusable(plain, WithProfile(plain, profile), depth, reason);
             if (depth == 16) AssertUnusable(plain, WithProfile(plain, profile), 8, reason);
+        }
+    }
+
+    // Skia ignores these, so mige does too, but says so. With tables Skia would convert the transparent ones itself.
+    [Theory]
+    [InlineData("png")]
+    [InlineData("webp")]
+    [InlineData("transparent png")]
+    [InlineData("transparent webp")]
+    public void A_profile_that_the_file_does_not_announce_is_not_used(string format)
+    {
+        byte[] plain = Plain(format, 8);
+        foreach (byte[] profile in new[] { P3, Icc("RGB ", Table(256, v => v * v)) })
+        {
+            if (format.EndsWith("png"))
+            {
+                AssertUnusable(plain, WithChunks(plain, ("iCCP", Iccp(profile).Data[1..])), 8, "it is damaged"); // no name
+                AssertUnusable(plain, WithChunks(plain, ("iCCP", [.. new byte[79].Select(_ => (byte)'x'), .. Iccp(profile).Data])), 8, "it is damaged");
+                continue;
+            }
+
+            byte[] file = WithProfile(plain, profile);
+            file[20] &= 0xDF; // the flag in the VP8X chunk
+            AssertUnusable(plain, file, 8, "the header of the file does not mention it");
         }
     }
 
@@ -226,9 +268,11 @@ public sealed class TaggedInputTests
         AssertUnusable(plain, WithChunks(plain, ("cICP", [9, 16, 0, 1])), depth, "HDR");
         AssertUnusable(plain, WithChunks(plain, ("cICP", [9, 18, 0, 1]), Iccp(P3)), depth, "HDR");
         AssertUnusable(plain, WithChunks(plain, ("cICP", [2, 2, 0, 1])), depth, "cICP");
+        AssertUnusable(plain, WithChunks(plain, ("cICP", [2, 2, 0, 1]), Gama(45455)), depth, "cICP");
+        AssertUnusable(plain, WithChunks(plain, ("cICP", [2, 2, 0, 1]), ("iCCP", [])), depth, "damaged");
         AssertUnusable(plain, WithChunks(plain, ("cICP", [12, 13, 1, 1])), depth, "cICP"); // not RGB
         AssertUnusable(plain, WithChunks(plain, ("cICP", [12, 13, 0, 0])), depth, "cICP"); // not the full range
-        AssertUnusable(plain, WithChunks(plain, ("cICP", [12, 13])), depth, "damaged");
+        AssertUnusable(plain, WithChunks(plain, ("cICP", [12, 13])), depth, "cICP");
         AssertUnusable(plain, WithChunks(plain, ("iCCP", whole[..40])), depth, "damaged");
         AssertUnusable(plain, WithChunks(plain, ("iCCP", [(byte)'x', 0])), depth, "damaged");
         AssertUnusable(plain, WithChunks(plain, ("iCCP", [(byte)'x', 0, 1, .. whole[3..]])), depth, "damaged"); // an unknown compression
@@ -238,6 +282,11 @@ public sealed class TaggedInputTests
         AssertUnusable(plain, WithChunks(plain, Gama(0), Chrm(AdobeChroma)), depth, "damaged");
         AssertUnusable(plain, WithChunks(plain, Gama(45455), Chrm(new uint[8])), depth, "damaged");
         AssertUnusable(plain, WithChunks(plain, ("gAMA", [1]), Chrm(AdobeChroma)), depth, "damaged");
+        // Numbers that make every picture black, white or wrong.
+        foreach (uint gamma in new[] { 1u, 0xFFFFFFFF }) AssertUnusable(plain, WithChunks(plain, Gama(gamma), Chrm(SrgbChroma)), depth, "damaged");
+        foreach (uint[] white in new uint[][] { [31270, 0], [0, 0], [31270, 1], [0, 32900], [90000, 90000] })
+            AssertUnusable(plain, WithChunks(plain, Gama(45455), Chrm([.. white, .. SrgbChroma[2..]])), depth, "damaged");
+        AssertUnusable(plain, WithChunks(plain, Gama(45455), Chrm([.. SrgbChroma[..2], 0xFFFFFFFF, .. SrgbChroma[3..]])), depth, "damaged");
     }
 
     [Fact]
@@ -279,6 +328,12 @@ public sealed class TaggedInputTests
         AssertUnusable(plain, With(Segment(1, 2, P3), Segment(1, 2, P3)), 8, "damaged");
         AssertUnusable(plain, With(Segment(0, 1, P3)), 8, "damaged");
         AssertUnusable(plain, With(Segment(1, 1, P3), Segment(1, 1, P3)), 8, "damaged");
+
+        // More pieces than there are numbers for: only the first are kept.
+        byte[] many = With([.. Enumerable.Range(1, 3000).Select(i => Segment((byte)i, 255, new byte[60_000]))]);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        AssertUnusable(plain, many, 8, "damaged");
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 100_000_000); // three decodes
 
         byte[] With(params byte[][] segments) => [.. plain[..2], .. segments.SelectMany(s => s), .. plain[2..]];
         void AssertP3(params byte[][] segments) =>
@@ -333,7 +388,15 @@ public sealed class TaggedInputTests
         AssertSame(ColorConversion.Convert(today, SKColorSpace.CreateSrgb(), RgbColorSpace.DisplayP3), Decode(file, 8, RgbColorSpace.DisplayP3));
         Assert.Empty(_notes);
 
-        if (kind == "grey png") AssertUnusable(plain, WithProfile(plain, Icc("RGB ", table)), 8, "it does not fit");
+        // Skia does not know a cICP, so the tables come first here.
+        if (kind.EndsWith("png"))
+        {
+            foreach (byte[] codes in new byte[][] { [12, 13, 0, 1], [9, 16, 0, 1], [2, 2, 0, 1] }) AssertSame(today, Decode(WithChunks(file, ("cICP", codes))));
+            Assert.Empty(_notes);
+        }
+
+        // Skia ignores an RGB profile in a grey PNG, which the standard forbids.
+        if (kind == "grey png") AssertUnusable(plain, WithProfile(plain, Icc("RGB ", table)), 8, "with a matrix and one curve");
     }
 
     [Fact]
@@ -494,6 +557,8 @@ public sealed class TaggedInputTests
         "png" when depth == 16 => Png(2, 16, Rows16(), Width, Height),
         "png" => SkiaImageReaderTests.Encode(SKColorType.Rgba8888, SKEncodedImageFormat.Png, null),
         "jpg" => SkiaImageReaderTests.Encode(SKColorType.Rgba8888, SKEncodedImageFormat.Jpeg, null),
+        "transparent png" => Transparent(SKEncodedImageFormat.Png),
+        "transparent webp" => Transparent(SKEncodedImageFormat.Webp),
         _ => OrientedImages.Create("webp", Width, Height, 1), // already an extended file
     };
 
@@ -565,6 +630,22 @@ public sealed class TaggedInputTests
     private static byte[] BigEndian(uint value) => [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
 
     private static byte[] CmykProfile => [.. P3[..16], .. "CMYK"u8, .. P3[20..]];
+
+    // Its three colours, from byte 236 on, are a thousandth of what they should be.
+    private static byte[] Dark
+    {
+        get
+        {
+            byte[] icc = Icc("RGB ", Gamma22);
+            for (int at = 236; at < 296; at += 20)
+            {
+                Assert.True(icc.AsSpan(at).StartsWith("XYZ "u8));
+                for (int i = at + 8; i < at + 20; i += 4) BigEndian(BinaryPrimitives.ReadUInt32BigEndian(icc.AsSpan(i)) / 1000).CopyTo(icc, i);
+            }
+
+            return icc;
+        }
+    }
 
     private static byte[] Gamma22 => [.. "curv"u8, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0x33, 0, 0];
 

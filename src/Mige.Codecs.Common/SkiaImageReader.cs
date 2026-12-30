@@ -24,11 +24,15 @@ public static class SkiaImageReader
         using MemoryStream? copy = CopyIfForwardOnly(stream);
         stream = copy ?? stream;
 
-        var (tagged, problem) = ColorTag.Read(stream);
-        bool tablesUsed = false;
-        DecodedImage image = (context.BitDepth == 16 ? Png16Reader.TryDecode(stream) : null)
-            ?? DecodeToRgb24(stream, applyOrientation, out tablesUsed);
-        if (tablesUsed && problem == ColorConversion.TableProfile) problem = null;
+        var (tagged, problem) = ColorTag.Read(stream, out bool tables);
+        DecodedImage? image = context.BitDepth == 16 ? Png16Reader.TryDecode(stream) : null;
+        if (image is null)
+        {
+            image = DecodeToRgb24(stream, applyOrientation, ref tables);
+            // Then the numbers are sRGB, whatever else the file says.
+            if (tables) (tagged, problem) = (null, null);
+        }
+
         return problem is null
             ? ColorConversion.FromTagged(image, tagged, context.ColorSpace, note)
             : ColorConversion.NotUsed(image, problem, note);
@@ -72,15 +76,18 @@ public static class SkiaImageReader
     /// Skia reports it for JPEG and WebP, not for PNG.
     /// False for a file whose pixels were already turned.
     /// </param>
-    public static DecodedImage DecodeToRgb24(Stream stream, bool applyOrientation = true) => DecodeToRgb24(stream, applyOrientation, out _);
-
-    /// <param name="tablesUsed">See <see cref="DecodeToRgba"/>.</param>
-    private static DecodedImage DecodeToRgb24(Stream stream, bool applyOrientation, out bool tablesUsed)
+    public static DecodedImage DecodeToRgb24(Stream stream, bool applyOrientation = true)
     {
-        tablesUsed = false;
+        bool tables = false;
+        return DecodeToRgb24(stream, applyOrientation, ref tables);
+    }
+
+    /// <param name="tables">See <see cref="DecodeToRgba"/>.</param>
+    private static DecodedImage DecodeToRgb24(Stream stream, bool applyOrientation, ref bool tables)
+    {
         // SKBitmap.Decode ignores the orientation; only the codec knows it.
         using var codec = SKCodec.Create(stream);
-        using var rgba = (codec is null ? null : DecodeToRgba(codec, out tablesUsed))
+        using var rgba = (codec is null ? null : DecodeToRgba(codec, ref tables))
             ?? throw new MigeConversionException("SkiaSharp could not decode the image data (unrecognized or corrupt file).");
 
         int width = rgba.Width;
@@ -115,13 +122,15 @@ public static class SkiaImageReader
     }
 
     /// <summary>The image as stored, in 4 bytes per pixel, R, G, B and alpha, whatever its own layout; null on failure.</summary>
-    /// <param name="tablesUsed">
-    /// Whether the numbers are sRGB already if the file has an ICC profile with tables: Skia then says that the image is
-    /// sRGB, and <see cref="SKBitmap.Decode(SKCodec)"/>, which asks for the space the image says it has, converts it.
+    /// <param name="tables">
+    /// In: whether the file has an ICC profile with tables. Out: whether Skia has used it, so that the numbers are sRGB.
+    /// Skia says of such an image that it is sRGB, and <see cref="SKBitmap.Decode(SKCodec)"/>, which asks for the space
+    /// that the image says it has, converts it. But Skia ignores some profiles without a word.
     /// </param>
-    private static SKBitmap? DecodeToRgba(SKCodec codec, out bool tablesUsed)
+    private static SKBitmap? DecodeToRgba(SKCodec codec, ref bool tables)
     {
-        tablesUsed = false;
+        bool hasTables = tables;
+        tables = false;
         SKImageInfo stored = codec.Info;
         var info = new SKImageInfo(stored.Width, stored.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
 
@@ -140,9 +149,15 @@ public static class SkiaImageReader
         }
 
         // Transparency is multiplied into the colours and divided out again, which rounds; the other layouts are rare.
-        tablesUsed = true;
         using var decoded = SKBitmap.Decode(codec);
         if (decoded is null) return null;
+        if (hasTables)
+        {
+            // Without a colour space Skia gives the numbers of the file.
+            using var plain = SKBitmap.Decode(codec, decoded.Info.WithColorSpace(null));
+            tables = plain is not null && !plain.GetPixelSpan().SequenceEqual(decoded.GetPixelSpan());
+        }
+
         var rgba = new SKBitmap(info);
         using var canvas = new SKCanvas(rgba);
         canvas.DrawBitmap(decoded, 0, 0, new SKSamplingOptions(), paint: null);

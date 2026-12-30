@@ -20,9 +20,11 @@ internal static class ColorTag
     /// image). When it says something that cannot be used, <c>Problem</c> is the reason. The stream stays where it was.
     /// </summary>
     /// <param name="stream">Must be able to seek.</param>
-    public static (SKColorSpace? Space, string? Problem) Read(Stream stream)
+    /// <param name="tables">Whether the file has a good ICC profile with tables, which Skia may use itself.</param>
+    public static (SKColorSpace? Space, string? Problem) Read(Stream stream, out bool tables)
     {
         long origin = stream.Position;
+        tables = false;
         try
         {
             Span<byte> start = stackalloc byte[12];
@@ -36,13 +38,14 @@ internal static class ColorTag
             if (start.StartsWith((ReadOnlySpan<byte>)[0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]))
             {
                 stream.Position = origin + 8;
-                return (ReadPng(stream), null);
+                return (ReadPng(stream, ref tables), null);
             }
 
             return start.StartsWith("RIFF"u8) && start.EndsWith("WEBP"u8) ? (ReadWebP(stream), null) : default;
         }
         catch (InvalidDataException ex)
         {
+            tables |= ex.Message == ColorConversion.TableProfile;
             return (null, ex.Message);
         }
         finally
@@ -66,7 +69,7 @@ internal static class ColorTag
             long next = stream.Position + length;
             // The frame header: depth, height, width and the number of components.
             if (marker is >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC) && length >= 6) components = ReadBytes(stream, 6)[5];
-            if (marker == 0xE2 && length >= 14)
+            if (marker == 0xE2 && length >= 14 && pieces.Count <= byte.MaxValue) // one too many is enough to refuse them
             {
                 byte[] data = ReadBytes(stream, length);
                 if (data.AsSpan().StartsWith("ICC_PROFILE\0"u8)) pieces.Add(data[12..]);
@@ -101,9 +104,10 @@ internal static class ColorTag
 
     /// <summary>
     /// By precedence: <c>cICP</c>, <c>iCCP</c>, <c>sRGB</c>, and <c>gAMA</c> with <c>cHRM</c>; either of the last two
-    /// alone says too little. The first of them that is there decides, also when it cannot be used.
+    /// alone says too little. The first of them that is there decides, also when it cannot be used; only <c>cICP</c>
+    /// codes that mige does not know leave it to the others.
     /// </summary>
-    private static SKColorSpace? ReadPng(Stream stream)
+    private static SKColorSpace? ReadPng(Stream stream, ref bool tables)
     {
         byte[]? header = null, cicp = null, icc = null, srgb = null, gamma = null, chroma = null;
         Span<byte> head = stackalloc byte[8];
@@ -122,37 +126,45 @@ internal static class ColorTag
             stream.Position = next;
         }
 
+        bool grey = header is [.., 0 or 4, _, _, _];
         if (cicp is not null)
         {
             // Primaries, curve, matrix (0: the numbers are RGB) and 1 for the full range.
-            if (cicp.Length != 4) throw Damaged();
-            return (cicp is [_, _, 0, 1] ? ColorConversion.FromCicp(cicp[0], cicp[1]) : null)
-                ?? throw new InvalidDataException($"mige does not know the cICP codes {string.Join('/', cicp)}");
+            SKColorSpace? space = cicp is [_, _, 0, 1] ? ColorConversion.FromCicp(cicp[0], cicp[1]) : null;
+            if (space is not null)
+            {
+                tables = icc is not null && HasTables(icc, grey);
+                return space;
+            }
         }
 
-        if (icc is not null) return ReadIcc(Unpack(icc), grey: header is [.., 0 or 4, _, _, _]);
+        if (icc is not null) return ColorConversion.ReadIcc(Unpack(icc), grey);
         if (srgb is not null) return ColorConversion.Skia(RgbColorSpace.Srgb);
-        return gamma is not null && chroma is not null ? FromGamma(gamma, chroma) : null;
+        if (gamma is not null && chroma is not null) return FromGamma(gamma, chroma);
+        return cicp is null ? null : throw new InvalidDataException($"mige does not know the cICP codes {string.Join('/', cicp.Take(4))}");
     }
 
-    private static SKColorSpace ReadIcc(byte[] icc, bool grey)
+    private static bool HasTables(byte[] iccp, bool grey)
     {
         try
         {
-            return ColorConversion.ReadIcc(icc, grey);
+            ColorConversion.ReadIcc(Unpack(iccp), grey);
+            return false;
         }
-        // Skia ignores an RGB profile in a grey PNG, which the standard forbids, so it has not used the tables.
-        catch (InvalidDataException ex) when (grey && ex.Message == ColorConversion.TableProfile && icc.AsSpan(16, 4).SequenceEqual("RGB "u8))
+        catch (InvalidDataException ex)
         {
-            throw new InvalidDataException("it does not fit the numbers of the image");
+            return ex.Message == ColorConversion.TableProfile;
         }
     }
 
-    /// <summary>The profile in an <c>iCCP</c> chunk, after a name that ends in a zero and the compression method, 0.</summary>
+    /// <summary>
+    /// The profile in an <c>iCCP</c> chunk, after a name of 1 to 79 characters that ends in a zero, and the compression
+    /// method, 0.
+    /// </summary>
     private static byte[] Unpack(byte[] chunk)
     {
         int name = Array.IndexOf(chunk, (byte)0);
-        if (name < 0 || name + 1 >= chunk.Length || chunk[name + 1] != 0) throw Damaged();
+        if (name is < 1 or > 79 || name + 1 >= chunk.Length || chunk[name + 1] != 0) throw Damaged();
         using var zlib = new ZLibStream(new MemoryStream(chunk, name + 2, chunk.Length - name - 2), CompressionMode.Decompress);
         var profile = new MemoryStream();
         var buffer = new byte[4096];
@@ -173,6 +185,9 @@ internal static class ColorTag
     private static SKColorSpace FromGamma(byte[] gamma, byte[] chroma)
     {
         if (gamma.Length != 4 || chroma.Length != 32 || At(gamma, 0) == 0) throw Damaged();
+        if (IsSrgb(gamma, chroma)) return ColorConversion.Skia(RgbColorSpace.Srgb);
+        // The usual whites, from tungsten light to blue sky, are well inside this.
+        if (At(chroma, 0) is not (>= 0.2f and <= 0.6f) || At(chroma, 1) is not (>= 0.2f and <= 0.6f)) throw Damaged();
         var primaries = new SKColorSpacePrimaries(
             At(chroma, 2), At(chroma, 3), At(chroma, 4), At(chroma, 5), At(chroma, 6), At(chroma, 7), At(chroma, 0), At(chroma, 1));
         if (!primaries.ToColorSpaceXyz(out SKColorSpaceXyz toXyz)) throw Damaged();
@@ -181,17 +196,38 @@ internal static class ColorTag
         static float At(byte[] data, int index) => BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4 * index)) / 100000f;
     }
 
+    /// <summary>Whether these are the numbers that the PNG standard gives to writers of sRGB, as programs round them.</summary>
+    private static bool IsSrgb(byte[] gamma, byte[] chroma)
+    {
+        ReadOnlySpan<uint> srgb = [31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000];
+        for (int i = 0; i < srgb.Length; i++)
+        {
+            if (Math.Abs((long)BinaryPrimitives.ReadUInt32BigEndian(chroma.AsSpan(4 * i)) - srgb[i]) > 100) return false;
+        }
+
+        return Math.Abs((long)BinaryPrimitives.ReadUInt32BigEndian(gamma) - 45455) <= 50;
+    }
+
     /// <summary>The profile is the <c>ICCP</c> chunk, which comes before the image.</summary>
     private static SKColorSpace? ReadWebP(Stream stream)
     {
+        bool announced = false;
         Span<byte> head = stackalloc byte[8];
         while (stream.ReadAtLeast(head, 8, throwOnEndOfStream: false) == 8)
         {
             long length = BinaryPrimitives.ReadUInt32LittleEndian(head[4..]);
-            if (head[..4].SequenceEqual("ICCP"u8)) return ColorConversion.ReadIcc(ReadBytes(stream, length), grey: false);
+            if (head[..4].SequenceEqual("ICCP"u8))
+            {
+                // Skia ignores it without the flag.
+                if (!announced) throw new InvalidDataException("the header of the file does not mention it");
+                return ColorConversion.ReadIcc(ReadBytes(stream, length), grey: false);
+            }
+
             if (head[..4].SequenceEqual("VP8 "u8) || head[..4].SequenceEqual("VP8L"u8) || head[..4].SequenceEqual("ANMF"u8)) break;
             if (length > stream.Length - stream.Position) break;
-            stream.Position += length + length % 2;
+            long next = stream.Position + length + length % 2;
+            if (head[..4].SequenceEqual("VP8X"u8)) announced = (stream.ReadByte() & 0x20) != 0;
+            stream.Position = next;
         }
 
         return null;

@@ -51,6 +51,14 @@ internal sealed record RgbNumbers(double[] ToXyz, double G, double A, double B, 
         return new RgbNumbers(Array.ConvertAll(toXyz.Values, v => (double)v), g, c.A, c.B, c.C, c.D, c.E, c.F);
     }
 
+    /// <summary>
+    /// Whether an image can be in this space. Damaged files give numbers that are infinite, or that make every image
+    /// black or white. The limits are wide: a gamma from 0.2 to 5, and a white of about 1.
+    /// </summary>
+    public bool IsPossible =>
+        ToXyz.All(v => Math.Abs(v) <= 2) && ToXyz[3] + ToXyz[4] + ToXyz[5] is >= 0.5 and <= 1.5
+        && Decode(0) is >= -0.1 and <= 0.1 && Decode(0.5) is >= 0.03 and <= 0.88 && Decode(1) is >= 0.5 and <= 1.5;
+
     /// <summary>The linear light of a sample from 0 to 1.</summary>
     public double Decode(double value) => value >= D ? Math.Pow(Math.Max(0, A * value + B), G) + E : C * value + F;
 

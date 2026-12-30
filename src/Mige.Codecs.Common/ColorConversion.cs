@@ -37,8 +37,8 @@ public static class ColorConversion
 
     /// <summary>Gives a decoded image, with the numbers of its file, in the space that is wanted.</summary>
     /// <param name="tagged">
-    /// The space of the file's profile; null without one, which means sRGB. An HDR one (PQ, HLG) cannot be used:
-    /// the numbers stay as they are, as sRGB, with a note.
+    /// The space of the file's profile; null without one, which means sRGB. An HDR one (PQ, HLG) cannot be used, nor
+    /// one with impossible numbers: those of the image stay as they are, as sRGB, with a note.
     /// </param>
     /// <param name="wanted">
     /// The space wanted. Null keeps that of the file when it is an <see cref="RgbColorSpace"/>; any other becomes
@@ -49,6 +49,7 @@ public static class ColorConversion
     {
         RgbNumbers? from = Numbers(tagged ?? Skia(RgbColorSpace.Srgb));
         if (from is null) return NotUsed(image, "it is an HDR one (PQ or HLG)", note);
+        if (!from.IsPossible) return NotUsed(image, DamagedProfile, note);
 
         if (wanted is null)
         {
