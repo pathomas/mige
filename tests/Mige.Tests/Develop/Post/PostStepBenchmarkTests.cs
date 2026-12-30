@@ -27,7 +27,7 @@ public sealed class PostStepBenchmarkTests(ITestOutputHelper output)
             crs:ColorGradeMidtoneHue="120" crs:ColorGradeMidtoneSat="50" crs:ColorGradeGlobalLum="+50"
             crs:PostCropVignetteAmount="-50" crs:GrainAmount="50"
             """);
-        var tuning = DevelopTuning.Defaults.With("Local.ToneBlend", 1);
+        var tuning = DevelopTuning.Defaults.With("Local.ToneBlend", 1).With("Local.ToneEdgeWeight", 1);
         IPostRenderStep?[] steps =
         [
             LuminanceNoiseStep.TryCreate(settings, tuning, []),

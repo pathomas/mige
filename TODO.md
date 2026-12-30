@@ -4,7 +4,7 @@ Consolidated on 2026-12-26, after M12. Mige references `DngSharp.Dng.Sdk` and
 `DngSharp.Dng.Sdk.Gpu` 0.2.3 from nuget.org. Milestones and their plans are
 in `docs/superpowers/plans/2026-12-21-roadmap.md`. The distance to Camera Raw
 over the reference set (ΔE2000, mean over the compared files) is in
-`docs/develop-baseline-2026-12.md`; it was 4.5744 (243 files) after M11 Part D.
+`docs/develop-baseline-2026-12.md`; it is 4.5497 (243 files) after M23.
 
 Open items are GitHub issues (https://github.com/pathomas/mige/issues), which
 hold their text; they are linked here, most valuable first within each section.
@@ -28,10 +28,15 @@ detail.
   PC's memory (inferred for these two, seen directly on `IMG_9630-HDR`), and
   both decode again since a restart. See `docs/develop-baseline-2026-12.md`,
   "Files that stopped decoding for a while".
-- [ ] Refit `Tone.ContrastStrength` until it converges: [#1](https://github.com/pathomas/mige/issues/1)
-- [ ] Refit local Highlights/Shadows on more of the reference set: [#2](https://github.com/pathomas/mige/issues/2)
+- [x] Refit `Tone.ContrastStrength`: [#1](https://github.com/pathomas/mige/issues/1).
+  Alone its optimum is flat; in M23's joint fit it goes 0.642 -> 0.36068.
+- [x] Refit local Highlights/Shadows on more of the reference set: [#2](https://github.com/pathomas/mige/issues/2).
+  M23, 116 files instead of 39: the 168 files with tone sliders go 5.3401 -> 5.3043, all 243
+  4.5744 -> 4.5497.
 - [ ] HDR profiles render to linear light but 8-bit encoders treat it as sRGB: [#4](https://github.com/pathomas/mige/issues/4)
-- [ ] Local Highlights/Shadows: halo near bright edges: [#5](https://github.com/pathomas/mige/issues/5)
+- [x] Local Highlights/Shadows: halo near bright edges: [#5](https://github.com/pathomas/mige/issues/5).
+  `Local.ToneEdgeWeight` 1: with the refit, on the synthetic edge, the peak goes from 10.0 to 2.8
+  codes and its reach from 29 to 14 px (`Local.ToneBlend` 1: 15.2 to 3.7, 29 to 15). An image with many strong edges gains less.
 
 ### Waiting on Camera Raw exports (needs the user)
 
@@ -270,7 +275,7 @@ ignore").
 | Look / profile, Look `Amount` | `RenderSettings` | yes | done (M5) |
 | Temperature, Tint, `WhiteBalance` presets | Stage 3 gains | yes | applied (M7); presets not fitted |
 | Contrast, Highlights, Shadows, Whites, Blacks (2012) | profile tone curve | yes | fitted (M4, M11) |
-| Local Highlights/Shadows | post step | no | fitted (M9, `Local.ToneBlend` 0.652) |
+| Local Highlights/Shadows | post step | no | fitted (M9, M23: `Local.ToneBlend` 0.73954) |
 | Point and parametric tone curves, per channel | tone curve / post step | partly | applied (M8), not fitted |
 | Saturation, Vibrance | look table | yes | fitted (M5); negative Vibrance hand-set |
 | HSL (8 colours) | look table | yes | applied (M8), not fitted |

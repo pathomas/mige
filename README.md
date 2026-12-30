@@ -850,10 +850,11 @@ it holds. In detail:
   the parametric curve's four regions and the 24 HSL sliders do the same
   (`Contrast2012 150 clamped to 100`).
   `Highlights2012` and `Shadows2012` are now partly **local**: a share of the
-  two sliders (`Local.ToneBlend` 0.652) moves from the global tone curve into
+  two sliders (`Local.ToneBlend` 0.73954) moves from the global tone curve into
   an edge-aware base/detail step (a guided filter on the luma), and that share,
   its radius and epsilon and the two sliders' strengths are **fitted on the
-  reference set** (see the baseline). On a flat region the two parts
+  reference set** (see the baseline). `Local.ToneEdgeWeight` (1) makes the base
+  follow strong edges, for a smaller halo beside them. On a flat region the two parts
   approximately add up to the global curve. Local tone is not applied with an HDR camera profile, like
   the tone sliders.
 - **Reported, not applied:** these are named in one line on stderr,

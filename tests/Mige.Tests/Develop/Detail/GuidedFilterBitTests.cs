@@ -109,6 +109,9 @@ public sealed class GuidedFilterBitTests
 
         AssertBits(expectedFirst, Apply(first), what);
         AssertBits(expectedSelf, Apply(guide), what + ", own guide");
+        AssertBits(expectedSelf, Weighted(0), what + ", edge weight 0");
+        AssertBits(ReferenceGuidedFilter.ApplyWeighted(guide, width, height, radius, epsilon, 0.6), Weighted(0.6),
+            what + ", edge weight 0.6");
         AssertBits(firstBefore, first, what + ": the input changed");
 
         // Last, since the results replace the pair's inputs.
@@ -121,6 +124,10 @@ public sealed class GuidedFilterBitTests
         float[] Apply(float[] input) => strip is { } columns
             ? GuidedFilter.Apply(guide, input, width, height, radius, epsilon, columns)
             : GuidedFilter.Apply(guide, input, width, height, radius, epsilon);
+
+        float[] Weighted(double edgeWeight) => strip is { } columns
+            ? GuidedFilter.ApplyWeighted(guide, width, height, radius, epsilon, edgeWeight, columns)
+            : GuidedFilter.ApplyWeighted(guide, width, height, radius, epsilon, edgeWeight);
     }
 
     // The same bits, so -0 is not 0; but any NaN will do for a NaN, as its payload depends on the order in which the

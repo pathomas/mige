@@ -68,6 +68,54 @@ public static class GuidedFilter
     }
 
     /// <summary>
+    /// <paramref name="plane"/> smoothed with itself as the guide, in a new array, with a regulariser per window:
+    /// <paramref name="epsilon"/> divided by (the window's variance over the mean variance of all windows) to the power
+    /// <paramref name="edgeWeight"/>. So a window on a strong edge is smoothed less and a flat one more. At 0 the result
+    /// has the bits of <see cref="Apply(float[], float[], int, int, int, float)"/>.
+    /// </summary>
+    /// <remarks>
+    /// A variant of the weighted guided filter of Li et al. (2015), not that filter. Theirs takes the variance of the
+    /// 3 × 3 window around each pixel, here it is that of the filter's own window, which is there already; theirs is the
+    /// mean of the ratios to every pixel's variance, here it is the ratio to the mean variance; theirs adds a small
+    /// constant to the variances, here nothing is added (see <c>WeightedSlopes</c>); and theirs has no exponent.
+    /// </remarks>
+    internal static float[] ApplyWeighted(float[] plane, int width, int height, int radius, float epsilon, double edgeWeight) =>
+        ApplyWeighted(plane, width, height, radius, epsilon, edgeWeight, StripWidth(width));
+
+    // strip: as for Apply.
+    internal static float[] ApplyWeighted(float[] plane, int width, int height, int radius, float epsilon,
+        double edgeWeight, int strip)
+    {
+        Check(plane.Length, plane.Length, width, height, radius, epsilon);
+        if (!(edgeWeight >= 0) || !double.IsFinite(edgeWeight))
+        {
+            throw new ArgumentOutOfRangeException(nameof(edgeWeight), edgeWeight, "must be 0 or more and finite");
+        }
+
+        if (edgeWeight == 0 || radius == 0 || plane.Length == 0)
+        {
+            return Apply(plane, plane, width, height, radius, epsilon, strip);
+        }
+
+        radius = ClampRadius(radius, width, height);
+
+        // a becomes the result, so it is not lent. a and b hold mean_I and corr_I until the slopes take their place.
+        var a = GC.AllocateUninitializedArray<float>(plane.Length);
+        var b = PlaneScratch.Rent(plane.Length);
+        var rows1 = PlaneScratch.Rent(plane.Length);
+        var rows2 = PlaneScratch.Rent(plane.Length);
+        GuideMeans(plane, a, b, rows1, rows2, width, height, radius, strip);
+        double meanVariance = MeanVariance(a, b, width, height);
+        Parallel.For(0, height, y =>
+            WeightedSlopes(a.AsSpan(y * width, width), b.AsSpan(y * width, width), epsilon, meanVariance, edgeWeight));
+        Join(plane, a, b, a, rows1, rows2, width, height, radius, strip);
+        PlaneScratch.Return(b);
+        PlaneScratch.Return(rows1);
+        PlaneScratch.Return(rows2);
+        return a;
+    }
+
+    /// <summary>
     /// The filter applied to two inputs with one guide, whose mean and variance are then computed once. To spare
     /// memory on large images each result takes the place of its input; the guide is only read. So the three must be
     /// different arrays.
@@ -209,6 +257,46 @@ public static class GuidedFilter
         var variance = Vector.Max(Vector<double>.Zero, corrI - meanI * meanI);
         return (corrIp - meanI * meanP) / (variance + new Vector<double>(epsilon));
     }
+
+    // The mean over the image of the windows' variances. Summed per row, then over the rows in their order, so that the
+    // number of threads changes no bit.
+    private static double MeanVariance(float[] meanI, float[] corrI, int width, int height)
+    {
+        var rows = new double[height];
+        Parallel.For(0, height, y =>
+            rows[y] = VarianceSum(meanI.AsSpan(y * width, width), corrI.AsSpan(y * width, width)));
+        double sum = 0;
+        foreach (double row in rows) sum += row;
+        return sum / meanI.Length;
+    }
+
+    [MethodImpl(Kernel)]
+    private static double VarianceSum(ReadOnlySpan<float> meanI, ReadOnlySpan<float> corrI)
+    {
+        double sum = 0;
+        for (int n = 0; n < meanI.Length; n++) sum += Variance(meanI[n], corrI[n]);
+        return sum;
+    }
+
+    // Slopes with the guide as the input and epsilon / (variance / meanVariance)^edgeWeight for epsilon. Numerator and
+    // denominator are multiplied by the power, so a flat window has slope 0 and nothing divides by 0. In a flat image
+    // (meanVariance 0) every window is flat. meanI is replaced by a, corrI by b.
+    [MethodImpl(Kernel)]
+    private static void WeightedSlopes(Span<float> meanI, Span<float> corrI, float epsilon, double meanVariance,
+        double edgeWeight)
+    {
+        for (int n = 0; n < meanI.Length; n++)
+        {
+            double mean = meanI[n], variance = Variance(mean, corrI[n]);
+            double weighted = meanVariance == 0 ? 0 : variance * Math.Pow(variance / meanVariance, edgeWeight);
+            double slope = weighted / (weighted + epsilon);
+            meanI[n] = (float)slope;
+            corrI[n] = (float)(mean - slope * mean);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double Variance(double mean, double corr) => Math.Max(0, corr - mean * mean); // rounding can take it below 0
 
     // The row means of p into rows1 and those of i·p into rows2.
     private static void RowMeansWithProduct(float[] i, float[] p, float[] rows1, float[] rows2,

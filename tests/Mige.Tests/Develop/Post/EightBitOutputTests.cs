@@ -17,12 +17,18 @@ namespace Mige.Tests.Develop.Post;
 /// <summary>
 /// The 8-bit output of the post-render steps and of the PNG and TIFF encoders, byte for byte, and the float planes
 /// the steps work on, bit for bit. The hashes were recorded before 16-bit output was added; a change to one of
-/// them is a change to 8-bit output.
+/// them is a change to 8-bit output. Only the two of the local tone step at its defaults are newer: M23 refitted
+/// those defaults. Its first hashes stay, with the coefficients they were recorded with (<see cref="BeforeM23"/>).
 /// </summary>
 public sealed class EightBitOutputTests
 {
     // An odd size, so that the vector loops have a scalar tail.
     private const int Width = 97, Height = 61;
+
+    // The local tone step's defaults before M23, with the plain guided filter. Declared before Cases, which reads it.
+    private static readonly DevelopTuning BeforeM23 = DevelopTuning.Defaults
+        .With("Local.ToneBlend", 0.652).With("Local.ToneEpsilon", 0.114).With("Local.ToneEdgeWeight", 0)
+        .With("Tone.HighlightsStrength", 0.0598).With("Tone.ShadowsStrength", 0.113);
 
     private const string FullFrame = "crop, full frame, angled";
 
@@ -59,6 +65,10 @@ public sealed class EightBitOutputTests
         ["local highlights and shadows"] = (_ => LocalToneStep.TryCreate(TestImages.Settings("""
             crs:Shadows2012="+80" crs:Highlights2012="-60"
             """), DevelopTuning.Defaults),
+            "9f402c489192810c3f8c356cced31388048d739a86bf391fc65de543d254bf35"),
+        ["local highlights and shadows, before M23"] = (_ => LocalToneStep.TryCreate(TestImages.Settings("""
+            crs:Shadows2012="+80" crs:Highlights2012="-60"
+            """), BeforeM23),
             "3d2dc1964ebaf57b8a970c4ba1959922812fde9041666713db1a08b85268d2ea"),
         ["colour grading"] = (notes => ColorGradeStep.TryCreate(TestImages.Settings("""
             crs:SplitToningShadowHue="240" crs:SplitToningShadowSaturation="80" crs:ColorGradeMidtoneHue="120"
@@ -133,6 +143,8 @@ public sealed class EightBitOutputTests
     [InlineData("Y",
         "c070e99026f57b74ccf16b6be43b4cce22704421efdbd141a84fa747b82c9e81")]
     [InlineData("local tone luma change",
+        "1758f6c89d542d3d42e2ca602c8624574aec14dcd7dd7bd0f92dcab391624fce")]
+    [InlineData("local tone luma change, before M23",
         "5873e5c28e6449d3dc58a094b8fc361211e766255314dae143941d81be4c83a2")]
     public void Float_planes_give_the_pinned_bits(string name, string hash)
     {
@@ -147,9 +159,9 @@ public sealed class EightBitOutputTests
             "Split Cb" => Luma.Split(image).Cb,
             "Split Cr" => Luma.Split(image).Cr,
             "Y" => Luma.Y(image),
-            "local tone luma change" => LocalToneStep.TryCreate(TestImages.Settings("""
+            "local tone luma change" or "local tone luma change, before M23" => LocalToneStep.TryCreate(TestImages.Settings("""
                 crs:Shadows2012="+80" crs:Highlights2012="-60"
-                """), DevelopTuning.Defaults)!.LumaChange(image),
+                """), name.EndsWith("M23") ? BeforeM23 : DevelopTuning.Defaults)!.LumaChange(image),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };
 
