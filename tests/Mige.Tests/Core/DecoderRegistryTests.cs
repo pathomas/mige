@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO.Pipes;
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
 using Mige.Core;
@@ -92,6 +94,60 @@ public sealed class DecoderRegistryTests : IDisposable
         Assert.Null(registry.Resolve(Write("empty", [])));
         Assert.Null(registry.Resolve(Path.Combine(_folder, "missing")));
         Assert.NotNull(registry.Resolve(Path.Combine(_folder, "missing.old"))); // its Decode reports the real error
+    }
+
+    /// <summary>Claims .tif files, but cannot read this one.</summary>
+    private sealed class Failing : IImageDecoder
+    {
+        public string Name => "Failing";
+        public bool CanDecode(string path) => path.EndsWith(".tif");
+        public bool CanDecode(ReadOnlySpan<byte> header) => false;
+        public bool CanDecode(Stream stream) => throw new EndOfStreamException();
+        public DecodedImage Decode(Stream stream) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void After_a_decoder_that_fails_the_next_one_is_asked(bool swapped)
+    {
+        var one = new ByContent(1);
+        var registry = swapped ? Registry(one, new Failing()) : Registry(new Failing(), one);
+        Assert.Same(one, registry.Resolve(Write("one.tif", [0, 1])));
+        Assert.Same(one, registry.Resolve(Write("one", [0, 1])));
+    }
+
+    // "mige <(cat picture) out.jpg" gives the program a pipe. Its bytes can be read only once, so nothing is sniffed.
+    [Fact]
+    public async Task A_pipe_without_an_extension_is_no_error_of_its_own()
+    {
+        using var pipe = new Pipe(_folder);
+        Assert.Null(await Task.Run(() => Registry(new ByContent(1), new ByHeader(1)).Resolve(pipe.Path)).WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
+    /// <summary>A file that cannot seek, with one byte written to it.</summary>
+    private sealed class Pipe : IDisposable
+    {
+        private readonly NamedPipeServerStream? _server;
+        public string Path { get; }
+
+        public Pipe(string folder)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                string name = $"mige-{Guid.NewGuid():N}";
+                _server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                _ = _server.WaitForConnectionAsync();
+                Path = $@"\\.\pipe\{name}";
+                return;
+            }
+
+            Path = System.IO.Path.Combine(folder, "pipe");
+            using (var mkfifo = Process.Start("mkfifo", [Path])) mkfifo.WaitForExit();
+            _ = Task.Run(() => File.WriteAllBytes(Path, [1])); // waits for the reader
+        }
+
+        public void Dispose() => _server?.Dispose();
     }
 
     [Theory]

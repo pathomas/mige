@@ -26,7 +26,8 @@ public interface IImageDecoder
     /// <paramref name="header"/> (a magic-byte sniff). Used by
     /// <see cref="CanDecode(Stream)"/> as a fallback/confirmation when the
     /// extension is missing or ambiguous. Implementations must not advance
-    /// any stream position — <paramref name="header"/> is a snapshot.
+    /// any stream position — <paramref name="header"/> is a snapshot of the
+    /// first 16 bytes, or of the whole file when it is shorter.
     /// </summary>
     bool CanDecode(ReadOnlySpan<byte> header);
 
@@ -36,7 +37,9 @@ public interface IImageDecoder
     /// when the extension is missing or ambiguous. Override it when the first
     /// bytes are not enough; without that they go to
     /// <see cref="CanDecode(ReadOnlySpan{byte})"/>. The stream need not be put
-    /// back. A damaged file is false, not an exception.
+    /// back, but it must stay open: the next decoder gets the same one. Calls
+    /// can come from several threads at once, each with a stream of its own.
+    /// A damaged file is false, not an exception.
     /// </summary>
     bool CanDecode(Stream stream)
     {

@@ -39,11 +39,8 @@ public sealed class DecoderRegistry
         try
         {
             using var fs = File.OpenRead(path);
-            foreach (var decoder in candidates)
-            {
-                fs.Position = 0;
-                if (decoder.CanDecode(fs)) return decoder;
-            }
+            // A pipe is not looked at: what is read from it here would be missing in Decode().
+            if (fs.CanSeek && candidates.FirstOrDefault(decoder => Recognizes(decoder, fs)) is { } found) return found;
         }
         catch (IOException)
         {
@@ -51,5 +48,18 @@ public sealed class DecoderRegistry
         }
 
         return byExtension.Count > 0 ? byExtension[0] : null;
+    }
+
+    private static bool Recognizes(IImageDecoder decoder, Stream stream)
+    {
+        try
+        {
+            stream.Position = 0;
+            return decoder.CanDecode(stream);
+        }
+        catch (IOException)
+        {
+            return false; // the next decoder is still asked
+        }
     }
 }

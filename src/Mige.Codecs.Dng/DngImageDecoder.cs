@@ -71,10 +71,13 @@ public sealed class DngImageDecoder : IImageDecoder
             || ext.Equals(".tiff", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// True for every classic TIFF: necessary for a classic DNG, but not sufficient. <see cref="CanDecode(Stream)"/>
+    /// decides, and knows a DNG that is a BigTIFF too.
+    /// </summary>
     public bool CanDecode(ReadOnlySpan<byte> header)
     {
-        // TIFF magic: "II*\0" (little-endian) or "MM\0*" (big-endian). DNG is
-        // a TIFF-structured format, so this is the same sniff for both.
+        // TIFF magic: "II*\0" (little-endian) or "MM\0*" (big-endian).
         if (header.Length < 4) return false;
         bool little = header[0] == 'I' && header[1] == 'I' && header[2] == 42 && header[3] == 0;
         bool big = header[0] == 'M' && header[1] == 'M' && header[2] == 0 && header[3] == 42;
