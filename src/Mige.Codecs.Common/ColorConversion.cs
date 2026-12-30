@@ -85,13 +85,15 @@ public static class ColorConversion
 
     /// <summary>
     /// The colour space of the CICP codes for the primaries and the curve (ITU-T H.273), or null when they say none
-    /// that is known. The codes of PQ and HLG give an HDR one.
+    /// that is known. The codes of PQ and HLG give an HDR one. Rec.709 with the curve of a camera is sRGB: such pictures
+    /// are meant for a display, and without that curve they would be too light.
     /// </summary>
     public static SKColorSpace? FromCicp(byte primaries, byte curve)
     {
-        // Skia takes gamma 2.4 for these codes of Rec.709 and Rec.2020. Mige's Rec2020 has the curve of the standard,
+        // Skia takes gamma 2.4 for these codes. Mige's Rec2020 has the curve of the standard,
         // and must be the same space as its codes.
         bool standard = curve is 1 or 6 or 14 or 15;
+        if (primaries == 1 && standard) return Skia(RgbColorSpace.Srgb);
         SKColorSpace? space = SKColorSpace.CreateCicp(
             (SKColorspacePrimariesCicp)primaries, standard ? SKColorspaceTransferFnCicp.Iec6196621 : (SKColorspaceTransferFnCicp)curve);
         return space is null || !standard ? space

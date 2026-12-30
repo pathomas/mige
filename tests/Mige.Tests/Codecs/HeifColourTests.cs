@@ -47,6 +47,10 @@ public sealed class HeifColourTests : IDisposable
         { "1/13", RgbColorSpace.Srgb },
         { "2/13", RgbColorSpace.Srgb },
         { "1/2", RgbColorSpace.Srgb },
+        { "1/1", RgbColorSpace.Srgb }, // the curves of cameras, for pictures that are meant for a display
+        { "1/6", RgbColorSpace.Srgb },
+        { "1/14", RgbColorSpace.Srgb },
+        { "1/15", RgbColorSpace.Srgb },
         { "2/2", RgbColorSpace.Srgb },
         { "none", RgbColorSpace.Srgb },
     };

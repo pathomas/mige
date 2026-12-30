@@ -23,10 +23,13 @@ public static class SkiaImageReader
         Stream stream, DecodeContext context, Action<string> note, bool applyOrientation = true, Func<DecodedImage, DecodedImage>? untagged = null)
     {
         // The colour is read first, so the stream must go back.
-        using MemoryStream? copy = CopyIfForwardOnly(stream);
+        using MemoryStream? copy = stream.CanSeek ? null : CopyRest(stream);
         stream = copy ?? stream;
 
         var (tagged, problem) = ColorTag.Read(stream, out bool tables);
+        // Skia then reads the file twice, and goes back to the start of the stream for it.
+        using MemoryStream? own = tables && stream.Position != 0 ? CopyRest(stream) : null;
+        stream = own ?? stream;
         if (tagged is not null || problem is not null) untagged = null;
         DecodedImage? image = context.BitDepth == 16 ? Png16Reader.TryDecode(stream) : null;
         if (image is null)
@@ -55,15 +58,14 @@ public static class SkiaImageReader
         if (bitDepth != 16) return DecodeToRgb24(stream, applyOrientation);
 
         // The header is read twice when the file goes to Skia, so the stream must go back.
-        using MemoryStream? copy = CopyIfForwardOnly(stream);
+        using MemoryStream? copy = stream.CanSeek ? null : CopyRest(stream);
         stream = copy ?? stream;
 
         return Png16Reader.TryDecode(stream) ?? DecodeToRgb24(stream, applyOrientation);
     }
 
-    private static MemoryStream? CopyIfForwardOnly(Stream stream)
+    private static MemoryStream CopyRest(Stream stream)
     {
-        if (stream.CanSeek) return null;
         var copy = new MemoryStream();
         stream.CopyTo(copy);
         copy.Position = 0;
@@ -127,7 +129,8 @@ public static class SkiaImageReader
 
     /// <summary>The image as stored, in 4 bytes per pixel, R, G, B and alpha, whatever its own layout; null on failure.</summary>
     /// <param name="tables">
-    /// In: whether the file has an ICC profile with tables. Out: whether Skia has used it, so that the numbers are sRGB.
+    /// In: whether the file has an ICC profile with tables; the image must then be at the start of its stream. Out:
+    /// whether the numbers are sRGB, because Skia has used it or because it changes nothing in black and white.
     /// Skia says of such an image that it is sRGB, and <see cref="SKBitmap.Decode(SKCodec)"/>, which asks for the space
     /// that the image says it has, converts it. But Skia ignores some profiles without a word.
     /// </param>
@@ -155,17 +158,30 @@ public static class SkiaImageReader
         // Transparency is multiplied into the colours and divided out again, which rounds; the other layouts are rare.
         using var decoded = SKBitmap.Decode(codec);
         if (decoded is null) return null;
-        if (hasTables)
-        {
-            // Without a colour space Skia gives the numbers of the file.
-            using var plain = SKBitmap.Decode(codec, decoded.Info.WithColorSpace(null));
-            tables = plain is not null && !plain.GetPixelSpan().SequenceEqual(decoded.GetPixelSpan());
-        }
-
         var rgba = new SKBitmap(info);
         using var canvas = new SKCanvas(rgba);
         canvas.DrawBitmap(decoded, 0, 0, new SKSamplingOptions(), paint: null);
+        if (hasTables)
+        {
+            // Without a colour space Skia gives the numbers of the file. Should that fail, it has used the tables, as
+            // it normally does.
+            using var plain = SKBitmap.Decode(codec, decoded.Info.WithColorSpace(null));
+            tables = plain is null || !plain.GetPixelSpan().SequenceEqual(decoded.GetPixelSpan()) || IsBlackAndWhite(rgba);
+        }
+
         return rgba;
+    }
+
+    /// <summary>Whether every pixel is black or white. One that is fully transparent has become black here.</summary>
+    private static bool IsBlackAndWhite(SKBitmap rgba)
+    {
+        ReadOnlySpan<byte> pixels = rgba.GetPixelSpan();
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            if ((pixels[i], pixels[i + 1], pixels[i + 2]) is not ((0, 0, 0) or (255, 255, 255))) return false;
+        }
+
+        return true;
     }
 
     /// <summary>

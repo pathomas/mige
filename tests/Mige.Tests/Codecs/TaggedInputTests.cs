@@ -70,7 +70,9 @@ public sealed class TaggedInputTests
         var files = new List<byte[]> { plain, WithProfile(plain, IccProfile.For(RgbColorSpace.Srgb)), WithProfile(plain, Icc("RGB ", SrgbTable)) };
         if (format == "png")
         {
-            files.AddRange([WithChunks(plain, ("sRGB", [0])), WithChunks(plain, ("cICP", [1, 13, 0, 1]))]);
+            files.Add(WithChunks(plain, ("sRGB", [0])));
+            // The others are the curves of cameras, but such pictures are meant for a display.
+            foreach (byte curve in new byte[] { 13, 1, 6, 14, 15 }) files.Add(WithChunks(plain, ("cICP", [1, curve, 0, 1])));
             // The PNG standard gives these numbers to writers of sRGB. Some round them.
             files.AddRange([WithChunks(plain, Gama(45455), Chrm(SrgbChroma)), WithChunks(plain, Gama(45450), Chrm([.. SrgbChroma.Select(v => v + 4)]))]);
         }
@@ -372,13 +374,7 @@ public sealed class TaggedInputTests
     [InlineData("transparent webp")]
     public void A_profile_with_tables_that_Skia_uses_itself_is_not_applied_again(string kind)
     {
-        byte[] plain = kind switch
-        {
-            "grey jpg" => SkiaImageReaderTests.Encode(SKColorType.Gray8, SKEncodedImageFormat.Jpeg, null),
-            "grey png" => SkiaImageReaderTests.Encode(SKColorType.Gray8, SKEncodedImageFormat.Png, null),
-            "transparent png" => Transparent(SKEncodedImageFormat.Png),
-            _ => Transparent(SKEncodedImageFormat.Webp),
-        };
+        byte[] plain = Plain(kind, 8);
         byte[] table = Table(256, v => v * v), file = WithProfile(plain, Icc(kind.StartsWith("grey") ? "GRAY" : "RGB ", table));
         DecodedImage today = ExifOrientationTests.Plain(file);
         Assert.NotEqual(ExifOrientationTests.Plain(plain).Pixels, today.Pixels);
@@ -397,6 +393,21 @@ public sealed class TaggedInputTests
 
         // Skia ignores an RGB profile in a grey PNG, which the standard forbids.
         if (kind == "grey png") AssertUnusable(plain, WithProfile(plain, Icc("RGB ", table)), 8, "with a matrix and one curve");
+    }
+
+    // A profile changes neither black nor white, so there is nothing to say, also when Skia ignores it.
+    [Theory]
+    [InlineData(0, "GRAY")]
+    [InlineData(0, "RGB ")]
+    [InlineData(6, "RGB ")]
+    public void A_black_and_white_picture_needs_no_note_about_tables(int colourType, string kind)
+    {
+        // Black and white, and with alpha also a colour that cannot be seen, and a white that can be seen in part.
+        byte[] row = colourType == 0 ? [0, 0, 255, 255, 0] : [0, 0, 0, 0, 255, 255, 255, 255, 255, 60, 160, 70, 0, 255, 255, 255, 128];
+        byte[] file = Png(colourType, 8, row, 4, 1, Iccp(Icc(kind, Table(256, v => v * v))));
+
+        Assert.Equal(colourType == 0 ? [0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0] : [0, 0, 0, 255, 255, 255, 0, 0, 0, 255, 255, 255], Decode(file).Pixels);
+        Assert.Empty(_notes);
     }
 
     [Fact]
@@ -432,14 +443,21 @@ public sealed class TaggedInputTests
     [InlineData("png", 8)]
     [InlineData("png", 16)]
     [InlineData("webp", 8)]
-    public void Any_stream_gives_the_same_image(string format, int depth)
+    [InlineData("grey jpg", 8, "GRAY")]
+    [InlineData("grey png", 8, "GRAY")]
+    [InlineData("transparent png", 8, "RGB ")]
+    [InlineData("transparent png", 8, "RGB ", true)]
+    [InlineData("transparent webp", 8, "RGB ")]
+    public void Any_stream_gives_the_same_image(string format, int depth, string? tables = null, bool cicp = false)
     {
-        byte[] file = WithProfile(Plain(format, depth), P3);
+        byte[] file = WithProfile(Plain(format, depth), tables is null ? P3 : Icc(tables, Table(256, v => v * v)));
+        if (cicp) file = WithChunks(file, ("cICP", [12, 13, 0, 1]));
         DecodedImage expected = Decode(file, depth);
         Assert.NotEqual(Samples(Decode(Plain(format, depth), depth)), Samples(expected));
 
         AssertSame(expected, Decode(new ExifOrientationTests.ForwardOnly(file), depth));
         AssertSame(expected, Decode(new MemoryStream([1, 2, 3, .. file]) { Position = 3 }, depth));
+        Assert.Empty(_notes);
     }
 
     // The colour is read before the image, so it must not meet a damaged file with an error of its own.
@@ -557,6 +575,8 @@ public sealed class TaggedInputTests
         "png" when depth == 16 => Png(2, 16, Rows16(), Width, Height),
         "png" => SkiaImageReaderTests.Encode(SKColorType.Rgba8888, SKEncodedImageFormat.Png, null),
         "jpg" => SkiaImageReaderTests.Encode(SKColorType.Rgba8888, SKEncodedImageFormat.Jpeg, null),
+        "grey png" => SkiaImageReaderTests.Encode(SKColorType.Gray8, SKEncodedImageFormat.Png, null),
+        "grey jpg" => SkiaImageReaderTests.Encode(SKColorType.Gray8, SKEncodedImageFormat.Jpeg, null),
         "transparent png" => Transparent(SKEncodedImageFormat.Png),
         "transparent webp" => Transparent(SKEncodedImageFormat.Webp),
         _ => OrientedImages.Create("webp", Width, Height, 1), // already an extended file
