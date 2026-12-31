@@ -58,11 +58,32 @@ memory of two, and eight 2.1 to 2.5 times. That matters on large files. Eight co
 
 **This panorama comparison is incomplete.** Windows stopped with bugcheck 0x0000000A on 2026-12-26 at 23:44, in
 the final series. The first run of `c4bf4c7` had finished; the next in the series was the real change (2 at once,
-committed afterwards) on these files, so the crash most likely came during or just before that run. **The shipped build has
-therefore never completed a batch of large files.** The cause of the crash is not known: this PC had five earlier
+committed afterwards) on these files, so the crash most likely came during or just before that run. The shipped build
+had therefore not completed a batch of large files then; it has since, see below. The cause of the crash is not known: this PC had five earlier
 bugchecks since 2026-12-10 and is suspected of having faulty memory. The runs were not repeated. The rows for
 2 to 4 are from the instrumented build, earlier the same evening. One develop run with 8 at once and quantization
 outside the lock (24 MP files) was also stopped at 5.9 GB free.
+
+### The shipped build on the panoramas (2026-12-30)
+
+**Completed, three runs each: two at once take 19% less time and 3.3 GB more memory than one.** Release build of
+`4953e55` (dngSharp 0.2.3), the same eight copies and options (to JPEG, `--set Clarity2012=50 --set Dehaze=30
+--set Highlights2012=-50 --set Shadows2012=50 --set HasCrop=False` on top of the file's own XMP), all rendered on the
+GPU. One mige process at a time; the runs alternated (1, 2, 2, 1, 1, 2) with no untimed run before them. About 31 GB
+was free before each run; the script would have stopped a run below 6 GB free, and never did. Median, range in brackets:
+
+| At once | Time, s | Peak private, GB | Peak working set, GB | Lowest free memory, GB |
+|---|---:|---:|---:|---:|
+| 1 (`--jobs 1`) | 60.9 (58.3–60.9) | 20.4 (20.3–20.4) | 18.7 (18.7–18.8) | 11.8 |
+| 2 (default) | 49.5 (47.9–50.6) | 23.7 (22.1–23.8) | 22.0 (20.7–22.1) | 8.9 |
+
+Every run ended with exit code 0 and gave the same eight files (one SHA-256 over their hashes, `77b7dad7f972`, which is
+computed differently from the hashes under "Output"). The System log had no error or warning during the runs. This
+says nothing about the crashes: the PC had stopped again with bugcheck 0x0000000A two hours earlier (21:24), with
+nothing of this measurement running.
+
+One at a time now peaks 2 GB higher than `c4bf4c7` did in its single run (18.3 GB); the builds are four days of
+changes and a dngSharp version apart, and the difference was not looked into.
 
 `--jobs <n>` changes the number for one run: `--jobs 1` is the choice when large files run out of memory. Mige neither
 looks at the free memory nor retries a failed file.
@@ -129,8 +150,8 @@ The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the co
 ## Not measured
 
 - 16-bit batches of files larger than 24 MP (`--bit-depth 16`); those of 24 MP are measured, see above.
-- The real change on the panoramas (see above), and machines with less memory: a batch of large files now peaks
-  higher than before (`--jobs 1` converts one at a time again).
+- Batches of 61.6 MP files at 16 bits or rendered on the CPU, and machines with less memory: a batch of large files
+  peaks higher with two at once (`--jobs 1` converts one at a time again).
 - Batches rendered on the CPU at 8 bits, and those of files the GPU declines, such as ones with an HDR profile. At 16
   bits with `--gpu off` they are measured, see above.
 - Batches of other inputs, and of `jpegli`. Batches of 4 files to `avif` and `jxl`, with two encoder processes at once,

@@ -684,7 +684,8 @@ When `<input>` contains `*` or `?`, every matching file is converted
 (wildcard mode), two at once by default. `--jobs <n>` sets how many (at least
 1). In the measured batches four at once took 10 to 12% less time than two, but
 1.6 to 1.9 times the memory; use `--jobs 1` if large files run out of memory.
-Those batches rendered on the GPU, which takes one file at a time, at 8 bits.
+Eight files of 61.6 MP with develop sliders peaked at 23.7 GB with two at once
+(49.5 s) and at 20.4 GB with one (60.9 s). Those batches rendered on the GPU, which takes one file at a time, at 8 bits.
 Renders on the CPU (`--gpu off`, no device, or files that fall back) do not
 wait for each other, so two can run at once. With 8 files of 24 MP at
 `--bit-depth 16` and `--xmp-develop`, two at once peaked at 6.9 to 11.3 GB on
