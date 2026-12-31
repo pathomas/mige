@@ -79,7 +79,7 @@ public sealed class EightBitOutputTests
         ["sharpening"] = (notes => Sharpen(0, notes),
             "470238c3cd5c305bc62f2036424bbe0edfdf4370682d640ecf0aacdf92105c84"),
         ["sharpening, masked"] = (notes => Sharpen(80, notes),
-            "d991138d0b43bd2e3f094cdefedfc62b970356e987b3cf79bc2d934548b4b6ca"),
+            "cd3ddf98be0772a13acd05e212fdfc35ba52d80d58291d7ad681a7ce1fe2d7b9"),
         ["vignette, highlight priority"] = (notes => Vignette(1, -60, notes),
             "0ca5975168495cc0b1d7e4359712f52d3d9ce4404989d4f3d480bf5608585361"),
         ["vignette, highlight priority, lighten"] = (notes => Vignette(1, 60, notes),

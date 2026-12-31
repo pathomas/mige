@@ -19,7 +19,8 @@ public sealed class SharpenStep : IPostRenderStep
     {
         (Amount, Sigma, _detail, _masking) = (amount, sigma, detail, masking);
         _haloKnee = tuning["Detail.HaloKnee"];
-        _edgeMaskScale = tuning["Detail.EdgeMaskScale"];
+        // The gradient at the middle of the mask: the scale at masking 100, and less than in proportion below it.
+        _edgeMaskScale = tuning["Detail.EdgeMaskScale"] * Math.Pow(masking, tuning["Detail.EdgeMaskPower"]);
     }
 
     public string Name => "sharpening";
@@ -60,7 +61,7 @@ public sealed class SharpenStep : IPostRenderStep
         float[] blurred = GaussianBlur.Apply(y, width, height, Sigma);
         // The mask rises from 0 to 1 while the gradient goes from half the threshold to one and a half times it.
         // A tiny masking can round the threshold to 0, which would divide 0 by 0 on flat pixels: no mask then.
-        float threshold = (float)(_edgeMaskScale * _masking);
+        float threshold = _masking <= 0 ? 0 : (float)_edgeMaskScale;
         float[]? guide = threshold <= 0 ? null
             : Sigma == MaskSigma ? blurred
             : GaussianBlur.Apply(y, width, height, MaskSigma);

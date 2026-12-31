@@ -917,9 +917,12 @@ it holds. In detail:
   `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`), as CPU steps
   on the rendered image, after the crop. Their coefficients are fitted only at
   Camera Raw's default values (see `docs/develop-baseline-2026-12.md`):
-  `SharpenRadius`, `SharpenDetail`, `SharpenEdgeMasking`, the mappings of
+  `SharpenRadius`, `SharpenDetail`, the mappings of
   `ColorNoiseReductionDetail` and `ColorNoiseReductionSmoothness`, and
-  `Sharpness` away from 40 are applied but unfitted. Camera Raw's defaults
+  `Sharpness` away from 40 are applied but unfitted. `SharpenEdgeMasking` is
+  set from two single-slider Camera Raw exports of one picture (50 and 100):
+  the mask grows much faster than the slider, so 50 masks little and 100
+  leaves only strong edges. Camera Raw's defaults
   (`Sharpness` 40, `ColorNoiseReduction` 25) are applied like any other value;
   0 turns a step off. A value that is out of range or not a number, or a noise radius that
   rounds to 0 pixels on a small image, is named in a `sharpening: ...` or

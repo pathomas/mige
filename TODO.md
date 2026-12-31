@@ -320,7 +320,7 @@ ignore").
 | Colour grading / split toning | post step | no | applied (M9), not fitted |
 | ConvertToGrayscale, B&W mix | look table | yes | applied (M9), not fitted |
 | Clarity2012, Texture, Dehaze | post step | no | applied (M9), not fitted |
-| Sharpness and modifiers | post step | no | fitted (M6); edge masking not fitted |
+| Sharpness and modifiers | post step | no | fitted (M6); edge masking from two Camera Raw exports ([#8](https://github.com/pathomas/mige/issues/8)) |
 | ColorNoiseReduction, LuminanceSmoothing | post step | no | colour fitted (M6); luminance applied (M9) |
 | PostCropVignette*, Grain* | post step | no | applied (M9), not fitted |
 | Crop, `CropAngle`, `HasCrop` | post step | n/a | exact; angle model from a Camera Raw export ([#8](https://github.com/pathomas/mige/issues/8)) |

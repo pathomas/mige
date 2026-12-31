@@ -195,7 +195,7 @@ public sealed class SixteenBitStepTests
     // Luma, blur and mask from the 16-bit samples: through 8 bits the luma alone would move the output by hundreds.
     [Theory]
     [InlineData(0)]
-    [InlineData(20)]
+    [InlineData(100)]
     public void Sharpening_follows_the_formula_at_16_bits(int masking)
     {
         const int width = 64, height = 48;
@@ -220,7 +220,8 @@ public sealed class SixteenBitStepTests
         }
 
         float[] blurred = GaussianBlur.Apply(y, width, height, step.Sigma), guide = GaussianBlur.Apply(y, width, height, 1);
-        double threshold = DevelopTuning.Defaults["Detail.EdgeMaskScale"] * masking / 100;
+        double threshold = DevelopTuning.Defaults["Detail.EdgeMaskScale"]
+            * Math.Pow(masking / 100.0, DevelopTuning.Defaults["Detail.EdgeMaskPower"]);
         var masks = new List<double>();
         for (int n = 0; n < y.Length; n++)
         {
