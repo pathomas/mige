@@ -64,15 +64,23 @@ public sealed record RunnerSettings
     internal IReadOnlyList<TuningParameter> IdentityTuning { get; init; } = DevelopTuning.Known;
 }
 
-/// <summary>The DevelopFit command: a plain run, a sweep or a fit over a reference folder.</summary>
+/// <summary>
+/// The DevelopFit command: a plain run, a sweep or a fit over a reference folder, or <see cref="ExportKit"/> when the
+/// first argument is <c>export-kit</c>.
+/// </summary>
 public static class Runner
 {
-    /// <returns>0 when done (failures are listed), 1 for a failed case with <c>--strict</c>, 2 for a usage error.</returns>
+    /// <returns>
+    /// 0 when done (failures are listed), 1 for a failed case with <c>--strict</c>, 2 for a usage error;
+    /// for <c>export-kit</c>, what <see cref="ExportKit.Run"/> returns.
+    /// </returns>
     public static int Run(string[] args, TextWriter output, TextWriter error, RunnerSettings? settings = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
+        if (args.Length > 0 && args[0] == ExportKit.Command) return ExportKit.Run(args[1..], output, error);
+
         try
         {
             var options = RunnerOptions.Parse(args);

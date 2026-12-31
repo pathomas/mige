@@ -1,0 +1,175 @@
+using Mige.Codecs.Common;
+using Mige.Codecs.Dng;
+using Mige.Codecs.Dng.Develop;
+using Mige.Core;
+using Mige.DevelopFit;
+using Mige.Tests.Support;
+
+namespace Mige.Tests.DevelopFit;
+
+/// <summary>The comparison of <see cref="SliderShapeExportTests"/>, on a kit whose "exports" Mige rendered itself.</summary>
+public sealed class SliderShapeTests : IDisposable
+{
+    private const int Width = 240, Height = 160;
+
+    private readonly string _root = Directory.CreateTempSubdirectory("mige-slider-shape-").FullName;
+
+    public SliderShapeTests()
+    {
+        string source = Path.Combine(_root, "base", "shot.dng");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllBytes(source, SyntheticDng.LinearRaw(Width, Height, Picture()));
+        Assert.Equal(0, ExportKit.Run([source, "--out", Kit], TextWriter.Null, TextWriter.Null));
+    }
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private string Kit => Path.Combine(_root, "kit");
+
+    private static IEnumerable<ExportKitCase> Sliders => ExportKitCases.All.Where(c => c.Settings.Count > 0);
+
+    // Hazy colour ramps with blocks and fine noise on them: something for every slider of the kit to change.
+    private static ushort[] Picture()
+    {
+        var random = new Random(11);
+        var samples = new ushort[Width * Height * 3];
+        for (int y = 0; y < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+            {
+                double block = (x / 20 + y / 20) % 2 == 0 ? 0.75 : 1.15;
+                double[] rgb = [0.10 + 0.30 * x / Width, 0.12 + 0.22 * y / Height, 0.34 - 0.20 * x / Width];
+                for (int c = 0; c < 3; c++)
+                {
+                    double v = rgb[c] * block * (0.9 + 0.2 * random.NextDouble());
+                    samples[(y * Width + x) * 3 + c] = (ushort)Math.Clamp(v * 65535, 0, 65535);
+                }
+            }
+        }
+
+        return samples;
+    }
+
+    private string Dng(ExportKitCase item) => Path.Combine(Kit, $"shot-{item.Name}.dng");
+
+    // Mige's own render of the case as its Camera Raw export; without the case's settings when asked.
+    private void Export(ExportKitCase item, bool withSettings = true)
+    {
+        string dng = Dng(item);
+        using var stream = File.OpenRead(dng);
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, Overrides: withSettings ? null : item.Neutral);
+        var image = new DngImageDecoder(null, options: options).Decode(stream, new DecodeContext(dng));
+        File.WriteAllBytes(Path.ChangeExtension(dng, ".jpg"), new JpegImageEncoder().Encode(image, new EncodeOptions(Quality: 100)));
+    }
+
+    [Fact]
+    public void Exports_that_have_the_sliders_effect_pass()
+    {
+        foreach (var item in ExportKitCases.All) Export(item);
+
+        var results = SliderShape.Check(Kit);
+
+        Assert.Equal(Sliders.Select(c => $"shot-{c.Name}").Order(StringComparer.Ordinal), results.Select(r => r.Name));
+        Assert.All(results, r => Assert.True(r.Passed, r.ToString()));
+        Assert.All(results, r => Assert.True(r.With < r.Without, r.ToString()));
+    }
+
+    [Fact]
+    public void Exports_without_the_sliders_effect_fail()
+    {
+        foreach (var item in Sliders) Export(item, withSettings: false);
+
+        var results = SliderShape.Check(Kit);
+
+        Assert.Equal(Sliders.Count(), results.Count);
+        Assert.All(results, r =>
+        {
+            Assert.False(r.Passed, r.ToString());
+            Assert.Null(r.Problem);
+            Assert.True(r.With > r.Without, r.ToString());
+        });
+    }
+
+    // Camera Raw's grain is not Mige's: pixel by pixel, a render with grain is further from such an export than one
+    // without. The file name seeds Mige's grain, so the same case under another name stands in for Camera Raw.
+    [Fact]
+    public void A_grain_export_with_another_pattern_passes()
+    {
+        var grain = ExportKitCases.All.Single(c => c.Name == "grain100");
+        string other = Path.Combine(_root, "other", "another-name.dng");
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.Copy(Dng(grain), other);
+        File.Copy(Path.ChangeExtension(Dng(grain), ".xmp"), Path.ChangeExtension(other, ".xmp"));
+        using (var stream = File.OpenRead(other))
+        {
+            var image = new DngImageDecoder(null, options: new DngDecodeOptions(ApplyXmpDevelop: true)).Decode(stream, new DecodeContext(other));
+            File.WriteAllBytes(Path.ChangeExtension(Dng(grain), ".jpg"), new JpegImageEncoder().Encode(image, new EncodeOptions(Quality: 100)));
+        }
+
+        var result = Assert.Single(SliderShape.Check(Kit));
+
+        Assert.Equal(SliderShape.FineDetail, result.Measure);
+        Assert.True(result.Passed, result.ToString());
+    }
+
+    [Fact]
+    public void The_base_and_a_case_without_its_export_are_left_out()
+    {
+        Export(ExportKitCases.All.Single(c => c.Name == "base"));
+        Export(ExportKitCases.All.Single(c => c.Name == "dehaze+50"));
+        File.Copy(Dng(ExportKitCases.All[0]), Path.Combine(Kit, "something-else.dng"));
+        File.Copy(Path.Combine(Kit, "shot-base.jpg"), Path.Combine(Kit, "something-else.jpg"));
+
+        Assert.Equal(["shot-dehaze+50"], SliderShape.Check(Kit).Select(r => r.Name));
+    }
+
+    [Fact]
+    public void An_export_of_another_size_fails()
+    {
+        var angle = ExportKitCases.All.Single(c => c.Name == "angle+5");
+        var grain = ExportKitCases.All.Single(c => c.Name == "grain50");
+        Export(angle);
+        Export(grain);
+        // The uncropped frame for the angle, and the crop for the grain.
+        File.Move(Path.ChangeExtension(Dng(angle), ".jpg"), Path.Combine(_root, "crop.jpg"));
+        File.Move(Path.ChangeExtension(Dng(grain), ".jpg"), Path.ChangeExtension(Dng(angle), ".jpg"));
+        File.Move(Path.Combine(_root, "crop.jpg"), Path.ChangeExtension(Dng(grain), ".jpg"));
+
+        var results = SliderShape.Check(Kit);
+
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r =>
+        {
+            Assert.False(r.Passed);
+            Assert.Contains("size", r.Problem);
+        });
+    }
+
+    [Fact]
+    public void An_angle_export_two_pixels_off_is_compared()
+    {
+        var angle = ExportKitCases.All.Single(c => c.Name == "angle-10");
+        Export(angle);
+        string jpeg = Path.ChangeExtension(Dng(angle), ".jpg");
+        var image = new CommonImageDecoder().Decode(new MemoryStream(File.ReadAllBytes(jpeg)));
+        int width = image.Width - 2, height = image.Height - 2;
+        var pixels = new byte[width * height * 3];
+        for (int y = 0; y < height; y++) image.Pixels.AsSpan(y * image.Width * 3, width * 3).CopyTo(pixels.AsSpan(y * width * 3));
+        File.WriteAllBytes(jpeg, new JpegImageEncoder().Encode(new DecodedImage(width, height, pixels), new EncodeOptions(Quality: 100)));
+
+        var result = Assert.Single(SliderShape.Check(Kit));
+        Assert.True(result.Passed, result.ToString());
+    }
+
+    [Fact]
+    public void Settings_that_are_no_longer_the_cases_are_a_problem()
+    {
+        var item = ExportKitCases.All.Single(c => c.Name == "vibrance+50");
+        Export(item);
+        File.WriteAllBytes(Path.ChangeExtension(Dng(item), ".xmp"), ExportKitCases.Packet(ExportKitCases.All.Single(c => c.Name == "vibrance+100")));
+
+        var result = Assert.Single(SliderShape.Check(Kit));
+        Assert.False(result.Passed);
+        Assert.Contains("Vibrance", result.Problem);
+    }
+}

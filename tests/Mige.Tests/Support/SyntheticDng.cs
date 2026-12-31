@@ -14,7 +14,9 @@ internal static class SyntheticDng
     /// render is the samples times 2 to this power, in linear light.
     /// </param>
     /// <param name="bigTiff">Writes the file as a BigTIFF (64-bit offsets), as a DNG over 4 GB is.</param>
-    public static byte[] LinearRaw(int width, int height, ushort[] samples, ushort orientation = 1, int? hdrStops = null, bool bigTiff = false)
+    /// <param name="xmp">Gives IFD 0 an XMP tag (700) with these bytes.</param>
+    public static byte[] LinearRaw(
+        int width, int height, ushort[] samples, ushort orientation = 1, int? hdrStops = null, bool bigTiff = false, byte[]? xmp = null)
     {
         Assert.Equal(width * height * 3, samples.Length);
         // XYZ to linear sRGB (D65), and its white.
@@ -54,6 +56,12 @@ internal static class SyntheticDng
                 (52551, Undefined, 8, [1, 0, 1, 0, 0, 0, 0, 0]), // ProfileDynamicRange: version 1, HDR
             ];
             entries = [.. entries.Concat(profile).OrderBy(e => e.Tag)];
+        }
+
+        if (xmp is not null)
+        {
+            (ushort Tag, ushort Type, uint Count, byte[] Data) packet = (700, Bytes, (uint)xmp.Length, xmp);
+            entries = [.. entries.Append(packet).OrderBy(e => e.Tag)];
         }
 
         int slot = bigTiff ? 8 : 4; // bytes for a value or its offset
@@ -113,6 +121,46 @@ internal static class SyntheticDng
             if (bigTiff) writer.Write(value);
             else writer.Write((uint)value);
         }
+    }
+
+    /// <summary>
+    /// The classic little-endian file of <see cref="LinearRaw"/> in big-endian byte order: the header, IFD 0, its
+    /// values and the 16-bit samples of its one strip are turned, and nothing moves.
+    /// </summary>
+    public static byte[] BigEndian(byte[] littleEndian)
+    {
+        Assert.Equal("II*\0"u8.ToArray(), littleEndian[..4]);
+        byte[] file = [.. littleEndian];
+        int ifd = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(4));
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(ifd));
+        int stripOffset = 0, stripBytes = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var entry = file.AsSpan(ifd + 2 + i * 12, 12);
+            ushort tag = BinaryPrimitives.ReadUInt16LittleEndian(entry);
+            ushort type = BinaryPrimitives.ReadUInt16LittleEndian(entry[2..]);
+            int values = (int)BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]);
+            // A rational is two longs.
+            int element = type switch { 3 or 8 => 2, 4 or 5 or 9 or 10 or 11 => 4, 12 => 8, _ => 1 };
+            int size = values * (type is 5 or 10 ? 8 : element);
+            bool inline = size <= 4;
+            int offset = inline ? ifd + 2 + i * 12 + 8 : (int)BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]);
+            if (tag == 273) stripOffset = (int)BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]);
+            if (tag == 279) stripBytes = (int)BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]);
+
+            for (int at = offset; at < offset + size; at += element) file.AsSpan(at, element).Reverse();
+            entry[..2].Reverse();
+            entry.Slice(2, 2).Reverse();
+            entry.Slice(4, 4).Reverse();
+            if (!inline) entry.Slice(8, 4).Reverse();
+        }
+
+        file.AsSpan(ifd, 2).Reverse();
+        file.AsSpan(ifd + 2 + count * 12, 4).Reverse();
+        for (int at = stripOffset; at < stripOffset + stripBytes; at += 2) file.AsSpan(at, 2).Reverse();
+        "MM\0*"u8.CopyTo(file);
+        file.AsSpan(4, 4).Reverse();
+        return file;
     }
 
     private static byte[] Longs(params int[] values) => [.. values.SelectMany(v =>

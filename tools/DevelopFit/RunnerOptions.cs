@@ -25,6 +25,7 @@ internal sealed class RunnerOptions
                    [--sweep Name=from:to:step] [--fit Name[,Name...] [--iterations N] [--objective deltae|detail]]
                    [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict] [--tone-report]
                    [--linear-negative-exposure] [--recover-highlights] [--compare <folder>] [--memory-budget <GB>]
+               DevelopFit export-kit <base.dng>... --out <folder>
         """;
 
     private const int DefaultProxy = 4;

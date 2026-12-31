@@ -568,3 +568,71 @@ Fitted values become the `Default` of their entries in
 `DevelopTuning.Known` (`src/Mige.Codecs.Dng/Develop/DevelopTuning.cs`), and
 the fit's `fit.md` goes into the commit message. Run the full set afterwards
 and compare with the baseline.
+
+## Export kit: single-slider Camera Raw exports
+
+Some checks and fits need Camera Raw exports of one slider at a time, which the
+reference set does not have ([#8](https://github.com/pathomas/mige/issues/8):
+the shapes of Vibrance, sharpening edge masking, grain, Texture, Dehaze and the
+crop angle). `export-kit` prepares the files, so that the only work in Camera
+Raw is to save them:
+
+```powershell
+dotnet run --project tools\DevelopFit -c Release -- export-kit <base.dng>... --out <folder>
+```
+
+For each base DNG and each case it writes into `<folder>`:
+
+- `<base>-<case>.dng`: a copy of the base whose XMP (tag 700 of IFD 0) holds
+  only the case's settings: `crs:ProcessVersion`, `HasSettings`, the As Shot
+  white balance, every slider of `CameraRawDefaults.KnownSliders` at its
+  default, and the case's values. Nothing of the base's own edits is kept (no
+  look, no HDR editing, no curve). The image data is not touched or moved.
+- `<base>-<case>.xmp`: a sidecar with the same packet, for a Camera Raw that
+  reads sidecars of DNGs; Mige reads it first too.
+- `README.txt`: the Camera Raw steps below.
+
+The cases (`ExportKitCases.All`): `base` (no slider), `vibrance+50`,
+`vibrance+100`, `sharpen-mask0`, `sharpen-mask50`, `sharpen-mask100`
+(Sharpness 100 with `SharpenEdgeMasking` 0, 50, 100), `grain25`, `grain50`,
+`grain100` (size 25, frequency 50), `texture-50`, `texture+50`, `texture+100`,
+`dehaze-50`, `dehaze+25`, `dehaze+50`, `dehaze+100`, `angle+5` and `angle-10`
+(the middle half of the width and height, turned by `CropAngle`).
+
+Each base costs 18 times its size. Pick a few sharp, colourful files with
+fine detail, and a hazy one for Dehaze. A base is only read: the kit refuses an
+`--out` that is the folder of a base, and never overwrites a file (one that is
+already there is reported, the rest is written, and the exit code is 1). A
+BigTIFF, a file that is not a TIFF, or one over 2 GB is reported and left out,
+also with exit code 1.
+
+In Camera Raw:
+
+1. Open all the `.dng` files of the folder (in Bridge: select them, "Open in
+   Camera Raw"). Do not change any setting.
+2. Select all in the filmstrip and "Save image": JPEG, quality 12, sRGB,
+   8 bits, full size, no output sharpening, same folder, the document name as
+   the file name, so that every `<name>.dng` gets its `<name>.jpg`.
+
+The folder is then a reference folder like any other:
+
+```powershell
+$env:MIGE_DEVELOP_EXPORTS = '<folder>'
+& $fit $env:MIGE_DEVELOP_EXPORTS --out <scratch>\exports
+dotnet test tests\Mige.Tests --filter "FullyQualifiedName~SliderShapeExportTests"
+```
+
+`SliderShapeExportTests` skips while `MIGE_DEVELOP_EXPORTS` is unset or names
+no folder, also with `MIGE_GOLDEN_REQUIRED=1`. For every case
+with a slider that has its JPEG, it renders the file twice, with the case's
+settings and with them at their defaults (for an angle case: the same crop,
+not turned), and wants the first render closer to the export in mean ΔE2000.
+It has no threshold: it pins the direction of the effect and that it is of the
+right order. A grain case is measured differently, because Camera Raw's grain
+pattern is not Mige's and a render with grain is then further from the export
+pixel by pixel: it compares how much fine detail each image has (the mean
+distance of the luma from the mean of its four neighbours), and wants the
+render with grain to have nearer the export's amount than the one without. The export must have the size of Mige's render, within 1 pixel per
+axis, or 2 for an angle case, and must be sRGB. The settings are read as the
+decoder reads them, so if Camera Raw wrote other values into the sidecar or the
+file when it saved, the case fails and says which.

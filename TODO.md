@@ -48,6 +48,9 @@ items), which the 266-file reference set does not have.
 - [ ] Fit the M7, M8 and M9 sliders against Camera Raw exports (Part B): [#6](https://github.com/pathomas/mige/issues/6)
 - [ ] Fit negative Vibrance (`Color.VibranceNegativeStrength`): [#7](https://github.com/pathomas/mige/issues/7)
 - [ ] Pin slider shapes with Camera Raw exports (Vibrance, sharpening, grain, Texture, Dehaze, crop angle): [#8](https://github.com/pathomas/mige/issues/8)
+  The kit exists: `DevelopFit export-kit <base.dng>... --out <folder>` writes the 18 single-slider DNGs per base;
+  save them as JPEGs in Camera Raw, set `MIGE_DEVELOP_EXPORTS` to the folder and run `SliderShapeExportTests`
+  (`docs/develop-fit.md`, "Export kit").
 
 ## 2. DevelopFit
 
