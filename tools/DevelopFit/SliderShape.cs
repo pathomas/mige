@@ -36,7 +36,8 @@ internal sealed record ShapeResult(string Name, string Case, string Measure, dou
 /// export than one without it although the slider is right. Each case is therefore set beside the <c>base</c> export
 /// of the same file: what the slider did in Camera Raw (case export against base export) and what it did in Mige
 /// (render with the case's settings against render without them). A crop angle is the exception: it moves every
-/// pixel, the kit has no export of the straight crop, and the old comparison of the pictures is enough.
+/// pixel and changes the size of the output, so the pictures are compared. The export must have the size of
+/// Mige's turned crop, which pins the model; the straight crop, which has another size, is compared by its middle.
 /// </para>
 /// </summary>
 internal static class SliderShape
@@ -119,10 +120,12 @@ internal static class SliderShape
 
         if (measure == MeanDeltaE)
         {
-            reference = TopLeft(reference, width, height);
+            // The straight crop has the same centre and another size: the middles of the two are compared.
+            int middleWidth = Math.Min(without.Width, reference.Width), middleHeight = Math.Min(without.Height, reference.Height);
             return new ShapeResult(item.Name, kitCase.Name, measure,
-                ColorMetrics.Compare(TopLeft(with, width, height), reference).MeanDeltaE,
-                ColorMetrics.Compare(TopLeft(without, width, height), reference).MeanDeltaE, Problem: null);
+                ColorMetrics.Compare(TopLeft(with, width, height), TopLeft(reference, width, height)).MeanDeltaE,
+                ColorMetrics.Compare(Middle(without, middleWidth, middleHeight), Middle(reference, middleWidth, middleHeight)).MeanDeltaE,
+                Problem: null);
         }
 
         string baseName = item.Name[..^kitCase.Name.Length] + ExportKitCases.BaseName;
@@ -214,14 +217,20 @@ internal static class SliderShape
     }
 
     // The top-left part of an 8-bit image, as ColorMetrics.Compare takes the overlap of two.
-    private static DecodedImage TopLeft(DecodedImage image, int width, int height)
+    private static DecodedImage TopLeft(DecodedImage image, int width, int height) => Part(image, 0, 0, width, height);
+
+    // The part of an 8-bit image about its centre.
+    private static DecodedImage Middle(DecodedImage image, int width, int height) =>
+        Part(image, (image.Width - width) / 2, (image.Height - height) / 2, width, height);
+
+    private static DecodedImage Part(DecodedImage image, int x0, int y0, int width, int height)
     {
         if (image.Width == width && image.Height == height) return image;
 
         var pixels = new byte[width * height * 3];
         for (int y = 0; y < height; y++)
         {
-            image.Pixels.AsSpan(y * image.Width * 3, width * 3).CopyTo(pixels.AsSpan(y * width * 3));
+            image.Pixels.AsSpan(((y0 + y) * image.Width + x0) * 3, width * 3).CopyTo(pixels.AsSpan(y * width * 3));
         }
 
         return new DecodedImage(width, height, pixels);

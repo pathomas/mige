@@ -681,6 +681,9 @@ about `Curve.ParametricStrength`, and nothing was tuned on it.
 - A positive `CropAngle` turns the content clockwise on screen, about the crop
   centre in the upright frame, and the output keeps the straight crop's size.
   Neither the sign nor the frame has been checked against Camera Raw.
+  (Wrong on both counts, by a Camera Raw export of 2026-12-30: the crop is the
+  turned rectangle between the crop's corners, of another size, and a positive
+  angle turns the content counter-clockwise. `CropStep` now does that.)
 - The parametric curve's regions are sin^2/cos^2 bumps centred between the
   split points, composed after the tone sliders and before the point curve.
 - The parametric curve's shape, not only its strength (Ruling F-1). A region

@@ -859,12 +859,15 @@ it holds. In detail:
   `CropTop`, `CropLeft`, `CropBottom`, `CropRight`, `CropAngle`).
   The crop values apply only with `HasCrop=True`. Crop rectangles that are
   degenerate, outside 0-1 or smaller than a pixel are ignored with a note.
-  `CropAngle` (-45 to 45 degrees) is applied, model not yet verified against
-  Camera Raw: the image turns about the crop centre in the upright frame,
-  a positive angle turns the content clockwise on screen, and the output keeps
-  the straight crop's size. Where that reaches outside the image the edge
-  pixels are repeated, with a note; an angle outside the range is noted,
-  reported, and the crop applied straight.
+  `CropAngle` (-45 to 45 degrees) is applied as Camera Raw applies it: the
+  crop values still give the top-left and bottom-right corners of the crop,
+  and the crop is the rectangle between them with its sides turned by the
+  angle, so the output has that rectangle's size, not the straight crop's.
+  A positive angle turns the content counter-clockwise on screen. Checked
+  against one Camera Raw export (same size, mean ΔE2000 1.6). Where the
+  rectangle reaches outside the image the edge pixels are repeated, with a
+  note; an angle outside the range is noted, reported, and the crop applied
+  straight, and so is an angle at which the rectangle has no area.
   With an HDR camera profile the tone sliders are not applied: they are
   reported, with the note `tone sliders not applied: HDR profile` (and
   `... no camera profile` for a file that has none). Camera Raw adjusts

@@ -323,5 +323,5 @@ ignore").
 | Sharpness and modifiers | post step | no | fitted (M6); edge masking not fitted |
 | ColorNoiseReduction, LuminanceSmoothing | post step | no | colour fitted (M6); luminance applied (M9) |
 | PostCropVignette*, Grain* | post step | no | applied (M9), not fitted |
-| Crop, `CropAngle`, `HasCrop` | post step | n/a | exact; angle model not verified (M8) |
+| Crop, `CropAngle`, `HasCrop` | post step | n/a | exact; angle model from a Camera Raw export ([#8](https://github.com/pathomas/mige/issues/8)) |
 | HDREditMode (SDR rendering of HDR edits) | profile tone curve | yes | fitted (M11 Part C) |

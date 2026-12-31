@@ -44,8 +44,8 @@ public sealed class PostStepContractTests
         {
             var output = step.Apply(TestImages.Solid(w, h, 200, 100, 50), _ => { });
 
-            var (x0, y0, x1, y1) = step is CropStep crop ? crop.PixelRect(w, h) : (0, 0, w, h);
-            Assert.Equal((x1 - x0, y1 - y0), (output.Width, output.Height));
+            var size = step is CropStep crop ? crop.OutputSize(w, h) : (w, h);
+            Assert.Equal(size, (output.Width, output.Height));
             output.Validate();
             if (step is LocalToneStep local)
             {

@@ -94,6 +94,13 @@ public sealed class SliderShapeTests : IDisposable
         Assert.All(results, r =>
         {
             Assert.False(r.Passed, r.ToString());
+            if (r.Measure == SliderShape.MeanDeltaE)
+            {
+                // A crop that is not turned has another size than the turned one.
+                Assert.Contains("size", r.Problem);
+                return;
+            }
+
             Assert.Null(r.Problem);
             Assert.True(r.With > r.Without, r.ToString());
         });
