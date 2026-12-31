@@ -2,7 +2,8 @@
 
 Task 9 of `docs/superpowers/plans/2026-12-27-16-bit-output.md`, steps a to f, run on 2026-12-27. **Every step passed.**
 8-bit files are byte-identical to those before the 16-bit work, 16-bit renders on the GPU and the CPU agree within 1
-code of 65535 before the post steps, and 8-bit conversions are not slower. Step g (a batch of 61.6 MP files) was not run.
+code of 65535 before the post steps, and 8-bit conversions are not slower. Step g (a batch of 61.6 MP files) was run
+later, on 2026-12-30, at 8 bits; see `docs/batch-performance-2026-12.md`.
 
 ## Method
 
@@ -104,8 +105,8 @@ linear (`IMG_0908-HDR`, `IMG_0956-HDR`, `IMG_1403-HDR`, `IMG_1489-HDR`, `IMG_814
 
 - **Two at once on the CPU had the highest peak, 11.3 GB, but only in one of three runs.** The other two stayed below the
   GPU batches. With this spread, three runs do not show what it needs at most.
-- `--jobs 1` did not lower the peak on the GPU with these files. It was lower with 61.6 MP files at 8 bits (18.3
-  against 24.6 GB, single exploratory runs, `docs/batch-performance-2026-12.md`).
+- `--jobs 1` did not lower the peak on the GPU with these files. It was lower with 61.6 MP files at 8 bits (20.4
+  against 23.7 GB, medians of three runs, `docs/batch-performance-2026-12.md`).
 - The GPU files are the same at 1 and 2 at once, and the CPU files too. CPU and GPU files differ, as above.
 
 ## External encoders at 16 bits
@@ -125,7 +126,8 @@ and JPEG XL are 16-bit and the AVIF 12-bit, and the PNG reduced to 8 bits is wit
 
 ## Not measured
 
-- Batches of 61.6 MP files (step g), at either depth. The item in TODO.md section 3 stays open.
+- Batches of 61.6 MP files (step g) at 16 bits. At 8 bits step g was run on 2026-12-30: 49.5 s and 23.7 GB with two at
+  once, 60.9 s and 20.4 GB with one (`docs/batch-performance-2026-12.md`).
 - What the parallel 16-bit quantise of dngSharp 0.2.3 saves: 0.2.2 was not timed at 16 bits.
 - A whole 16-bit conversion of one file rendered on the CPU; the memory of the encoder processes.
 - The pixels of the PNG, AVIF and JPEG XL files of steps d and f: only the depth of the AVIF and JPEG XL files was read.

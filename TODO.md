@@ -108,7 +108,8 @@ items), which the 266-file reference set does not have.
   pipelines: the device is busy 16-19% of the time, a pool could save at most
   3%, and one of 2 with four conversions at once gained nothing. See
   `docs/batch-performance-2026-12.md`.
-- [ ] Measure batch conversion of 61.6 MP files with develop sliders: [#10](https://github.com/pathomas/mige/issues/10)
+- [x] Measure batch conversion of 61.6 MP files with develop sliders: [#10](https://github.com/pathomas/mige/issues/10).
+  Two at once: 49.5 s and a peak of 23.7 GB; one at a time: 60.9 s and 20.4 GB (8 files, medians of three runs).
 - [x] **Skip the GPU after an out-of-memory failure** for files at least that
   large, for the rest of the batch. "Large" is the device memory the render
   holds at once (`DeviceMemoryLimit.RequiredBytes`), not the pixel count alone.
