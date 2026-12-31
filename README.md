@@ -51,14 +51,10 @@ Requirements:
   runtime DLLs that mige and the tools need.
 - **Linux x64 with glibc 2.39 or later** (the archive is built on Ubuntu
   24.04), with the fontconfig and ICU libraries, which desktop distributions
-  usually have. JPEG XL compressed DNGs also need libjxl 0.11 and Brotli
-  installed on the system, because the archive holds only part of libjxl.
-  Ubuntu 24.04 packages an older libjxl, so such DNGs do not decode there.
+  usually have.
 - **macOS 14 or later on Apple silicon.** macOS quarantines a downloaded
   archive; remove the mark from the unpacked folder with
-  `xattr -dr com.apple.quarantine <folder>`. JPEG XL compressed DNGs may not
-  decode: the libjxl in the archive needs a newer macOS and libraries that are
-  not in it.
+  `xattr -dr com.apple.quarantine <folder>`.
 
 ### The bundled tools
 
