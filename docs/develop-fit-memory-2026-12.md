@@ -97,6 +97,7 @@ stopped.
   On the GPU path the dngSharp part shrinks to the 69 MB result array, and the post steps (on the CPU) stay the
   same. There is no white-balance Stage 3 copy in these files (`WB copy False`). When a file has white-balance
   gains, `ProfileEdits.ApplyGains` adds a full Stage 3 copy, 275 MB, per render.
+  (Since dngSharp 0.2.5 a white balance needs no copy.)
 - **Scores.** `scores.csv` and the list of `ImageComparison` objects are negligible.
 - **GC heap against native memory.** With an aggressive compacting GC after each case, private bytes equal the live
   heap to within 2–4% (2476 MB private against 2387 MB heap for 10 held cases). So native memory (SkiaSharp, libjxl,

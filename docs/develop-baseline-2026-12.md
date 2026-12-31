@@ -522,6 +522,11 @@ Measured 2026-12-23. White balance (`WhiteBalance`, `Temperature`, `Tint`) is
 applied as red and blue camera gains on Stage 3. None of it is fitted to
 Camera Raw yet.
 
+**Superseded on 2026-12-31:** white balance is now the white of the render
+(`RenderSettings.WhiteXy`, dngSharp 0.2.5), so the as-shot blend under "Limits"
+is gone, and the figures below that come from a changed white balance are those
+of the old gains.
+
 ### No change on the reference set
 
 All 266 reference files have `WhiteBalance` `As Shot` (248) or none (18). A
