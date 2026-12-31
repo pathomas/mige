@@ -223,7 +223,10 @@ items), which the 266-file reference set does not have.
 
 ## 5. Upstream and housekeeping
 
-- [ ] Offer the global sliders and a white-balance override to dngSharp: [#26](https://github.com/pathomas/mige/issues/26)
+- [x] Offer the global sliders and a white-balance override to dngSharp: [#26](https://github.com/pathomas/mige/issues/26).
+  Posted as https://github.com/pathomas/dngSharp/issues/25 (white balance) and
+  https://github.com/pathomas/dngSharp/issues/26 (sliders); texts in
+  `docs/upstream/2026-12-30-dngsharp-*.md`.
 - [ ] Offer the audit's render speed-ups to dngSharp: [#27](https://github.com/pathomas/mige/issues/27)
 - [x] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
   backend, and a parallel `Quantize16`. Posted as
