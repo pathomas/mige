@@ -87,8 +87,8 @@ those of the .NET runtime pack into `licenses/dotnet-runtime/`.
 | Skia, in `libSkiaSharp` | <https://github.com/google/skia> | BSD-3-Clause | `licenses/SkiaSharp.NativeAssets.<platform>/THIRD-PARTY-NOTICES.txt` |
 | ILGPU 1.5.3 | <https://github.com/m4rs-mt/ILGPU> | University of Illinois/NCSA Open Source License | `licenses/ILGPU/` |
 | ILGPU.Algorithms 1.5.3 | <https://github.com/m4rs-mt/ILGPU> | University of Illinois/NCSA Open Source License | `licenses/ILGPU.Algorithms/` |
-| DngSharp.Dng.Sdk 0.2.3 | <https://github.com/pathomas/dngSharp> | MIT; the components it contains are listed below | `licenses/DngSharp.Dng.Sdk/` |
-| DngSharp.Dng.Sdk.Gpu 0.2.3 | <https://github.com/pathomas/dngSharp> | MIT | `licenses/DngSharp.Dng.Sdk.Gpu/` |
+| DngSharp.Dng.Sdk 0.2.5 | <https://github.com/pathomas/dngSharp> | MIT; the components it contains are listed below | `licenses/DngSharp.Dng.Sdk/` |
+| DngSharp.Dng.Sdk.Gpu 0.2.5 | <https://github.com/pathomas/dngSharp> | MIT | `licenses/DngSharp.Dng.Sdk.Gpu/` |
 
 On Windows, Microsoft lists `coreclr.dll` and
 `Microsoft.DiaSymReader.Native.amd64.dll` under the
@@ -106,7 +106,7 @@ of Visual Studio.
 ### In DngSharp.Dng.Sdk
 
 As listed in `licenses/DngSharp.Dng.Sdk/THIRD-PARTY-NOTICES.md`, which
-reproduces each licence in full. The native libraries (`jxl`, `jxl_cms` and, on Windows, the three
+reproduces each licence in full. The native libraries (`jxl`, `jxl_cms` and the three
 `brotli` files) are separate from those of `cjxl`.
 
 | Component | Source | Licence |

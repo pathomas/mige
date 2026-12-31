@@ -1,3 +1,4 @@
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Common;
 using Mige.Codecs.Dng;
@@ -255,6 +256,7 @@ public class DngColorSpaceTests(ITestOutputHelper output)
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("driver fault");
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("driver fault");
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("driver fault");
     }
 
     [Theory]
@@ -312,6 +314,8 @@ public class DngColorSpaceTests(ITestOutputHelper output)
             Renders.Add((16, s.ColorSpace));
             return DngRenderer.RenderRgb16(n, s);
         }
+
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => DngRenderer.RenderLinear(n, s);
     }
 
     [Theory]

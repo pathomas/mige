@@ -64,6 +64,12 @@ public class GpuOutOfMemoryTests
 
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => [.. RenderRgb8(n, s).Select(v => (ushort)(v + 1000))];
 
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s)
+        {
+            RenderRgb8(n, s);
+            return n.Stage3;
+        }
+
         public GpuSession? Open()
         {
             Opened++;
@@ -169,6 +175,21 @@ public class GpuOutOfMemoryTests
         Assert.Equal(2, Skips().Count);
     }
 
+    [Fact]
+    public void A_linear_render_shares_the_limit()
+    {
+        var device = DeviceThatFits(99);
+        using var gpu = new GpuDngRenderBackend(device.Open, null);
+
+        Assert.Throws<CudaException>(() => gpu.RenderLinear(Negative(100), Settings));
+
+        Assert.False(gpu.CanRender(Negative(100), Settings));
+        Assert.Throws<NotSupportedException>(() => gpu.RenderLinear(Negative(100), Settings));
+        var smaller = Negative(99);
+        Assert.Same(smaller.Stage3, gpu.RenderLinear(smaller, Settings));
+        Assert.Equal([100u, 99u], device.Widths);
+    }
+
     /// <summary>Stands for a device buffer: only its finalizer frees it.</summary>
     private sealed class Buffer(Action freed)
     {
@@ -256,6 +277,7 @@ public class GpuOutOfMemoryTests
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new NotSupportedException("too large");
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new NotSupportedException("too large");
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new NotSupportedException("too large");
     }
 
     [Theory]
@@ -308,6 +330,8 @@ public class GpuOutOfMemoryTests
         }
 
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => real.RenderRgb16(n, s);
+
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => real.RenderLinear(n, s);
     }
 
     [GpuFact]

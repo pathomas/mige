@@ -48,6 +48,8 @@ public class RenderBenchmarkTests
             return Render<ushort>(n, s);
         }
 
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered as linear");
+
         private T[] Render<T>(PreparedNegative n, RenderSettings s)
         {
             Seen.Add(s);
@@ -227,6 +229,7 @@ public class RenderBenchmarkTests
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) { Renders++; return DngRenderer.RenderRgb8(n, s); }
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) { Renders++; return DngRenderer.RenderRgb16(n, s); }
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) { Renders++; return DngRenderer.RenderLinear(n, s); }
     }
 
     [Theory]
@@ -263,6 +266,19 @@ public class RenderBenchmarkTests
         var declined = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero);
         Assert.Equal((null, "declined"), (declined.Gpu, declined.GpuReason));
         Assert.Equal("HDR profile", RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
+        Assert.Empty(device.Seen);
+    }
+
+    [Fact]
+    public void Hdr_render_is_not_timed_on_a_device_that_accepts_it()
+    {
+        var device = new FakeDevice(); // as dngSharp's GPU backend, which takes HDR profiles
+        using var gpu = device.Backend();
+        var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
+
+        var times = RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero);
+
+        Assert.Equal((null, "HDR profile"), (times.Gpu, times.GpuReason));
         Assert.Empty(device.Seen);
     }
 
@@ -316,7 +332,7 @@ public class RenderBenchmarkTests
         Assert.Throws<CLException>(() => gpu.RenderRgb8(Negative(), Settings));
         var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
 
-        // As large as the render that failed, but the GPU backend does not take HDR output at any size.
+        // As large as the render that failed, but benchmark mode does not send HDR output to the GPU at any size.
         Assert.Equal("HDR profile", RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
     }
 

@@ -1,4 +1,5 @@
 using DngSharp.Dng.Sdk.Gpu;
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Render;
 
 namespace Mige.Codecs.Dng.Gpu;
@@ -106,8 +107,11 @@ public sealed class GpuDngRenderBackend : IRenderBackend, IDisposable
     public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) =>
         Render(n, s, static (backend, n, s) => backend.RenderRgb16(n, s));
 
-    // The device does the same float render at either depth (dngSharp quantises it on the CPU), so both share one memory limit.
-    private T[] Render<T>(PreparedNegative n, RenderSettings s, Func<IRenderBackend, PreparedNegative, RenderSettings, T[]> render)
+    public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) =>
+        Render(n, s, static (backend, n, s) => backend.RenderLinear(n, s));
+
+    // The device does the same float render for all three (dngSharp quantises it on the CPU), so they share one memory limit.
+    private T Render<T>(PreparedNegative n, RenderSettings s, Func<IRenderBackend, PreparedNegative, RenderSettings, T> render)
     {
         lock (_gate)
         {

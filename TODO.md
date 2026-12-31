@@ -1,7 +1,7 @@
 # TODO
 
 Consolidated on 2026-12-26, after M12. Mige references `DngSharp.Dng.Sdk` and
-`DngSharp.Dng.Sdk.Gpu` 0.2.3 from nuget.org. Milestones and their plans are
+`DngSharp.Dng.Sdk.Gpu` 0.2.5 from nuget.org. Milestones and their plans are
 in `docs/superpowers/plans/2026-12-21-roadmap.md`. The distance to Camera Raw
 over the reference set (ΔE2000, mean over the compared files) is in
 `docs/develop-baseline-2026-12.md`; it is 4.5497 (243 files) after M23.
@@ -231,8 +231,8 @@ items), which the 266-file reference set does not have.
 - [x] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
   backend, and a parallel `Quantize16`. Posted as
   https://github.com/pathomas/dngSharp/issues/19 (text in
-  `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`). Released in 0.2.3, which
-  Mige uses: 16-bit output renders on the GPU like 8-bit.
+  `docs/upstream/2026-12-27-dngsharp-gpu-rgb16.md`). Released in 0.2.3:
+  16-bit output renders on the GPU like 8-bit.
 - [ ] On every dngSharp package bump: check the negative-exposure GPU parity test: [#28](https://github.com/pathomas/mige/issues/28)
 - [x] **Speed tests (M6 sharpening, M9 post steps) assert in Release only.** The
   M9 one failed its 4 s budget in Debug (4.27 s; `2e2ec24` takes 3.9 to 4.0 s
@@ -240,17 +240,18 @@ items), which the 266-file reference set does not have.
   Release command is in `.github/copilot-instructions.md`.
 - [x] Track the known dngSharp gaps Mige inherits: [#29](https://github.com/pathomas/mige/issues/29).
   On each dngSharp upgrade, review these against the new release and update this
-  list and the DNG section of the README:
+  list and the DNG section of the README. Last checked for the bump to 0.2.5:
+  no gap below changed.
   - CFA demosaic is bilinear and supports Bayer patterns only.
   - `ExtraCameraProfiles`, including their per-profile gain maps, are not read.
     The default IFD 0 profile and its gain map can still be used.
-  - The historical `ShadowScale` / `Stage3Gain` report is stale: 0.2.3 reads
+  - The historical `ShadowScale` / `Stage3Gain` report is stale: 0.2.5 reads
     `ShadowScale` and accounts for `Stage3Gain` in its raw-domain exposure ramp.
   - The historical saturated out-of-gamut clipping discrepancy improved with
     camera clipping and ProPhoto pinning. Upstream pinned a synthetic red-ramp
     regression test, but could not reproduce the exact original case.
-  Check the upstream [remaining-work report](https://github.com/pathomas/dngSharp/blob/v0.2.3/docs/plans/remaining-work.md)
-  (including its later corrections) and [TODO](https://github.com/pathomas/dngSharp/blob/v0.2.3/TODO.md)
+  Check the upstream [remaining-work report](https://github.com/pathomas/dngSharp/blob/v0.2.5/docs/plans/remaining-work.md)
+  (including its later corrections) and [TODO](https://github.com/pathomas/dngSharp/blob/v0.2.5/TODO.md)
   as well as the new release's sources. Re-run Mige's golden and GPU parity
   tests with the reference set and a device available; investigate any changed
   rendering before updating the recorded status.

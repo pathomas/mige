@@ -1,3 +1,4 @@
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
@@ -73,6 +74,8 @@ public sealed class DngDevelopTests
         public byte[] RenderRgb8(PreparedNegative prepared, RenderSettings settings) => throw new InvalidOperationException("no memory");
 
         public ushort[] RenderRgb16(PreparedNegative prepared, RenderSettings settings) => throw new InvalidOperationException("no memory");
+
+        public SimpleImage RenderLinear(PreparedNegative prepared, RenderSettings settings) => throw new InvalidOperationException("no memory");
     }
 
     [GoldenFact]
