@@ -1,5 +1,7 @@
 using System.Globalization;
 using DngSharp.Dng.Sdk.Color;
+using DngSharp.Dng.Sdk.Imaging.Profile;
+using DngSharp.Dng.Sdk.Metadata;
 using DngSharp.Dng.Sdk.Pixels;
 using DngSharp.Dng.Sdk.Render;
 
@@ -87,7 +89,7 @@ public static class WhiteBalanceResolver
         bool hasTint = develop.TryGetDouble("Tint", out double tint);
         if (!hasKelvin || !hasTint)
         {
-            var asShot = WhiteBalanceGains.AsShot((settings.ProfileOverride ?? n.Profile)!, n.Shared);
+            var asShot = AsShotTemperature((settings.ProfileOverride ?? n.Profile)!, n.Shared);
             if (!hasKelvin) kelvin = asShot.Kelvin;
             if (!hasTint) tint = asShot.Tint;
         }
@@ -115,9 +117,21 @@ public static class WhiteBalanceResolver
             : shown;
     }
 
+    /// <summary>The temperature and tint of the white the render uses when the white balance is As Shot.</summary>
+    /// <exception cref="ArgumentException">The profile has no colour matrix.</exception>
+    public static DngTemperature AsShotTemperature(DngCameraProfile profile, DngShared shared)
+    {
+        var temperature = new DngTemperature();
+        temperature.SetXy(Stage3Renderer.ResolveWhiteXy(profile, shared)
+            ?? throw new ArgumentException("White balance needs a profile with a colour matrix.", nameof(profile)));
+        return temperature;
+    }
+
     /// <summary>
-    /// True when red and blue camera gains can express a white balance for this render: a camera-referred SDR
-    /// file with a colour matrix and a three-plane Stage 3. Else <paramref name="reason"/> says what is wrong.
+    /// True when a target white can be given to this render (<see cref="RenderSettings.WhiteXy"/>): a
+    /// camera-referred SDR file with three camera colours and a colour matrix, without which dngSharp ignores the
+    /// white. An HDR profile is declined because no such render has been checked. Else <paramref name="reason"/>
+    /// says what is wrong.
     /// </summary>
     public static bool CanApply(PreparedNegative n, RenderSettings settings, out string? reason)
     {

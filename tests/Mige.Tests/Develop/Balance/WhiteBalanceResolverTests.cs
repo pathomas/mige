@@ -39,7 +39,7 @@ public sealed class WhiteBalanceResolverTests
         DevelopTuning? tuning = null) =>
         WhiteBalanceResolver.Resolve(negative ?? N, render ?? new RenderSettings(), develop, overrides, tuning ?? DevelopTuning.Defaults);
 
-    private static DngTemperature AsShot => WhiteBalanceGains.AsShot(N.Profile!, N.Shared);
+    private static DngTemperature AsShot => WhiteBalanceResolver.AsShotTemperature(N.Profile!, N.Shared);
 
     public static TheoryData<string> PresetNames => [.. WhiteBalanceResolver.Presets];
 

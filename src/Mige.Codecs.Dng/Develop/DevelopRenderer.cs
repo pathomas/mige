@@ -389,22 +389,20 @@ public static class DevelopRenderer
             applied.UnionWith(GrainStep.ModifierNames);
         }
 
-        // White balance: red and blue gains on Stage 3. After every profile override, so that the camera
-        // white is the rendered profile's. As Shot, or nothing to apply, keeps the negative itself.
-        var balanced = negative;
+        // White balance: the white of the render, which the colour matrices, the HueSatMap and the camera white
+        // follow. After every profile override, because a missing Temperature or Tint is that of the as-shot white
+        // under the rendered profile. As Shot, or nothing to apply, leaves the file's own white.
         var wb = WhiteBalanceResolver.Resolve(negative, renderSettings, settings, options.Overrides, options.EffectiveTuning);
         if (wb.Target is { } target)
         {
-            var profile = (renderSettings.ProfileOverride ?? negative.Profile)!; // the resolver checked it
-            var (red, blue) = WhiteBalanceGains.For(profile, negative.Shared, target);
-            balanced = WhiteBalanceGains.Apply(negative, profile, red, blue);
+            renderSettings = renderSettings with { WhiteXy = target.GetXy() };
         }
         else if (wb.Note is not null)
         {
             notes.Add(wb.Note);
         }
 
-        // The linear share of a negative exposure, with the white-balance gains. The highlights are rebuilt first,
+        // The linear share of a negative exposure, after the white is set. The highlights are rebuilt first,
         // as the render's recovery does at both shares 0 and 1 (RecoverHighlights is on whenever the develop
         // exposure is negative, and the split is used only where the render recovers: SDR, native order, no
         // overrange; see above): scaled first, a blown pixel would sit below the camera-white clip and recovery's
@@ -421,13 +419,15 @@ public static class DevelopRenderer
         // where the linear mode puts it: gain * (x - black) + black. When the gain is below 0.5 (share * |E| above
         // 1), the offset puts a true camera black inside the ramp's rounded toe (which starts at half the black),
         // so it renders slightly above 0, at most about 1 code.
+        var rendered = negative;
         if (linearGain != 1)
         {
-            Debug.Assert(!DngRenderer.IsHdrOutput(balanced, renderSettings), "the split is used only where the render recovers");
-            var white = Stage3Renderer.ResolveCameraWhite(renderSettings.ProfileOverride ?? negative.Profile, negative.Shared);
-            var inputs = DngRenderer.BuildInputs(balanced, renderSettings);
+            Debug.Assert(!DngRenderer.IsHdrOutput(negative, renderSettings), "the split is used only where the render recovers");
+            var white = Stage3Renderer.ResolveCameraWhite(
+                renderSettings.ProfileOverride ?? negative.Profile, negative.Shared, renderSettings.WhiteXy);
+            var inputs = DngRenderer.BuildInputs(negative, renderSettings);
             var offset = BlackOffset(inputs.CameraToXyzD50, inputs.Ramp.Black * (1 - linearGain));
-            balanced = ScaleStage3(balanced, linearGain, white, offset, inPlace: !ReferenceEquals(balanced, negative));
+            rendered = ScaleStage3(negative, linearGain, white, offset);
         }
 
         // A preset sets the white by itself. Temperature and Tint stored next to it are part of the preset, but
@@ -460,16 +460,15 @@ public static class DevelopRenderer
             unapplied.Add("CameraProfile");
         }
 
-        return new DevelopPlan(balanced, renderSettings, steps.OrderBy(Position).ToList(), unapplied, notes, Unrecognised(settings));
+        return new DevelopPlan(rendered, renderSettings, steps.OrderBy(Position).ToList(), unapplied, notes, Unrecognised(settings));
     }
 
-    // Every Stage 3 value times gain, plus offset on the first three planes, in a copy unless the negative's Stage 3
-    // is already one of this plan's own. The three planes of an RGB image go through highlight recovery's rebuild
-    // with the camera white first.
-    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, DngVector white, double[] offset, bool inPlace)
+    // Every Stage 3 value times gain, plus offset on the first three planes, in a copy: the negative is the caller's.
+    // The three planes of an RGB image go through highlight recovery's rebuild with the camera white first.
+    private static PreparedNegative ScaleStage3(PreparedNegative n, double gain, DngVector white, double[] offset)
     {
         var source = n.Stage3;
-        var image = inPlace ? source : new SimpleImage(source.Bounds, source.Planes, source.PixelType);
+        var image = new SimpleImage(source.Bounds, source.Planes, source.PixelType);
         var from = source.Buffer;
         var to = image.Buffer;
         var area = source.Bounds;
@@ -493,7 +492,7 @@ public static class DevelopRenderer
             }
         });
 
-        return inPlace ? n : n.WithStage3(image);
+        return n.WithStage3(image);
     }
 
     // The camera values that the colour matrix turns into amount in every ProPhoto channel: ProPhoto's white is D50.

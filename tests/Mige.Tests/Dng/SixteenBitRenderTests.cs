@@ -130,7 +130,7 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
     [Theory]
     [InlineData("Exposure2012", "-1.5", false)] // the split exposure: a Stage 3 gain and a native remainder
     [InlineData("Exposure2012", "-1.5", true)]
-    [InlineData("Temperature", "4000", false)] // white-balance gains
+    [InlineData("Temperature", "4000", false)] // the render's white
     [InlineData("Contrast2012", "60", false)] // a profile override
     [InlineData("Saturation", "50", false)]
     public void Develop_settings_act_as_in_the_8_bit_render(string name, string value, bool hdr)
