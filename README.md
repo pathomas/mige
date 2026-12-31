@@ -859,12 +859,15 @@ it holds. In detail:
   `CropTop`, `CropLeft`, `CropBottom`, `CropRight`, `CropAngle`).
   The crop values apply only with `HasCrop=True`. Crop rectangles that are
   degenerate, outside 0-1 or smaller than a pixel are ignored with a note.
-  `CropAngle` (-45 to 45 degrees) is applied, model not yet verified against
-  Camera Raw: the image turns about the crop centre in the upright frame,
-  a positive angle turns the content clockwise on screen, and the output keeps
-  the straight crop's size. Where that reaches outside the image the edge
-  pixels are repeated, with a note; an angle outside the range is noted,
-  reported, and the crop applied straight.
+  `CropAngle` (-45 to 45 degrees) is applied as Camera Raw applies it: the
+  crop values still give the top-left and bottom-right corners of the crop,
+  and the crop is the rectangle between them with its sides turned by the
+  angle, so the output has that rectangle's size, not the straight crop's.
+  A positive angle turns the content counter-clockwise on screen. Checked
+  against one Camera Raw export (same size, mean ΔE2000 1.6). Where the
+  rectangle reaches outside the image the edge pixels are repeated, with a
+  note; an angle outside the range is noted, reported, and the crop applied
+  straight, and so is an angle at which the rectangle has no area.
   With an HDR camera profile the tone sliders are not applied: they are
   reported, with the note `tone sliders not applied: HDR profile` (and
   `... no camera profile` for a file that has none). Camera Raw adjusts
@@ -872,11 +875,15 @@ it holds. In detail:
   `Contrast2012` and `Whites2012` currently have almost no visible effect,
   because their fitted strengths are near zero (see
   `docs/develop-baseline-2026-12.md`).
-  Only the `Vibrance` coefficients are fitted, on small positive values.
-  The fit did not determine `Saturation`'s strength, which stays at the
+  Positive `Vibrance` grows with the square of the slider: its strength and
+  that power are set from two single-slider Camera Raw exports (+50 and +100),
+  where Camera Raw's +100 does over four times what its +50 does. On the
+  reference set, which has only +8 to +15 in whole edits, this scores worse
+  than the earlier fit (mean ΔE2000 5.46 against 5.18 on the files with
+  Vibrance). The fit did not determine `Saturation`'s strength, which stays at the
   hand-set 1.0. Negative `Vibrance` uses a separate, unfitted strength of
   1.0: at -100 muted colours lose most of their saturation, but outside skin
-  hues only true greys reach zero. Large and negative values have not been
+  hues only true greys reach zero. Negative values have not been
   compared with Camera Raw.
   Also the tone curve panel. The parametric curve (`ParametricShadows`,
   `ParametricDarks`, `ParametricLights`, `ParametricHighlights`, with
@@ -914,9 +921,12 @@ it holds. In detail:
   `ColorNoiseReductionDetail`, `ColorNoiseReductionSmoothness`), as CPU steps
   on the rendered image, after the crop. Their coefficients are fitted only at
   Camera Raw's default values (see `docs/develop-baseline-2026-12.md`):
-  `SharpenRadius`, `SharpenDetail`, `SharpenEdgeMasking`, the mappings of
+  `SharpenRadius`, `SharpenDetail`, the mappings of
   `ColorNoiseReductionDetail` and `ColorNoiseReductionSmoothness`, and
-  `Sharpness` away from 40 are applied but unfitted. Camera Raw's defaults
+  `Sharpness` away from 40 are applied but unfitted. `SharpenEdgeMasking` is
+  set from two single-slider Camera Raw exports of one picture (50 and 100):
+  the mask grows much faster than the slider, so 50 masks little and 100
+  leaves only strong edges. Camera Raw's defaults
   (`Sharpness` 40, `ColorNoiseReduction` 25) are applied like any other value;
   0 turns a step off. A value that is out of range or not a number, or a noise radius that
   rounds to 0 pixels on a small image, is named in a `sharpening: ...` or

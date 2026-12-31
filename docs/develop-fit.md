@@ -597,7 +597,8 @@ The cases (`ExportKitCases.All`): `base` (no slider), `vibrance+50`,
 (Sharpness 100 with `SharpenEdgeMasking` 0, 50, 100), `grain25`, `grain50`,
 `grain100` (size 25, frequency 50), `texture-50`, `texture+50`, `texture+100`,
 `dehaze-50`, `dehaze+25`, `dehaze+50`, `dehaze+100`, `angle+5` and `angle-10`
-(the middle half of the width and height, turned by `CropAngle`).
+(`CropAngle` with the crop corners at a quarter and three quarters of the
+width and height; the crop is the turned rectangle between those corners).
 
 Each base costs 18 times its size. Pick a few sharp, colourful files with
 fine detail, and a hazy one for Dehaze. A base is only read: the kit refuses an
@@ -647,12 +648,37 @@ beside the `base` export of the same file, which must be in the folder:
   from one render to the other. The logarithm of Mige's factor must be nearer
   Camera Raw's than 0 is. Grain needs this because Camera Raw's pattern is not
   Mige's; the others because a detail slider hardly shows in a mean.
-- **Crop angle** (`MeanDeltaE`): the pictures are compared, the turned crop
-  against the straight one. The angle moves every pixel, and the kit has no
-  export of the straight crop.
+- **Crop angle** (`MeanDeltaE`): the pictures are compared, because the angle
+  moves every pixel and changes the size of the output. The export must have
+  the size of Mige's turned crop, which pins the model. The straight crop has
+  another size, so it is compared by its middle.
 
 Save the JPEGs at the highest quality: a strongly compressed export loses the
 fine detail these measures read. The export must have the size of Mige's render, within 1 pixel per
 axis, or 2 for an angle case, and must be sRGB. The settings are read as the
 decoder reads them, so if Camera Raw wrote other values into the sidecar or the
 file when it saved, the case fails and says which.
+
+Camera Raw rewrites a DNG when it saves it and deletes the sidecar, so after an
+export the settings are read from the file.
+
+### Fitting against the exports: `shape`
+
+A plain run, sweep or fit scores the mean ΔE2000 between render and export,
+which on these files is ruled by how the two renders of the base differ. To set
+a coefficient against single-slider exports, use the measures of the shape
+test instead:
+
+```powershell
+& $fit shape $env:MIGE_DEVELOP_EXPORTS --only sharpen
+& $fit shape $env:MIGE_DEVELOP_EXPORTS --only vibrance --tune Color.VibrancePower=2 --sweep Color.VibranceStrength=1.1,1.4,1.7
+```
+
+It prints one line per case with its JPEG (`--only` keeps the cases whose name
+contains the text), at the default coefficients, with `--tune` values on top,
+and once per value of `--sweep`. The smaller the first figure of a line, the
+closer Mige's change is to Camera Raw's. A fine detail line also gives the two
+factors, over the whole picture and in four parts of it from flat to edge (by
+the gradient of the base export), which is what an edge mask changes. It
+renders at full size on the CPU, twice per case and value, and fits nothing by
+itself: pick the value from the lines.

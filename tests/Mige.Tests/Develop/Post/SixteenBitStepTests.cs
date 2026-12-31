@@ -122,11 +122,14 @@ public sealed class SixteenBitStepTests
 
         var output = new CropStep(0.25, 0.25, 0.75, 0.75, 30).Apply(new DecodedImage(size, size, pixels), Assert.Fail);
 
+        // The rectangle between the corners (32, 32) and (96, 96), its sides turned by 30 degrees.
         double cos = Math.Cos(Math.PI / 6), sin = Math.Sin(Math.PI / 6);
+        int w = output.Width, h = output.Height;
+        Assert.Equal(((int)Math.Floor(64 * cos + 64 * sin), (int)Math.Floor(64 * cos - 64 * sin)), (w, h));
         for (int i = 0; i < output.Pixels16.Length; i++)
         {
-            double dx = i / 3 % 64 + 0.5 - 32, dy = i / 3 / 64 + 0.5 - 32;
-            double expected = Plane(i % 3, 63.5 + cos * dx + sin * dy, 63.5 - sin * dx + cos * dy);
+            double du = i / 3 % w + 0.5 - w / 2.0, dv = i / 3 / w + 0.5 - h / 2.0;
+            double expected = Plane(i % 3, 63.5 + cos * du - sin * dv, 63.5 + sin * du + cos * dv);
             Assert.InRange(output.Pixels16[i] - expected, -0.501, 0.501);
         }
     }
@@ -192,7 +195,7 @@ public sealed class SixteenBitStepTests
     // Luma, blur and mask from the 16-bit samples: through 8 bits the luma alone would move the output by hundreds.
     [Theory]
     [InlineData(0)]
-    [InlineData(20)]
+    [InlineData(100)]
     public void Sharpening_follows_the_formula_at_16_bits(int masking)
     {
         const int width = 64, height = 48;
@@ -217,7 +220,8 @@ public sealed class SixteenBitStepTests
         }
 
         float[] blurred = GaussianBlur.Apply(y, width, height, step.Sigma), guide = GaussianBlur.Apply(y, width, height, 1);
-        double threshold = DevelopTuning.Defaults["Detail.EdgeMaskScale"] * masking / 100;
+        double threshold = DevelopTuning.Defaults["Detail.EdgeMaskScale"]
+            * Math.Pow(masking / 100.0, DevelopTuning.Defaults["Detail.EdgeMaskPower"]);
         var masks = new List<double>();
         for (int n = 0; n < y.Length; n++)
         {

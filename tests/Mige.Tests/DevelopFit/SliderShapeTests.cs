@@ -94,6 +94,13 @@ public sealed class SliderShapeTests : IDisposable
         Assert.All(results, r =>
         {
             Assert.False(r.Passed, r.ToString());
+            if (r.Measure == SliderShape.MeanDeltaE)
+            {
+                // A crop that is not turned has another size than the turned one.
+                Assert.Contains("size", r.Problem);
+                return;
+            }
+
             Assert.Null(r.Problem);
             Assert.True(r.With > r.Without, r.ToString());
         });
@@ -166,6 +173,41 @@ public sealed class SliderShapeTests : IDisposable
         File.Copy(Path.Combine(Kit, "shot-base.jpg"), Path.Combine(Kit, "something-else.jpg"));
 
         Assert.Equal(["shot-dehaze+50"], SliderShape.Check(Kit).Select(r => r.Name));
+    }
+
+    [Fact]
+    public void The_shape_command_prints_the_cases_at_each_value_of_a_sweep()
+    {
+        Export(Base);
+        Export(Named("vibrance+50"));
+        Export(Named("grain50"));
+        var output = new StringWriter();
+
+        int code = Runner.Run(["shape", Kit, "--only", "vibrance", "--sweep", "Color.VibranceStrength=1,1.4"], output, TextWriter.Null);
+
+        Assert.Equal(0, code);
+        string[] lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Equal(4, lines.Length);
+        Assert.Equal("Color.VibranceStrength = 1", lines[0]);
+        Assert.StartsWith("shot-vibrance+50: change difference", lines[1]);
+        Assert.Equal("Color.VibranceStrength = 1.4", lines[2]);
+        // The export was rendered at the defaults, so the default strength is the nearer of the two.
+        Assert.EndsWith("(closer)", lines[3]);
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("--tune", "No.Such=1")]
+    [InlineData("--sweep", "Color.VibranceStrength=")]
+    [InlineData("--sweep", "Color.VibranceStrength=abc")]
+    [InlineData("--more")]
+    public void The_shape_command_refuses_bad_arguments(params string[] rest)
+    {
+        var error = new StringWriter();
+        string[] args = rest.Length == 0 ? ["shape"] : ["shape", Kit, .. rest];
+
+        Assert.Equal(2, Runner.Run(args, TextWriter.Null, error));
+        Assert.Contains("usage: DevelopFit shape", error.ToString());
     }
 
     [Fact]

@@ -37,13 +37,13 @@ public sealed class EightBitOutputTests
         ["crop, straight"] = (notes => Crop("", notes),
             "61b59bc0151a703aba685a04f6c59fb71d200dc49879e528690d923ea7484eba"),
         ["crop, angled"] = (notes => Crop("""crs:CropAngle="7.5" """, notes),
-            "58cd4dbb0eca6390c4771f4eb1e3016ec147c985d989e3321186e743aaf09a81"),
+            "fc8d77f8181840f96cc6d8eef7c3860af7fe64eeeaf20f09bfa06dd96f1ed72d"),
         // The corners of a turned full frame lie outside the image, so this runs the edge clamps.
         [FullFrame] = (_ => CropStep.TryCreate(TestImages.Settings("""
             crs:HasCrop="True" crs:CropTop="0" crs:CropLeft="0" crs:CropBottom="1" crs:CropRight="1"
             crs:CropAngle="7.5"
             """), out string? _),
-            "73a29a7c5e55cf87ee8415dbb18a9d482674de504dd1926e7b5cbb780895b1e6"),
+            "3f4cdca5d2cbb9f216797ef75d5cf585f7ae202c08ee8858445395144bafdae6"),
         ["channel curves"] = (ChannelCurves,
             "e4184edf432e4a9a9db41d26ab1de429c8e5fd595ad4f2b10f93cc2e5f66824f"),
         ["colour noise reduction"] = (notes => ColorNoiseStep.TryCreate(TestImages.Settings("""
@@ -79,7 +79,7 @@ public sealed class EightBitOutputTests
         ["sharpening"] = (notes => Sharpen(0, notes),
             "470238c3cd5c305bc62f2036424bbe0edfdf4370682d640ecf0aacdf92105c84"),
         ["sharpening, masked"] = (notes => Sharpen(80, notes),
-            "d991138d0b43bd2e3f094cdefedfc62b970356e987b3cf79bc2d934548b4b6ca"),
+            "cd3ddf98be0772a13acd05e212fdfc35ba52d80d58291d7ad681a7ce1fe2d7b9"),
         ["vignette, highlight priority"] = (notes => Vignette(1, -60, notes),
             "0ca5975168495cc0b1d7e4359712f52d3d9ce4404989d4f3d480bf5608585361"),
         ["vignette, highlight priority, lighten"] = (notes => Vignette(1, 60, notes),

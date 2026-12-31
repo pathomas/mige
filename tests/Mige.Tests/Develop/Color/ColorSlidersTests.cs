@@ -17,6 +17,7 @@ public sealed class ColorSlidersTests
     private static readonly DevelopTuning Round = DevelopTuning.Defaults
         .With("Color.SaturationStrength", 1)
         .With("Color.VibranceStrength", 1)
+        .With("Color.VibrancePower", 1)
         .With("Color.VibranceNegativeStrength", 1)
         .With("Color.VibranceFalloff", 2)
         .With("Color.VibranceSkinProtect", 0.5);
@@ -106,6 +107,19 @@ public sealed class ColorSlidersTests
     [Fact]
     public void Factors_multiply() =>
         Assert.Equal(1.6875f, E("""crs:Saturation="+50" crs:Vibrance="+50" """)(200, 0.5, 1).SatScale, 4);
+
+    // Camera Raw's +100 does over four times what its +50 does (exports of 2026-12-30).
+    [Fact]
+    public void A_power_makes_a_low_vibrance_do_less_than_its_share()
+    {
+        var squared = Round.With("Color.VibrancePower", 2);
+        float At(string vibrance) => ColorSliders.Build(Xmp($"""crs:Vibrance="{vibrance}" """), squared)!(200, 0, 1).SatScale;
+
+        Assert.Equal(2f, At("+100"), 4);
+        Assert.Equal(1.25f, At("+50"), 4);
+        // Below 0 the slider stays in proportion.
+        Assert.Equal(0.5f, At("-50"), 4);
+    }
 
     [Fact]
     public void Extremes_never_go_negative_or_nan()

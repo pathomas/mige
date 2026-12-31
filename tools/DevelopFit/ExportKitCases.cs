@@ -13,7 +13,7 @@ internal sealed record ExportKitCase(string Name, IReadOnlyDictionary<string, st
     /// <summary>
     /// The values that leave the case out: each of <see cref="Settings"/> at its default
     /// (<see cref="CameraRawDefaults.Defaults"/>), but the crop rectangle kept, so that a crop angle is compared with
-    /// the straight crop of the same size.
+    /// the straight crop between the same corners.
     /// </summary>
     public IReadOnlyDictionary<string, string> Neutral { get; } = Settings.Keys
         .Where(name => name is not ("HasCrop" or "CropTop" or "CropLeft" or "CropBottom" or "CropRight"))
@@ -32,8 +32,9 @@ internal static class ExportKitCases
     /// <summary>
     /// The cases of issue 8, the unedited base first: Vibrance, sharpening edge masking (at Sharpness 100; the
     /// default 40 is too weak to see the mask), grain (size and frequency at Camera Raw's defaults, written out),
-    /// Texture, Dehaze and the crop angle. Which rectangle Camera Raw keeps for an angle is not known, so the angle
-    /// cases crop the middle half of the width and height, which lies inside the turned frame for both angles.
+    /// Texture, Dehaze and the crop angle. The angle cases put the crop's corners at a quarter and three quarters
+    /// of the width and height; the crop is the turned rectangle between them (<see cref="CropStep"/>), which lies
+    /// inside the frame for both angles.
     /// </summary>
     public static IReadOnlyList<ExportKitCase> All { get; } =
     [

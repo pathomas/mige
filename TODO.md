@@ -315,13 +315,13 @@ ignore").
 | Contrast, Highlights, Shadows, Whites, Blacks (2012) | profile tone curve | yes | fitted (M4, M11) |
 | Local Highlights/Shadows | post step | no | fitted (M9, M23: `Local.ToneBlend` 0.73954) |
 | Point and parametric tone curves, per channel | tone curve / post step | partly | applied (M8), not fitted |
-| Saturation, Vibrance | look table | yes | fitted (M5); negative Vibrance hand-set |
+| Saturation, Vibrance | look table | yes | fitted (M5); positive Vibrance from two Camera Raw exports ([#8](https://github.com/pathomas/mige/issues/8)); negative hand-set |
 | HSL (8 colours) | look table | yes | applied (M8), not fitted |
 | Colour grading / split toning | post step | no | applied (M9), not fitted |
 | ConvertToGrayscale, B&W mix | look table | yes | applied (M9), not fitted |
 | Clarity2012, Texture, Dehaze | post step | no | applied (M9), not fitted |
-| Sharpness and modifiers | post step | no | fitted (M6); edge masking not fitted |
+| Sharpness and modifiers | post step | no | fitted (M6); edge masking from two Camera Raw exports ([#8](https://github.com/pathomas/mige/issues/8)) |
 | ColorNoiseReduction, LuminanceSmoothing | post step | no | colour fitted (M6); luminance applied (M9) |
 | PostCropVignette*, Grain* | post step | no | applied (M9), not fitted |
-| Crop, `CropAngle`, `HasCrop` | post step | n/a | exact; angle model not verified (M8) |
+| Crop, `CropAngle`, `HasCrop` | post step | n/a | exact; angle model from a Camera Raw export ([#8](https://github.com/pathomas/mige/issues/8)) |
 | HDREditMode (SDR rendering of HDR edits) | profile tone curve | yes | fitted (M11 Part C) |

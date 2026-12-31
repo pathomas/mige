@@ -6,8 +6,13 @@ namespace Mige.Codecs.Dng.Develop;
 
 /// <summary>
 /// Camera Raw's crop rectangle: fractions of the upright image, measured from its top-left, and its crop
-/// angle: the image turns about the crop centre (positive is clockwise on screen) and the output keeps the
-/// straight crop's size. The sign and frame of the angle are not yet verified against Camera Raw.
+/// angle. With an angle, <c>CropLeft</c>/<c>CropTop</c> and <c>CropRight</c>/<c>CropBottom</c> are still the
+/// top-left and bottom-right corners of the crop, and the crop is the rectangle between them whose sides are
+/// turned by the angle (its width runs along (cos, sin) in the image, y down), so a positive angle turns the
+/// content counter-clockwise on screen. The output has that rectangle's size, not the straight crop's:
+/// width <c>dx cos + dy sin</c>, height <c>dy cos - dx sin</c> for a diagonal (dx, dy), each rounded down. The
+/// size and the sign are from Camera Raw 19.1's export of the middle half of a 6000x4000 file at -10 degrees,
+/// which is 2607x2490 (2607.1 and 2490.6 before rounding).
 /// </summary>
 public sealed class CropStep : IPostRenderStep
 {
@@ -93,6 +98,29 @@ public sealed class CropStep : IPostRenderStep
     public (int X0, int Y0, int X1, int Y1) PixelRect(int width, int height) =>
         (Px(_left, width), Px(_top, height), Px(_right, width), Px(_bottom, height));
 
+    /// <summary>
+    /// The size <see cref="Apply"/> gives an image of this size: the straight crop's without an angle, the turned
+    /// rectangle's with one. The image's own size when the crop is smaller than a pixel, and the straight crop's
+    /// when the angle leaves the rectangle no area.
+    /// </summary>
+    public (int Width, int Height) OutputSize(int width, int height)
+    {
+        var (x0, y0, x1, y1) = PixelRect(width, height);
+        if (x1 - x0 <= 0 || y1 - y0 <= 0) return (width, height);
+        return IsTurned && TurnedSize(width, height) is { Width: > 0, Height: > 0 } turned ? turned : (x1 - x0, y1 - y0);
+    }
+
+    private bool IsTurned => Math.Abs(AngleDegrees * Math.PI / 180) >= 1e-9;
+
+    // The crop's diagonal, from its top-left to its bottom-right corner, in axes turned by the angle.
+    private (int Width, int Height) TurnedSize(int width, int height)
+    {
+        double theta = AngleDegrees * Math.PI / 180, cos = Math.Cos(theta), sin = Math.Sin(theta);
+        double dx = (_right - _left) * width, dy = (_bottom - _top) * height;
+        // Rounded down, as Camera Raw's export is; the margin keeps a whole number that came out a hair short.
+        return ((int)Math.Floor(dx * cos + dy * sin + 1e-6), (int)Math.Floor(dy * cos - dx * sin + 1e-6));
+    }
+
     public DecodedImage Apply(DecodedImage image, Action<string> note)
     {
         var (x0, y0, x1, y1) = PixelRect(image.Width, image.Height);
@@ -103,12 +131,19 @@ public sealed class CropStep : IPostRenderStep
             return image;
         }
 
-        double theta = AngleDegrees * Math.PI / 180;
-        if (Math.Abs(theta) >= 1e-9)
+        if (IsTurned)
         {
-            return image.BitDepth == 16
-                ? Rotated<ushort, Sample16>(image.Pixels16, image.Width, image.Height, x0, y0, w, h, theta, note)
-                : Rotated<byte, Sample8>(image.Pixels, image.Width, image.Height, x0, y0, w, h, theta, note);
+            var (tw, th) = TurnedSize(image.Width, image.Height);
+            if (tw > 0 && th > 0)
+            {
+                double theta = AngleDegrees * Math.PI / 180;
+                double cx = (_left + _right) / 2 * image.Width, cy = (_top + _bottom) / 2 * image.Height;
+                return image.BitDepth == 16
+                    ? Rotated<ushort, Sample16>(image.Pixels16, image.Width, image.Height, cx, cy, tw, th, theta, note)
+                    : Rotated<byte, Sample8>(image.Pixels, image.Width, image.Height, cx, cy, tw, th, theta, note);
+            }
+
+            note(string.Create(CultureInfo.InvariantCulture, $"crop angle ignored: the crop has no area at {AngleDegrees} degrees"));
         }
 
         if (w == image.Width && h == image.Height) return image;
@@ -130,19 +165,19 @@ public sealed class CropStep : IPostRenderStep
         return S.Image(w, h, pixels);
     }
 
-    // Output pixel (u, v) has the point d = (x0 + u + 0.5, y0 + v + 0.5) and samples the source at
-    // c + [[cos, sin], [-sin, cos]] (d - c), bilinear on pixel centres, clamped to the edge.
-    private static DecodedImage Rotated<T, S>(T[] source, int width, int height, int x0, int y0, int w, int h,
+    // Output pixel (u, v) of a w x h output is d = (u + 0.5 - w / 2, v + 0.5 - h / 2) from its centre and samples
+    // the source at c + [[cos, -sin], [sin, cos]] d, where c is the crop's centre: bilinear on pixel centres,
+    // clamped to the edge.
+    private static DecodedImage Rotated<T, S>(T[] source, int width, int height, double cx, double cy, int w, int h,
         double theta, Action<string> note)
         where T : unmanaged where S : struct, ISample<T>
     {
         double cos = Math.Cos(theta), sin = Math.Sin(theta);
-        double cx = x0 + w / 2.0, cy = y0 + h / 2.0;
 
         (double X, double Y) Source(int u, int v)
         {
-            double dx = x0 + u + 0.5 - cx, dy = y0 + v + 0.5 - cy;
-            return (cx + cos * dx + sin * dy, cy - sin * dx + cos * dy);
+            double du = u + 0.5 - w / 2.0, dv = v + 0.5 - h / 2.0;
+            return (cx + cos * du - sin * dv, cy + sin * du + cos * dv);
         }
 
         // The source of the output is a rectangle too, so its corners reach furthest.

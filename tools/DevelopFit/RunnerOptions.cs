@@ -26,6 +26,8 @@ internal sealed class RunnerOptions
                    [--proxy F] [--keep-duplicates] [--resume <folder>] [--save-renders] [--strict] [--tone-report]
                    [--linear-negative-exposure] [--recover-highlights] [--compare <folder>] [--memory-budget <GB>]
                DevelopFit export-kit <base.dng>... --out <folder>
+               DevelopFit shape <export-kit folder> [--only <text>] [--tune Name=value]...
+                   [--sweep Name=value,value,...]
         """;
 
     private const int DefaultProxy = 4;

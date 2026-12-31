@@ -136,39 +136,63 @@ public class CropStepTests
         Assert.Equal($"crop angle ignored: '{value}' is not a number", problem);
     }
 
-    [Fact]
-    public void Angled_output_has_the_straight_crop_size() =>
-        Assert.Equal((50, 30), Size(new CropStep(0.2, 0.1, 0.8, 0.6, 10).Apply(Gradient(100, 50), _ => { })));
+    // Camera Raw's model, from its export of the kit's angle-10 case: the crop's top-left and bottom-right corners
+    // stay where CropLeft/Top and CropRight/Bottom put them, and the rectangle between them has its sides turned by
+    // the angle. The middle half of 6000x4000 at -10 degrees came out 2607x2490.
+    [Theory]
+    [InlineData(6000, 4000, -10, 2607, 2490)]
+    [InlineData(6000, 4000, 10, 3301, 1448)]
+    [InlineData(4000, 6000, 5, 2253, 2814)]
+    public void Angled_output_has_the_size_of_the_turned_rectangle_between_the_corners(int width, int height, double angle, int w, int h)
+    {
+        var o = new CropStep(0.25, 0.25, 0.75, 0.75, angle).Apply(Flat(width, height), _ => { });
+        Assert.Equal((w, h), Size(o));
+    }
 
     [Fact]
     public void Angled_crop_samples_the_rotated_source()
     {
         var o = new CropStep(0.25, 0.25, 0.75, 0.75, 30).Apply(Gradient(256, 256), _ => { });
 
-        Assert.Equal((128, 128), Size(o));
+        // The diagonal (128, 128) in axes turned by 30 degrees.
         double theta = 30 * Math.PI / 180, cos = Math.Cos(theta), sin = Math.Sin(theta);
-        for (int v = 1; v < 127; v++)
-            for (int u = 1; u < 127; u++)
+        int w = (int)Math.Floor(128 * cos + 128 * sin), h = (int)Math.Floor(-128 * sin + 128 * cos);
+        Assert.Equal((w, h), Size(o));
+        for (int v = 1; v < h - 1; v++)
+            for (int u = 1; u < w - 1; u++)
             {
-                double dx = 64 + u + 0.5 - 128, dy = 64 + v + 0.5 - 128;
-                double r = 128 + cos * dx + sin * dy - 0.5, g = 128 - sin * dx + cos * dy - 0.5;
-                int i = (v * 128 + u) * 3;
+                double du = u + 0.5 - w / 2.0, dv = v + 0.5 - h / 2.0;
+                double r = 128 + cos * du - sin * dv - 0.5, g = 128 + sin * du + cos * dv - 0.5;
+                int i = (v * w + u) * 3;
                 Assert.InRange(o.Pixels[i], r - 1, r + 1);
                 Assert.InRange(o.Pixels[i + 1], g - 1, g + 1);
             }
     }
 
     [Fact]
-    public void Positive_angle_turns_content_clockwise()
+    public void The_corners_of_the_output_are_the_corners_of_the_crop()
+    {
+        var o = new CropStep(0.25, 0.25, 0.75, 0.75, -10).Apply(Gradient(200, 120), _ => { });
+
+        // Top-left of the crop is (50, 30), bottom-right (150, 90); red is x and green is y.
+        Assert.InRange(o.Pixels[0], 49, 52);
+        Assert.InRange(o.Pixels[1], 29, 32);
+        int last = o.Pixels.Length - 3;
+        Assert.InRange(o.Pixels[last], 148, 151);
+        Assert.InRange(o.Pixels[last + 1], 88, 91);
+    }
+
+    [Fact]
+    public void Positive_angle_turns_content_counter_clockwise()
     {
         var img = Flat(101, 101);
         for (int y = 0; y < 101; y++) img.Pixels.AsSpan((y * 101 + 50) * 3, 3).Fill(255);
 
-        var o = new CropStep(0, 0, 1, 1, 10).Apply(img, _ => { });
+        var o = new CropStep(0.2, 0.2, 0.8, 0.8, 10).Apply(img, _ => { });
 
-        int Brightest(int row) => Enumerable.Range(0, 101).MaxBy(x => o.Pixels[(row * 101 + x) * 3]);
-        Assert.True(Brightest(10) > 53, $"top at {Brightest(10)}");
-        Assert.True(Brightest(90) < 47, $"bottom at {Brightest(90)}");
+        int Brightest(int row) => Enumerable.Range(0, o.Width).MaxBy(x => o.Pixels[(row * o.Width + x) * 3]);
+        int top = Brightest(3), bottom = Brightest(o.Height - 4);
+        Assert.True(top < bottom - 3, $"top at {top}, bottom at {bottom}");
     }
 
     [Fact]
@@ -178,9 +202,9 @@ public class CropStepTests
         Array.Fill(img.Pixels, (byte)77);
         var notes = new List<string>();
 
-        var o = new CropStep(0, 0, 1, 1, 45).Apply(img, notes.Add);
+        var o = new CropStep(0, 0, 1, 1, 20).Apply(img, notes.Add);
 
-        Assert.Equal((64, 64), Size(o));
+        Assert.Equal((82, 38), Size(o));
         Assert.All(o.Pixels, p => Assert.Equal(77, p));
         Assert.Equal("crop extends outside the rotated image; edges repeated", Assert.Single(notes));
     }
@@ -189,8 +213,21 @@ public class CropStepTests
     public void An_angled_crop_inside_the_image_has_no_note()
     {
         var notes = new List<string>();
-        new CropStep(0.25, 0.25, 0.75, 0.75, -45).Apply(Gradient(64, 64), notes.Add);
+        new CropStep(0.25, 0.25, 0.75, 0.75, -10).Apply(Gradient(64, 64), notes.Add);
         Assert.Empty(notes);
+    }
+
+    [Fact]
+    public void An_angle_that_leaves_the_rectangle_no_area_gives_the_straight_crop_and_says_so()
+    {
+        var img = Gradient(64, 64);
+        var notes = new List<string>();
+
+        // A square's diagonal lies along one side at 45 degrees.
+        var o = new CropStep(0.25, 0.25, 0.75, 0.75, -45).Apply(img, notes.Add);
+
+        Assert.Equal(new CropStep(0.25, 0.25, 0.75, 0.75).Apply(img, _ => { }).Pixels, o.Pixels);
+        Assert.Equal("crop angle ignored: the crop has no area at -45 degrees", Assert.Single(notes));
     }
 
     [Fact]

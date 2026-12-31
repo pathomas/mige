@@ -166,9 +166,9 @@ public class DevelopRendererTests
 
         var angled = DngDevelop.Render(n, AngledCrop(5), options, null, _ => { });
 
-        var straight = new CropStep(0.1, 0.1, 0.9, 0.9).Apply(upright, _ => { });
-        Assert.Equal((straight.Width, straight.Height), (angled.Width, angled.Height));
-        Assert.Equal(new CropStep(0.1, 0.1, 0.9, 0.9, 5).Apply(upright, _ => { }).Pixels, angled.Pixels);
+        var turned = new CropStep(0.1, 0.1, 0.9, 0.9, 5);
+        Assert.Equal(turned.OutputSize(upright.Width, upright.Height), (angled.Width, angled.Height));
+        Assert.Equal(turned.Apply(upright, _ => { }).Pixels, angled.Pixels);
     }
 
     private static DevelopPlan PlanOf(DevelopSettings s, DevelopTuning? tuning = null) =>
