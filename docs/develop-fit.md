@@ -658,3 +658,27 @@ fine detail these measures read. The export must have the size of Mige's render,
 axis, or 2 for an angle case, and must be sRGB. The settings are read as the
 decoder reads them, so if Camera Raw wrote other values into the sidecar or the
 file when it saved, the case fails and says which.
+
+Camera Raw rewrites a DNG when it saves it and deletes the sidecar, so after an
+export the settings are read from the file.
+
+### Fitting against the exports: `shape`
+
+A plain run, sweep or fit scores the mean ΔE2000 between render and export,
+which on these files is ruled by how the two renders of the base differ. To set
+a coefficient against single-slider exports, use the measures of the shape
+test instead:
+
+```powershell
+& $fit shape $env:MIGE_DEVELOP_EXPORTS --only sharpen
+& $fit shape $env:MIGE_DEVELOP_EXPORTS --only vibrance --tune Color.VibrancePower=2 --sweep Color.VibranceStrength=1.1,1.4,1.7
+```
+
+It prints one line per case with its JPEG (`--only` keeps the cases whose name
+contains the text), at the default coefficients, with `--tune` values on top,
+and once per value of `--sweep`. The smaller the first figure of a line, the
+closer Mige's change is to Camera Raw's. A fine detail line also gives the two
+factors, over the whole picture and in four parts of it from flat to edge (by
+the gradient of the base export), which is what an edge mask changes. It
+renders at full size on the CPU, twice per case and value, and fits nothing by
+itself: pick the value from the lines.

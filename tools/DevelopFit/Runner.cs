@@ -65,14 +65,15 @@ public sealed record RunnerSettings
 }
 
 /// <summary>
-/// The DevelopFit command: a plain run, a sweep or a fit over a reference folder, or <see cref="ExportKit"/> when the
-/// first argument is <c>export-kit</c>.
+/// The DevelopFit command: a plain run, a sweep or a fit over a reference folder, <see cref="ExportKit"/> when the
+/// first argument is <c>export-kit</c>, or <see cref="ShapeSweep"/> when it is <c>shape</c>.
 /// </summary>
 public static class Runner
 {
     /// <returns>
     /// 0 when done (failures are listed), 1 for a failed case with <c>--strict</c>, 2 for a usage error;
-    /// for <c>export-kit</c>, what <see cref="ExportKit.Run"/> returns.
+    /// for <c>export-kit</c>, what <see cref="ExportKit.Run"/> returns, and for <c>shape</c>, what
+    /// <see cref="ShapeSweep.Run"/> returns.
     /// </returns>
     public static int Run(string[] args, TextWriter output, TextWriter error, RunnerSettings? settings = null)
     {
@@ -80,6 +81,7 @@ public static class Runner
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         if (args.Length > 0 && args[0] == ExportKit.Command) return ExportKit.Run(args[1..], output, error);
+        if (args.Length > 0 && args[0] == ShapeSweep.Command) return ShapeSweep.Run(args[1..], output, error);
 
         try
         {

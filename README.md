@@ -875,11 +875,15 @@ it holds. In detail:
   `Contrast2012` and `Whites2012` currently have almost no visible effect,
   because their fitted strengths are near zero (see
   `docs/develop-baseline-2026-12.md`).
-  Only the `Vibrance` coefficients are fitted, on small positive values.
-  The fit did not determine `Saturation`'s strength, which stays at the
+  Positive `Vibrance` grows with the square of the slider: its strength and
+  that power are set from two single-slider Camera Raw exports (+50 and +100),
+  where Camera Raw's +100 does over four times what its +50 does. On the
+  reference set, which has only +8 to +15 in whole edits, this scores worse
+  than the earlier fit (mean ΔE2000 5.46 against 5.18 on the files with
+  Vibrance). The fit did not determine `Saturation`'s strength, which stays at the
   hand-set 1.0. Negative `Vibrance` uses a separate, unfitted strength of
   1.0: at -100 muted colours lose most of their saturation, but outside skin
-  hues only true greys reach zero. Large and negative values have not been
+  hues only true greys reach zero. Negative values have not been
   compared with Camera Raw.
   Also the tone curve panel. The parametric curve (`ParametricShadows`,
   `ParametricDarks`, `ParametricLights`, `ParametricHighlights`, with

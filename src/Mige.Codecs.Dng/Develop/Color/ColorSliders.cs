@@ -33,12 +33,15 @@ public static class ColorSliders
         double falloff = tuning["Color.VibranceFalloff"];
         double skinProtect = tuning["Color.VibranceSkinProtect"];
 
+        // Camera Raw's Vibrance grows faster than the slider: +100 does over four times what +50 does.
+        double amount = vibrance > 0 ? Math.Pow(vibrance, tuning["Color.VibrancePower"]) : vibrance;
+
         double overall = Math.Max(0, 1 + saturationStrength * saturation);
 
         return (hue, sat, _) =>
         {
             double skin = 1 - skinProtect * ToneSliders.Bump(hue, SkinStart, SkinEnd);
-            double weighted = Math.Max(0, 1 + vibranceStrength * vibrance * Math.Pow(Math.Max(0, 1 - sat), falloff) * skin);
+            double weighted = Math.Max(0, 1 + vibranceStrength * amount * Math.Pow(Math.Max(0, 1 - sat), falloff) * skin);
             return new HueSatMap.HsbModify(0, (float)(overall * weighted), 1);
         };
     }
