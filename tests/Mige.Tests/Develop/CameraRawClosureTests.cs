@@ -22,7 +22,7 @@ public class CameraRawClosureTests(ITestOutputHelper output)
     // Applied: exposure, the tone sliders and the parametric curve (on an SDR profile, as the sample used here has;
     // the set uses only ParametricLights and ParametricHighlights, in IMG_0983-HDR), the HDR edit's SDR curve
     // (HDREditMode, on an SDR profile likewise), Vibrance and
-    // Saturation, sharpening and colour noise reduction, the straight crop and the look. The crop names count as applied because
+    // Saturation, sharpening and colour noise reduction, Texture, the straight crop and the look. The crop names count as applied because
     // with HasCrop=True the plan either crops or emits a crop note, and without it they do nothing (a
     // --set crop value without HasCrop is reported by the plan, but embedded XMP has no --set). The look
     // is resolved and rendered, and its own problems are separate notes. CameraProfile and its LookTable
@@ -32,7 +32,7 @@ public class CameraRawClosureTests(ITestOutputHelper output)
         "Exposure2012", .. ToneSliders.Names, HdrSdrCurve.ModeName, "Vibrance", "Saturation", "HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "Look",
         "Sharpness", "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking",
         "ColorNoiseReduction", "ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness",
-        "ParametricLights", "ParametricHighlights",
+        "ParametricLights", "ParametricHighlights", "Texture",
     ], StringComparer.Ordinal);
 
     [ReferenceSetFact]
