@@ -626,13 +626,33 @@ dotnet test tests\Mige.Tests --filter "FullyQualifiedName~SliderShapeExportTests
 no folder, also with `MIGE_GOLDEN_REQUIRED=1`. For every case
 with a slider that has its JPEG, it renders the file twice, with the case's
 settings and with them at their defaults (for an angle case: the same crop,
-not turned), and wants the first render closer to the export in mean ΔE2000.
-It has no threshold: it pins the direction of the effect and that it is of the
-right order. A grain case is measured differently, because Camera Raw's grain
-pattern is not Mige's and a render with grain is then further from the export
-pixel by pixel: it compares how much fine detail each image has (the mean
-distance of the luma from the mean of its four neighbours), and wants the
-render with grain to have nearer the export's amount than the one without. The export must have the size of Mige's render, within 1 pixel per
+not turned). It has no threshold: it pins the direction of the effect and that
+it is of the right order.
+
+It compares the change a slider makes, not the pictures. Mige's render of a
+file differs from Camera Raw's before any slider moves, on a real file by more
+than a slider adds (on the first real pair, Texture +50 moved the mean ΔE2000
+by 0.02 on a base 5.6 apart), so a render with the slider can be further from
+the export than one without it although the slider is right. Each case is set
+beside the `base` export of the same file, which must be in the folder:
+
+- **Vibrance and Dehaze** (`change difference`): Camera Raw's change is the
+  case export minus the base export, Mige's the render with the settings minus
+  the render without, in 8-bit codes. The mean absolute difference of the two
+  changes must be below the mean absolute size of Camera Raw's change, which
+  is what a render that ignores the slider would score.
+- **Grain, Texture and sharpening** (`fine detail change`): the factor by
+  which fine detail grows (the mean distance of the luma from the mean of its
+  four neighbours), in Camera Raw from base export to case export and in Mige
+  from one render to the other. The logarithm of Mige's factor must be nearer
+  Camera Raw's than 0 is. Grain needs this because Camera Raw's pattern is not
+  Mige's; the others because a detail slider hardly shows in a mean.
+- **Crop angle** (`MeanDeltaE`): the pictures are compared, the turned crop
+  against the straight one. The angle moves every pixel, and the kit has no
+  export of the straight crop.
+
+Save the JPEGs at the highest quality: a strongly compressed export loses the
+fine detail these measures read. The export must have the size of Mige's render, within 1 pixel per
 axis, or 2 for an angle case, and must be sRGB. The settings are read as the
 decoder reads them, so if Camera Raw wrote other values into the sidecar or the
 file when it saved, the case fails and says which.

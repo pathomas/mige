@@ -84,13 +84,18 @@ All code is in `tools/DevelopFit` (not part of what ships), tests in
   any setting; then set `MIGE_DEVELOP_EXPORTS` to the folder.
 - **`SliderShapeExportTests`** (skips without `MIGE_DEVELOP_EXPORTS`, also
   with `MIGE_GOLDEN_REQUIRED=1`: the exports are no part of the dngSharp
-  checkout; grain cases compare the amount of fine detail instead of ΔE2000,
-  because Camera Raw's grain pattern is not Mige's): for every non-`base` case in the folder that has its JPEG,
-  Mige's render with the case's settings must be closer to the export (mean
-  ΔE2000) than Mige's render of the same file with the case's settings left
-  out. No fitted threshold: it pins the direction and that the slider's effect
-  is of the right order. The angle cases compare sizes as well: the output
-  width and height must equal the JPEG's within 2 pixels.
+  checkout): for every non-`base` case in the folder that has its JPEG, the
+  change the slider makes in Mige (render with the case's settings against
+  render without) must be closer to the change it makes in Camera Raw (case
+  export against `base` export) than no change is. No fitted threshold: it
+  pins the direction and that the slider's effect is of the right order.
+  Vibrance and Dehaze compare the change in codes; grain, Texture and
+  sharpening the factor by which fine detail grows. Changed on 2026-12-30
+  after the first real pair: comparing each render with the export fails for
+  a right slider, because the base renders differ by more than a slider adds.
+  The angle cases still compare the pictures (turned against straight crop),
+  and their sizes: the output width and height must equal the JPEG's within
+  2 pixels.
 
 ## Tests without exports
 

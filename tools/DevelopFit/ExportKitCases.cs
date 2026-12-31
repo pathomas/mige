@@ -26,6 +26,9 @@ internal static class ExportKitCases
     /// <summary>The process version the packets name: the one of <see cref="CameraRawDefaults.Unprocessed"/>.</summary>
     public const string ProcessVersion = "15.4";
 
+    /// <summary>The name of the case without a slider, which the other cases of a file are measured from.</summary>
+    public const string BaseName = "base";
+
     /// <summary>
     /// The cases of issue 8, the unedited base first: Vibrance, sharpening edge masking (at Sharpness 100; the
     /// default 40 is too weak to see the mask), grain (size and frequency at Camera Raw's defaults, written out),
@@ -34,7 +37,7 @@ internal static class ExportKitCases
     /// </summary>
     public static IReadOnlyList<ExportKitCase> All { get; } =
     [
-        Case("base"),
+        Case(BaseName),
         Case("vibrance+50", ("Vibrance", "50")),
         Case("vibrance+100", ("Vibrance", "100")),
         Sharpen(0), Sharpen(50), Sharpen(100),

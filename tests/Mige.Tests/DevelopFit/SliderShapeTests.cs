@@ -52,12 +52,20 @@ public sealed class SliderShapeTests : IDisposable
 
     private string Dng(ExportKitCase item) => Path.Combine(Kit, $"shot-{item.Name}.dng");
 
-    // Mige's own render of the case as its Camera Raw export; without the case's settings when asked.
-    private void Export(ExportKitCase item, bool withSettings = true)
+    private static ExportKitCase Named(string name) => ExportKitCases.All.Single(c => c.Name == name);
+
+    private static ExportKitCase Base => Named(ExportKitCases.BaseName);
+
+    // Mige's own render of the case as its Camera Raw export; without the case's settings when asked, and with
+    // other settings on top (a Camera Raw whose picture of the file is not Mige's).
+    private void Export(ExportKitCase item, bool withSettings = true, params (string Name, string Value)[] also)
     {
         string dng = Dng(item);
         using var stream = File.OpenRead(dng);
-        var options = new DngDecodeOptions(ApplyXmpDevelop: true, Overrides: withSettings ? null : item.Neutral);
+        var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!withSettings) foreach (var (name, value) in item.Neutral) overrides[name] = value;
+        foreach (var (name, value) in also) overrides[name] = value;
+        var options = new DngDecodeOptions(ApplyXmpDevelop: true, Overrides: overrides.Count > 0 ? overrides : null);
         var image = new DngImageDecoder(null, options: options).Decode(stream, new DecodeContext(dng));
         File.WriteAllBytes(Path.ChangeExtension(dng, ".jpg"), new JpegImageEncoder().Encode(image, new EncodeOptions(Quality: 100)));
     }
@@ -77,6 +85,7 @@ public sealed class SliderShapeTests : IDisposable
     [Fact]
     public void Exports_without_the_sliders_effect_fail()
     {
+        Export(Base);
         foreach (var item in Sliders) Export(item, withSettings: false);
 
         var results = SliderShape.Check(Kit);
@@ -96,6 +105,7 @@ public sealed class SliderShapeTests : IDisposable
     public void A_grain_export_with_another_pattern_passes()
     {
         var grain = ExportKitCases.All.Single(c => c.Name == "grain100");
+        Export(Base);
         string other = Path.Combine(_root, "other", "another-name.dng");
         Directory.CreateDirectory(Path.GetDirectoryName(other)!);
         File.Copy(Dng(grain), other);
@@ -110,6 +120,41 @@ public sealed class SliderShapeTests : IDisposable
 
         Assert.Equal(SliderShape.FineDetail, result.Measure);
         Assert.True(result.Passed, result.ToString());
+    }
+
+    // Camera Raw's picture of a file is not Mige's before any slider moves, on a real file by more than a slider
+    // adds. Brighter and more contrasty exports stand in for that: the change is measured, so the cases still pass.
+    [Theory]
+    [InlineData("vibrance+100", SliderShape.Change)]
+    [InlineData("dehaze+50", SliderShape.Change)]
+    [InlineData("texture+50", SliderShape.FineDetail)]
+    [InlineData("sharpen-mask0", SliderShape.FineDetail)]
+    public void Exports_of_a_different_base_picture_pass(string name, string measure)
+    {
+        (string, string)[] other = [("Exposure2012", "0.4"), ("Contrast2012", "30")];
+        Export(Base, withSettings: true, other);
+        Export(Named(name), withSettings: true, other);
+
+        var result = Assert.Single(SliderShape.Check(Kit));
+
+        Assert.Equal(measure, result.Measure);
+        Assert.True(result.Passed, result.ToString());
+    }
+
+    [Fact]
+    public void A_case_without_the_export_of_its_base_is_a_problem()
+    {
+        Export(Named("dehaze+50"));
+        Export(Named("angle+5"));
+
+        var results = SliderShape.Check(Kit);
+
+        Assert.Equal(2, results.Count);
+        var dehaze = results.Single(r => r.Case == "dehaze+50");
+        Assert.False(dehaze.Passed);
+        Assert.Contains("shot-base.jpg", dehaze.Problem);
+        // A crop angle is compared as a picture and needs no base.
+        Assert.True(results.Single(r => r.Case == "angle+5").Passed);
     }
 
     [Fact]
@@ -128,6 +173,7 @@ public sealed class SliderShapeTests : IDisposable
     {
         var angle = ExportKitCases.All.Single(c => c.Name == "angle+5");
         var grain = ExportKitCases.All.Single(c => c.Name == "grain50");
+        Export(Base);
         Export(angle);
         Export(grain);
         // The uncropped frame for the angle, and the crop for the grain.
@@ -165,6 +211,7 @@ public sealed class SliderShapeTests : IDisposable
     public void Settings_that_are_no_longer_the_cases_are_a_problem()
     {
         var item = ExportKitCases.All.Single(c => c.Name == "vibrance+50");
+        Export(Base);
         Export(item);
         File.WriteAllBytes(Path.ChangeExtension(Dng(item), ".xmp"), ExportKitCases.Packet(ExportKitCases.All.Single(c => c.Name == "vibrance+100")));
 
