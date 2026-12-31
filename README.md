@@ -54,7 +54,8 @@ Requirements:
   usually have.
 - **macOS 14 or later on Apple silicon.** macOS quarantines a downloaded
   archive; remove the mark from the unpacked folder with
-  `xattr -dr com.apple.quarantine <folder>`.
+  `xattr -dr com.apple.quarantine <folder>`. Reading JPEG XL compressed DNGs is
+  not tested on macOS.
 
 ### The bundled tools
 
