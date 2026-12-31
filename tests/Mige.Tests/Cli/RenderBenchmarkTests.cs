@@ -37,6 +37,7 @@ public class RenderBenchmarkTests
         public readonly List<RenderSettings> Seen = [];
         public readonly List<PreparedNegative> Negatives = [];
         public int Renders16;
+        public int RendersLinear;
         public string Name => "Fake";
         public bool CanRender(PreparedNegative n, RenderSettings s) => canRender;
 
@@ -48,7 +49,12 @@ public class RenderBenchmarkTests
             return Render<ushort>(n, s);
         }
 
-        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered as linear");
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s)
+        {
+            RendersLinear++;
+            Render<float>(n, s);
+            return new SimpleImage(n.Stage3.Bounds, 3, PixelType.Float32);
+        }
 
         private T[] Render<T>(PreparedNegative n, RenderSettings s)
         {
@@ -67,6 +73,8 @@ public class RenderBenchmarkTests
         foreach (var decoder in decoders) registry.Register(decoder);
         return registry;
     }
+
+    private static DngCameraProfile Hdr() => new() { DynamicRange = ProfileDynamicRange.HighDynamicRange };
 
     private static TimeSpan Ms(double ms) => TimeSpan.FromMilliseconds(ms);
 
@@ -96,7 +104,7 @@ public class RenderBenchmarkTests
             Assert.Equal(RenderBenchmark.Headers.Length, RenderBenchmark.Row("a.dng", new RenderTimes(null, null)).Length);
             Assert.Equal(["a.dng", "1.70 s", "800 ms", "2.1x"], RenderBenchmark.Row("a.dng", new RenderTimes(Ms(1700), Ms(800))));
             Assert.Equal(["a.dng", "12 ms", "24 ms", "0.5x"], RenderBenchmark.Row("a.dng", new RenderTimes(Ms(12), Ms(24))));
-            Assert.Equal(["a.dng", "12 ms", "- (HDR profile)", "-"], RenderBenchmark.Row("a.dng", new RenderTimes(Ms(12), null, "HDR profile")));
+            Assert.Equal(["a.dng", "12 ms", "- (declined)", "-"], RenderBenchmark.Row("a.dng", new RenderTimes(Ms(12), null, "declined")));
             Assert.Equal(["a.dng", "- (failed)", "24 ms", "-"], RenderBenchmark.Row("a.dng", new RenderTimes(null, Ms(24), null, "failed")));
             Assert.Equal(["a.png", "-", "- (not a DNG)", "-"], RenderBenchmark.Row("a.png", new RenderTimes(null, null, "not a DNG")));
         }
@@ -197,7 +205,8 @@ public class RenderBenchmarkTests
             {
                 data.Add(space, bitDepth, false, false);
                 data.Add(space, bitDepth, false, true);
-                data.Add(space, bitDepth, true, false); // HDR profile, CPU only
+                data.Add(space, bitDepth, true, false); // HDR profile
+                data.Add(space, bitDepth, true, true);
             }
 
             return data;
@@ -257,29 +266,29 @@ public class RenderBenchmarkTests
     }
 
     [Fact]
-    public void Declined_and_hdr_renders_have_no_gpu_time()
+    public void Declined_renders_have_no_gpu_time()
     {
         var device = new FakeDevice(canRender: false);
         using var gpu = device.Backend();
-        var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
 
         var declined = RenderBenchmark.Measure(Negative(), Settings, gpu, Assert.Fail, TimeSpan.Zero);
         Assert.Equal((null, "declined"), (declined.Gpu, declined.GpuReason));
-        Assert.Equal("HDR profile", RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
+        Assert.Equal("declined", RenderBenchmark.Measure(Negative(Hdr()), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
         Assert.Empty(device.Seen);
     }
 
-    [Fact]
-    public void Hdr_render_is_not_timed_on_a_device_that_accepts_it()
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void Hdr_render_is_timed_as_linear_light(int bitDepth)
     {
-        var device = new FakeDevice(); // as dngSharp's GPU backend, which takes HDR profiles
+        var device = new FakeDevice();
         using var gpu = device.Backend();
-        var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
 
-        var times = RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero);
+        var times = RenderBenchmark.Measure(Negative(Hdr()), Settings, gpu, Assert.Fail, TimeSpan.Zero, bitDepth);
 
-        Assert.Equal((null, "HDR profile"), (times.Gpu, times.GpuReason));
-        Assert.Empty(device.Seen);
+        Assert.NotNull(times.SpeedUp);
+        Assert.Equal((Renders, Renders), (device.Seen.Count, device.RendersLinear));
     }
 
     [Theory]
@@ -325,15 +334,14 @@ public class RenderBenchmarkTests
     }
 
     [Fact]
-    public void Hdr_render_is_not_called_out_of_memory()
+    public void Hdr_render_excluded_by_an_earlier_failure_is_out_of_memory()
     {
         var device = new FakeDevice(onRender: _ => throw new CLException(CLError.CL_MEM_OBJECT_ALLOCATION_FAILURE));
         using var gpu = device.Backend();
         Assert.Throws<CLException>(() => gpu.RenderRgb8(Negative(), Settings));
-        var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
 
-        // As large as the render that failed, but benchmark mode does not send HDR output to the GPU at any size.
-        Assert.Equal("HDR profile", RenderBenchmark.Measure(Negative(hdr), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
+        Assert.Equal("out of memory", RenderBenchmark.Measure(Negative(Hdr()), Settings, gpu, Assert.Fail, TimeSpan.Zero).GpuReason);
+        Assert.Single(device.Seen); // not tried again
     }
 
     [Fact]

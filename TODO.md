@@ -119,7 +119,8 @@ items), which the 266-file reference set does not have.
 - [x] **Reuse a `PreparedNegative`** when a batch renders one file several ways.
   Not done: a run writes one output format (several at once were turned down by
   the user, 2026-12-27), and `benchmark` measures whole conversions.
-- [ ] Render HDR profiles on the GPU: [#11](https://github.com/pathomas/mige/issues/11)
+- [x] Render HDR profiles on the GPU: [#11](https://github.com/pathomas/mige/issues/11).
+  Within 1 code of the CPU at 8 bits and 6 of 65535 at 16. 24 MP with profile tables: 0.4 s instead of 1.0, roll-off included.
 - [x] **Audit every image transformation for unsafe code, shared memory and
   intrinsics** (requested by the user, 2026-12-26). An analysis first: list
   each transformation, measure it, and rank the opportunities; each change

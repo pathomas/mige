@@ -21,9 +21,10 @@ internal sealed record RenderTimes(TimeSpan? Cpu, TimeSpan? Gpu, string? GpuReas
 /// <summary>
 /// Times the DNG colour render on the CPU and on the GPU for benchmark mode, with the settings the
 /// conversion renders with, at the depth and in the colour space asked for. Only the render
-/// call is timed (on the GPU with its upload and download), not <see cref="DngDevelop.Prepare(Stream)"/>,
-/// rotation, post-render steps or encoding. Each side renders untimed for <see cref="WarmUp"/>, at least once,
-/// for device start-up, kernel compilation and the JIT, then <see cref="Repeats"/> times for the median.
+/// call is timed (on the GPU with its upload and download, with an HDR profile also the roll-off), not
+/// <see cref="DngDevelop.Prepare(Stream)"/>, rotation, post-render steps or encoding. Each side
+/// renders untimed for <see cref="WarmUp"/>, at least once, for device start-up, kernel compilation and the JIT,
+/// then <see cref="Repeats"/> times for the median.
 /// </summary>
 internal static class RenderBenchmark
 {
@@ -113,9 +114,9 @@ internal static class RenderBenchmark
     internal static Array Render(PreparedNegative negative, RenderSettings settings, IRenderBackend? gpu, int bitDepth, RgbColorSpace space)
     {
         bool ownCurve = DngDevelop.HasOwnCurve(space);
-        if (bitDepth != 16 && !ownCurve) return gpu?.RenderRgb8(negative, settings) ?? DngDevelop.RenderCpu8(negative, settings);
+        if (bitDepth != 16 && !ownCurve) return DngDevelop.Render8(negative, settings, gpu);
 
-        ushort[] rgb = gpu?.RenderRgb16(negative, settings) ?? DngDevelop.RenderCpu16(negative, settings);
+        ushort[] rgb = DngDevelop.Render16(negative, settings, gpu);
         if (!ownCurve) return rgb;
         var bounds = negative.Stage3.Bounds;
         DecodedImage image = ColorConversion.FromSrgbCurve(new DecodedImage((int)bounds.W, (int)bounds.H, rgb), space, bitDepth);
@@ -128,15 +129,12 @@ internal static class RenderBenchmark
         if (gpu is null) return (null, "GPU off");
         try
         {
-            // DngDevelop keeps HDR output off the backend, so no time is taken for it, although the backend accepts it.
-            bool hdr = DngRenderer.IsHdrOutput(negative, settings);
             // The conversions ran first, so a file too large for the device has usually failed on it already.
-            if (!hdr && gpu is GpuDngRenderBackend limited && limited.IsOverMemoryLimit(negative, settings))
+            if (gpu is GpuDngRenderBackend limited && limited.IsOverMemoryLimit(negative, settings))
                 return (null, OutOfMemory);
-            if (!hdr && gpu.CanRender(negative, settings)) return (MedianTime(() => Render(negative, settings, gpu, bitDepth, space), warmUp), null);
+            if (gpu.CanRender(negative, settings)) return (MedianTime(() => Render(negative, settings, gpu, bitDepth, space), warmUp), null);
 
-            if (gpu is GpuDngRenderBackend { IsAvailable: false }) return (null, "no device");
-            return (null, hdr ? "HDR profile" : "declined");
+            return (null, gpu is GpuDngRenderBackend { IsAvailable: false } ? "no device" : "declined");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

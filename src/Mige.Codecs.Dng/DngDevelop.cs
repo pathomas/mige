@@ -1,4 +1,5 @@
 using DngSharp.Dng.Sdk.Container;
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.IO;
 using DngSharp.Dng.Sdk.Primitives;
 using DngSharp.Dng.Sdk.Render;
@@ -67,7 +68,7 @@ public static class DngDevelop
     /// on <paramref name="backend"/> when it accepts the plan (falling back to the CPU, with a note, when
     /// it fails), otherwise on the CPU; then orientation, then the plan's post-render steps.
     /// <paramref name="negative"/> is not changed, so it can be rendered again.
-    /// A file with an HDR profile always renders on the CPU, and what is above white is rolled off.
+    /// With an HDR profile, what is above white is rolled off.
     /// </summary>
     /// <param name="negative">From <see cref="Prepare"/>.</param>
     /// <param name="settings">
@@ -131,13 +132,13 @@ public static class DngDevelop
         DecodedImage image;
         if (bitDepth == 16 || ownCurve)
         {
-            ushort[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb16(n, s), RenderCpu16);
+            ushort[] rgb = RenderColours(plan.Negative, render, backend, note, Render16);
             if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
         else
         {
-            byte[] rgb = RenderColours(plan.Negative, render, backend, note, static (b, n, s) => b.RenderRgb8(n, s), RenderCpu8);
+            byte[] rgb = RenderColours(plan.Negative, render, backend, note, Render8);
             if (turn) (rgb, width, height) = ImageTurn.Turn(rgb, width, height, orientation);
             image = new DecodedImage(width, height, rgb);
         }
@@ -154,15 +155,25 @@ public static class DngDevelop
     /// </summary>
     internal static bool HasOwnCurve(RgbColorSpace space) => space is not (RgbColorSpace.Srgb or RgbColorSpace.DisplayP3);
 
-    /// <summary>The colour render on the CPU, at 8 bits. With an HDR profile, what is above white is rolled off.</summary>
-    internal static byte[] RenderCpu8(PreparedNegative negative, RenderSettings settings) => DngRenderer.IsHdrOutput(negative, settings)
-        ? DngRenderer.Quantize8(HdrRollOff.Apply(DngRenderer.RenderLinear(negative, settings)), negative.Mask)
-        : DngRenderer.RenderRgb8(negative, settings);
+    /// <summary>
+    /// The colour render at 8 bits, on <paramref name="backend"/> or, without one, on the CPU. With an HDR profile,
+    /// what is above white is rolled off.
+    /// </summary>
+    internal static byte[] Render8(PreparedNegative negative, RenderSettings settings, IRenderBackend? backend) =>
+        DngRenderer.IsHdrOutput(negative, settings) ? DngRenderer.Quantize8(RenderRolledOff(negative, settings, backend), negative.Mask)
+        : backend is null ? DngRenderer.RenderRgb8(negative, settings)
+        : backend.RenderRgb8(negative, settings);
 
-    /// <summary>As <see cref="RenderCpu8"/>, at 16 bits.</summary>
-    internal static ushort[] RenderCpu16(PreparedNegative negative, RenderSettings settings) => DngRenderer.IsHdrOutput(negative, settings)
-        ? DngRenderer.Quantize16(HdrRollOff.Apply(DngRenderer.RenderLinear(negative, settings)), negative.Mask)
-        : DngRenderer.RenderRgb16(negative, settings);
+    /// <summary>As <see cref="Render8"/>, at 16 bits.</summary>
+    internal static ushort[] Render16(PreparedNegative negative, RenderSettings settings, IRenderBackend? backend) =>
+        DngRenderer.IsHdrOutput(negative, settings) ? DngRenderer.Quantize16(RenderRolledOff(negative, settings, backend), negative.Mask)
+        : backend is null ? DngRenderer.RenderRgb16(negative, settings)
+        : backend.RenderRgb16(negative, settings);
+
+    // From linear light: in the finished samples of a backend everything above white is lost. The roll-off and the
+    // quantising are on the CPU, after the backend has given up its lock, so the next file can use the device.
+    private static SimpleImage RenderRolledOff(PreparedNegative negative, RenderSettings settings, IRenderBackend? backend) =>
+        HdrRollOff.Apply(backend is null ? DngRenderer.RenderLinear(negative, settings) : backend.RenderLinear(negative, settings));
 
     /// <summary>The settings that render into <paramref name="space"/>.</summary>
     internal static RenderSettings In(RgbColorSpace space, RenderSettings settings) => settings with
@@ -200,17 +211,16 @@ public static class DngDevelop
         return image;
     }
 
-    // The colour render at one bit depth: T is byte or ushort, and both functions render at that depth.
+    // The colour render at one bit depth: T is byte or ushort, and the function renders at that depth.
     private static T[] RenderColours<T>(
         PreparedNegative prepared, RenderSettings settings, IRenderBackend? backend, Action<string> note,
-        Func<IRenderBackend, PreparedNegative, RenderSettings, T[]> onBackend, Func<PreparedNegative, RenderSettings, T[]> onCpu)
+        Func<PreparedNegative, RenderSettings, IRenderBackend?, T[]> render)
     {
-        // Not with an HDR profile: a backend gives finished samples, in which everything above white is lost.
-        if (backend is not null && !DngRenderer.IsHdrOutput(prepared, settings) && backend.CanRender(prepared, settings))
+        if (backend is not null && backend.CanRender(prepared, settings))
         {
             try
             {
-                return onBackend(backend, prepared, settings);
+                return render(prepared, settings, backend);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -224,7 +234,7 @@ public static class DngDevelop
 
         try
         {
-            return onCpu(prepared, settings);
+            return render(prepared, settings, null);
         }
         catch (Exception ex) when (DngImageDecoder.IsUnreadableFile(ex))
         {

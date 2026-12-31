@@ -159,7 +159,7 @@ demosaic, crop, transparency and semantic masks; CPU) →
 `IRenderBackend.RenderRgb8` (camera profile, exposure ramp, tone curve, look
 tables, gain map, RGB tables; GPU when available, else
 `DngRenderer.RenderRgb8` on the CPU; `RenderRgb16` on either when 16 bits are
-asked for) → `ImageTurn` (Mige's own, upright for
+asked for, and `RenderLinear` for an HDR profile) → `ImageTurn` (Mige's own, upright for
 the Orientation tag or its XMP fallback).
 
 The pinned dngSharp 0.2.5 supports bilinear demosaic for Bayer CFA patterns
@@ -181,9 +181,9 @@ Output matches native `dng_validate` within 1 code (8-bit) on the 31 golden
 samples (14 DNG SDK sample files, 17 synthetic), on both CPU and GPU, except
 `24_synthetic_triple_illuminant` (within 4). A file whose own camera profile is
 an HDR one is different on purpose: native writes linear light clipped to 0–1,
-which looks dark. Mige renders it as a normal SDR picture, on the CPU. When it
-holds values above white, tones up to 80% of white (in linear light) keep their
-value, those above are rolled off softly, and the brightest value becomes white.
+which looks dark. Mige renders it as a normal SDR picture. When it holds values
+above white, tones up to 80% of white (in linear light) keep their value, those
+above are rolled off softly, and the brightest value becomes white.
 The note is
 `HDR profile: rendered as SDR, highlights above white rolled off`. This is
 checked on synthetic files only, since no real one was available.
@@ -202,14 +202,14 @@ at most once per file.
 no DNGs never start ILGPU; it shares one device and pipeline and serializes
 renders (batch workers keep decoding and encoding on the CPU meanwhile). It
 uses hardware devices only (CUDA, then OpenCL). The decoder renders on the
-CPU when there is no device, when the file has an HDR profile (Mige does not
-send these to the GPU yet), when dngSharp's GPU backend declines the file
-(sRGB-encoded HueSatMaps or look tables), or when a GPU render
-fails (e.g. out of device memory). After an out-of-memory failure, files whose
+CPU when there is no device, when dngSharp's GPU backend declines the file
+(sRGB-encoded HueSatMaps or look tables), or when a GPU render fails (e.g. out
+of device memory). After an out-of-memory failure, files whose
 render needs at least as much device memory go straight to the CPU for the
 rest of the run and smaller ones still use the GPU. A note says so at the first
 file skipped, and again only if a smaller render also fails and lowers the
-limit. On an RTX 3060 the colour render of a 60 MP DNG takes
+limit. For a file with an HDR profile the GPU gives linear light, and the
+roll-off runs on the CPU. On an RTX 3060 the colour render of a 60 MP DNG takes
 about 0.8 s on the GPU against 1.7 s on the CPU; decode (`Prepare`) and
 encoding stay on the CPU. ILGPU is not NativeAOT- or
 trim-compatible, so the project is kept separate from `Mige.Codecs.Dng`.
@@ -724,9 +724,9 @@ the roll-off. Each figure is the median of 3 renders after
 untimed ones for at least 1 second (device start-up, kernel compilation, the
 JIT), so a DNG costs one more `Prepare` and, on each side (CPU and GPU), about
 1 second plus up to 4 renders. Without a time the cell is a dash with the reason:
-`GPU off`, `no device`, `HDR profile`, `out of memory` (also a file skipped because one
-that needed no more device memory ran out of it), `declined` (another profile
-the GPU backend does not take), `failed`, `unreadable`, or `not a DNG`. A GPU
+`GPU off`, `no device`, `out of memory` (also a file skipped because one that
+needed no more device memory ran out of it), `declined` (a profile the GPU
+backend does not take), `failed`, `unreadable`, or `not a DNG`. A GPU
 render that fell back to the CPU is never shown as a GPU time. The table is
 left out when no input is a DNG. With `--bit-depth 16` both times are those of
 the 16-bit render, and the first table has a `Bits` column with the depth of

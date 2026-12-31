@@ -146,28 +146,111 @@ public class HdrProfileTests(ITestOutputHelper output)
         Assert.All(Render(n).Pixels16[..3], v => Assert.Equal(65535, v));
     }
 
-    private sealed class Refusing : IRenderBackend
+    /// <summary>
+    /// A stand-in for the GPU that remembers what it was asked for. It renders as the CPU does, unless it has a
+    /// <paramref name="failure"/> to throw or a <paramref name="linear"/> image to give.
+    /// </summary>
+    private sealed class FakeBackend(bool accepts = true, Exception? failure = null, SimpleImage? linear = null) : IRenderBackend
     {
+        public readonly List<string> Calls = [];
         public string Name => "Fake";
-        public bool CanRender(PreparedNegative n, RenderSettings s) => true;
-        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("asked");
-        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("asked");
-        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("asked");
+        public bool CanRender(PreparedNegative n, RenderSettings s) => accepts;
+        public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => Call(nameof(RenderRgb8), () => DngRenderer.RenderRgb8(n, s));
+        public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => Call(nameof(RenderRgb16), () => DngRenderer.RenderRgb16(n, s));
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => Call(nameof(RenderLinear), () => linear ?? DngRenderer.RenderLinear(n, s));
+
+        private T Call<T>(string name, Func<T> render)
+        {
+            Calls.Add(name);
+            return failure is null ? render() : throw failure;
+        }
     }
 
-    // A backend gives finished samples, where everything above white is lost.
-    [Theory]
-    [InlineData(8)]
-    [InlineData(16)]
-    public void The_cpu_renders_and_the_note_comes_once(int bitDepth)
+    private static Array Samples(DecodedImage image) => image.BitDepth == 16 ? image.Pixels16 : image.Pixels;
+
+    public static TheoryData<int, RgbColorSpace> Outputs => new()
     {
+        { 8, RgbColorSpace.Srgb },
+        { 16, RgbColorSpace.Srgb },
+        { 8, RgbColorSpace.DisplayP3 },
+        { 8, RgbColorSpace.AdobeRgb }, // has its own curve, so rendered at 16 bits
+        { 16, RgbColorSpace.ProPhotoRgb },
+    };
+
+    // The finished samples of a backend have lost everything above white.
+    [Theory]
+    [MemberData(nameof(Outputs))]
+    public void The_backend_renders_linear_light(int bitDepth, RgbColorSpace space)
+    {
+        var n = Prepare(Greys(RampTo(4)));
+        var backend = new FakeBackend();
         var notes = new List<string>();
-        var decoder = new DngImageDecoder(new Refusing(), notes.Add);
 
-        var image = decoder.Decode(new MemoryStream(Greys(0.18, 4)), new DecodeContext(Path.Combine("no-such-folder", "a.dng"), bitDepth));
+        var image = DngDevelop.Render(n, DevelopSettings.Empty, DngDecodeOptions.Default, backend, notes.Add, bitDepth, space);
 
-        Assert.Equal(bitDepth, image.BitDepth);
-        Assert.Equal(["Dng decoder: a.dng: " + Note], notes);
+        Assert.Equal(["RenderLinear"], backend.Calls);
+        Assert.Equal(Samples(Render(n, bitDepth, space)), Samples(image));
+        Assert.Equal([Note], notes);
+    }
+
+    [Theory]
+    [MemberData(nameof(Outputs))]
+    public void The_backend_renders_an_sdr_profile_as_finished_samples(int bitDepth, RgbColorSpace space)
+    {
+        var n = DngDevelop.Prepare(new MemoryStream(SyntheticDng.LinearRaw(2, 1, [100, 2000, 30000, 65535, 40000, 5000])));
+        var backend = new FakeBackend();
+
+        DngDevelop.Render(n, DevelopSettings.Empty, DngDecodeOptions.Default, backend, Assert.Fail, bitDepth, space);
+
+        Assert.Equal([bitDepth == 8 && !DngDevelop.HasOwnCurve(space) ? "RenderRgb8" : "RenderRgb16"], backend.Calls);
+    }
+
+    [Theory]
+    [InlineData("declined", null)]
+    [InlineData("broken", "Fake render failed, using the CPU: driver fault")]
+    [InlineData("refused", "Fake render skipped, using the CPU: too large")]
+    public void Without_the_backend_the_cpu_gives_the_same_picture(string kind, string? fallback)
+    {
+        Exception? failure = kind switch
+        {
+            "broken" => new InvalidOperationException("driver fault"),
+            "refused" => new NotSupportedException("too large"),
+            _ => null,
+        };
+        byte[] file = Greys(RampTo(4));
+        foreach (var (bitDepth, space) in new[] { (8, RgbColorSpace.Srgb), (16, RgbColorSpace.Srgb), (8, RgbColorSpace.AdobeRgb) })
+        {
+            var backend = new FakeBackend(accepts: failure is not null, failure);
+            var notes = new List<string>();
+            var context = new DecodeContext(Path.Combine("no-such-folder", "a.dng"), bitDepth) { ColorSpace = space };
+
+            var image = new DngImageDecoder(backend, notes.Add).Decode(new MemoryStream(file), context);
+
+            Assert.Equal(failure is null ? [] : ["RenderLinear"], backend.Calls);
+            Assert.Equal(Samples(Render(Prepare(file), bitDepth, space)), Samples(image));
+            string[] expected = fallback is null ? [Note] : [Note, fallback];
+            Assert.Equal(expected.Select(note => "Dng decoder: a.dng: " + note), notes);
+        }
+    }
+
+    // RenderLinear leaves the mask out, so a masked picture shows that it is applied to the backend's image too.
+    [Fact]
+    public void The_transparency_mask_is_applied_to_the_image_of_the_backend()
+    {
+        var n = Prepare(Greys(1, 1, 4));
+        var mask = new SimpleImage(n.Stage3.Bounds, 1, PixelType.UInt8);
+        new byte[] { 0, 255, 255 }.CopyTo(mask.Buffer.AsTypedSpan<byte>());
+        n = PreparedNegatives.WithMask(n, mask);
+        DecodedImage OnBackend(int bitDepth)
+        {
+            var grey = new SimpleImage(n.Stage3.Bounds, 3, PixelType.Float32);
+            grey.Buffer.AsTypedSpan<float>().Fill(0.18f);
+            return DngDevelop.Render(n, DevelopSettings.Empty, DngDecodeOptions.Default, new FakeBackend(linear: grey), _ => { }, bitDepth);
+        }
+
+        Assert.Equal([255, 255, 255, 118, 118, 118, 118, 118, 118], OnBackend(8).Pixels);
+        Assert.All(OnBackend(16).Pixels16[..3], v => Assert.Equal(65535, v));
+        Assert.All(OnBackend(16).Pixels16[3..], v => Assert.InRange(v / 257.0, 117.5, 118.5));
     }
 
     private static List<string> DevelopNotes(DevelopSettings settings, params (string Name, string Value)[] overrides)

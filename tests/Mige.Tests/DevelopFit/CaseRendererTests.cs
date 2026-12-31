@@ -22,7 +22,7 @@ public sealed class CaseRendererTests
     {
         public int Renders;
         public string Name => "Fake";
-        public bool CanRender(PreparedNegative n, RenderSettings s) => !DngRenderer.IsHdrOutput(n, s);
+        public bool CanRender(PreparedNegative n, RenderSettings s) => true;
 
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s)
         {
@@ -33,7 +33,11 @@ public sealed class CaseRendererTests
         // DevelopFit renders at 8 bits.
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered at 16 bits");
 
-        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered as linear");
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s)
+        {
+            Renders++;
+            return n.Stage3.Bounds.W <= fits ? new SimpleImage(n.Stage3.Bounds, 3, PixelType.Float32) : throw failure();
+        }
 
         public GpuDngRenderBackend Backend() => new(() => new GpuSession(this, "Fake: device", "Fake device", () => { }), null);
     }
@@ -83,15 +87,18 @@ public sealed class CaseRendererTests
     }
 
     [Fact]
-    public void An_hdr_case_is_not_reported()
+    public void An_hdr_case_is_reported_only_when_the_gpu_did_not_render_it()
     {
-        // The GPU takes no HDR output of any size, so nothing fell back.
-        using var gpu = new Device(fits: 10, OutOfMemory).Backend();
+        var device = new Device(fits: 10, OutOfMemory);
+        using var gpu = device.Backend();
         var renderer = new CaseRenderer(gpu, _error);
+        var hdr = new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange };
         Render(renderer, "failed", Negative(20));
-        Render(renderer, "hdr", Negative(20, new DngCameraProfile { DynamicRange = ProfileDynamicRange.HighDynamicRange }));
+        Render(renderer, "hdr skipped", Negative(20, hdr));
+        Render(renderer, "hdr small", Negative(10, hdr));
 
-        Assert.Equal(["failed"], Reported());
+        Assert.Equal(["failed", "hdr skipped"], Reported());
+        Assert.Equal(2, device.Renders); // "failed" and "hdr small"
     }
 
     [Fact]

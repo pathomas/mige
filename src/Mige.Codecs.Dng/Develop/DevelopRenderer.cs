@@ -70,8 +70,8 @@ public static class DevelopRenderer
         // values). The --linear-negative-exposure switch keeps the whole of it in the linear mode, and so does a
         // Stage 3 that is not Float32, which Prepare never gives.
         // So does an HDR (overrange) profile: dngSharp's render recovers highlights only in the SDR native order
-        // without overrange (Stage3Renderer: recoverHighlights && native && !overrange; the GPU declines HDR
-        // profiles), and both backends always render in the native order, so overrange (IsHdrOutput, the same
+        // without overrange (Stage3Renderer: recoverHighlights && native && !overrange; the GPU does the
+        // same), and both backends always render in the native order, so overrange (IsHdrOutput, the same
         // profile test BuildInputs makes) is the one case where neither share 0 nor share 1 recovers. The gain path's
         // rebuild below would then make the split leave the range the two ends span. Profile overrides are copies of
         // the camera profile and keep its dynamic range.

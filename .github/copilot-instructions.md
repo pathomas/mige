@@ -86,8 +86,10 @@ checked on 5 samples within 2 codes, and at 16 bits on 7 within 16 codes of
 65535. With no `--gpu` option Mige renders on the GPU when one is available
 (default `auto`), falling back to the CPU. 16-bit renders (`--bit-depth 16`)
 do the same through `RenderRgb16`, never through 8 bits. A file with an HDR
-profile is always rendered on the CPU with `RenderLinear`, rolled off
-(`HdrRollOff`) and then quantised, because `RenderRgb8/16` give linear light for it.
+profile is rendered with `RenderLinear`, on either too, rolled off (`HdrRollOff`)
+and then quantised, both on the CPU and outside the backend's lock, because
+`RenderRgb8/16` give linear light for it, clipped at white
+(`DngDevelop.Render8`/`Render16`; `GpuHdrParityTests` compares the devices).
 
 The GPU backend (`GpuDngRenderBackend`) is optional and must never make a
 conversion fail: no device, a declined file (`CanRender` false) or a GPU

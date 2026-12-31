@@ -750,8 +750,9 @@ internal static class Program
         Console.Error.WriteLine("                   benchmark.");
         Console.Error.WriteLine("  --gpu <mode>     where DNG colour rendering runs: auto (default; CUDA,");
         Console.Error.WriteLine("                   then OpenCL, else CPU), cuda, opencl, or off (CPU only).");
-        Console.Error.WriteLine("                   Files the GPU cannot render (e.g. HDR profiles) or that");
-        Console.Error.WriteLine("                   fail on it (e.g. out of device memory) use the CPU.");
+        Console.Error.WriteLine("                   Files the GPU cannot render (e.g. a profile with sRGB-encoded");
+        Console.Error.WriteLine("                   tables) or that fail on it (e.g. out of device memory)");
+        Console.Error.WriteLine("                   use the CPU.");
         Console.Error.WriteLine("  --xmp-develop    apply the Camera Raw settings Mige supports (exposure, look,");
         Console.Error.WriteLine("                   straight crop) from the sidecar <name>.xmp or the DNG's XMP;");
         Console.Error.WriteLine("                   settings it cannot apply yet are reported as a note.");

@@ -47,7 +47,7 @@ internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
     /// <summary>The GPU backend for one render, remembering why the CPU had to take over.</summary>
     private sealed class WatchedBackend(GpuDngRenderBackend gpu) : IRenderBackend
     {
-        /// <summary>Null when the GPU rendered, or never takes such a render (no device, or an HDR profile).</summary>
+        /// <summary>Null when the GPU rendered, or never takes such a render (no device, or an sRGB-encoded profile table).</summary>
         public string? FallbackReason { get; private set; }
 
         public string Name => gpu.Name;
@@ -58,7 +58,7 @@ internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
             // The backend explains this in one general note, not for each render. A case over the limit is always
             // reported as skipped for memory, also when the device would never take it for another reason (an
             // sRGB-encoded look or HueSatMap table): the backend checks the limit first and does not say which.
-            if (!DngRenderer.IsHdrOutput(n, s) && gpu.IsOverMemoryLimit(n, s))
+            if (gpu.IsOverMemoryLimit(n, s))
             {
                 FallbackReason = "not tried, since a render that needed no more device memory ran out of it";
             }
@@ -68,7 +68,7 @@ internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
 
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => Watch(() => gpu.RenderRgb8(n, s));
 
-        // Cases render at 8 bits; the interface asks for this one.
+        // Cases render at 8 bits, those with an HDR profile from linear light; the interface asks for this one.
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => Watch(() => gpu.RenderRgb16(n, s));
 
         public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => Watch(() => gpu.RenderLinear(n, s));
