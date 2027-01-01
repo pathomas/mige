@@ -152,7 +152,7 @@ The single file's hashes also match (`b618f5d12ac8`, `e66127f422c9`), and the co
 - 16-bit batches of files larger than 24 MP (`--bit-depth 16`); those of 24 MP are measured, see above.
 - Batches of 61.6 MP files at 16 bits or rendered on the CPU, and machines with less memory: a batch of large files
   peaks higher with two at once (`--jobs 1` converts one at a time again).
-- Batches rendered on the CPU at 8 bits, and those of files the GPU declines, such as ones with an HDR profile. At 16
-  bits with `--gpu off` they are measured, see above.
+- Batches rendered on the CPU at 8 bits, and those of files the GPU declines, such as ones with sRGB-encoded profile
+  tables. At 16 bits with `--gpu off` they are measured, see above.
 - Batches of other inputs, and of `jpegli`. Batches of 4 files to `avif` and `jxl`, with two encoder processes at once,
   ran without errors at 16 bits; the encoders' memory was not measured.

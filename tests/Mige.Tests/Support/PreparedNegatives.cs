@@ -8,9 +8,10 @@ public static class PreparedNegatives
 {
     /// <summary>
     /// A copy of <paramref name="n"/> with <paramref name="profile"/> as its camera profile (the fields
-    /// <see cref="PreparedNegative.WithStage3"/> copies).
+    /// <see cref="PreparedNegative.WithStage3"/> copies), and with <paramref name="semanticMasks"/> if given.
     /// </summary>
-    public static PreparedNegative WithProfile(PreparedNegative n, DngCameraProfile? profile, bool? outputReferred = null) => new()
+    public static PreparedNegative WithProfile(
+        PreparedNegative n, DngCameraProfile? profile, bool? outputReferred = null, IReadOnlyList<SemanticMask>? semanticMasks = null) => new()
     {
         Stage3 = n.Stage3,
         Mask = n.Mask,
@@ -24,7 +25,7 @@ public static class PreparedNegatives
         CropOffsetY = n.CropOffsetY,
         Stage3OriginX = n.Stage3OriginX,
         Stage3OriginY = n.Stage3OriginY,
-        SemanticMasks = n.SemanticMasks,
+        SemanticMasks = semanticMasks ?? n.SemanticMasks,
         SemanticMaskWarning = n.SemanticMaskWarning,
         XmpExposure2012 = n.XmpExposure2012,
         Xmp = n.Xmp,
