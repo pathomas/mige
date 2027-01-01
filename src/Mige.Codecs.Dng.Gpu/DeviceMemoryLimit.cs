@@ -19,7 +19,7 @@ internal sealed class DeviceMemoryLimit
     public void RecordFailure(long bytes) => SmallestFailure = Math.Min(bytes, SmallestFailure ?? long.MaxValue);
 
     /// <summary>
-    /// The device memory dngSharp's <c>GpuRenderPipeline.Render</c> holds at once for this render. It uploads
+    /// The device memory dngSharp's <c>GpuRenderPipeline.RenderWithBounds</c> holds at once for this render. It uploads
     /// Stage 3 and allocates the result, each a float per plane and pixel (24 bytes a pixel together), and
     /// uploads one float per pixel of the uncropped frame for every masked RGB table that has its semantic mask.
     /// So the pixel count alone does not order renders: a file with masks needs more than one of the same size

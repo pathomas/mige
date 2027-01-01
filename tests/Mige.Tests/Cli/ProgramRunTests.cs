@@ -1,3 +1,4 @@
+using DngSharp.Dng.Sdk.Imaging;
 using System.Collections.Concurrent;
 using System.Reflection;
 using DngSharp.Dng.Sdk.Render;
@@ -151,6 +152,8 @@ public sealed class ProgramRunTests : IDisposable
             Renders16++;
             return DngRenderer.RenderRgb16(n, s);
         }
+
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => DngRenderer.RenderLinear(n, s);
     }
 
     private Decoder Use(int depth = 16, int meet = 1, RgbColorSpace? space = null)

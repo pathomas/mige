@@ -51,14 +51,11 @@ Requirements:
   runtime DLLs that mige and the tools need.
 - **Linux x64 with glibc 2.39 or later** (the archive is built on Ubuntu
   24.04), with the fontconfig and ICU libraries, which desktop distributions
-  usually have. JPEG XL compressed DNGs also need libjxl 0.11 and Brotli
-  installed on the system, because the archive holds only part of libjxl.
-  Ubuntu 24.04 packages an older libjxl, so such DNGs do not decode there.
+  usually have.
 - **macOS 14 or later on Apple silicon.** macOS quarantines a downloaded
   archive; remove the mark from the unpacked folder with
-  `xattr -dr com.apple.quarantine <folder>`. JPEG XL compressed DNGs may not
-  decode: the libjxl in the archive needs a newer macOS and libraries that are
-  not in it.
+  `xattr -dr com.apple.quarantine <folder>`. Reading JPEG XL compressed DNGs is
+  not tested on macOS.
 
 ### The bundled tools
 
@@ -165,7 +162,7 @@ tables, gain map, RGB tables; GPU when available, else
 asked for) → `ImageTurn` (Mige's own, upright for
 the Orientation tag or its XMP fallback).
 
-The pinned dngSharp 0.2.3 supports bilinear demosaic for Bayer CFA patterns
+The pinned dngSharp 0.2.5 supports bilinear demosaic for Bayer CFA patterns
 only. It does not read `ExtraCameraProfiles`, including their per-profile gain
 maps; the default IFD 0 profile can still supply a gain map. The original
 out-of-gamut clipping report was improved upstream and a saturated-red
@@ -205,8 +202,9 @@ at most once per file.
 no DNGs never start ILGPU; it shares one device and pipeline and serializes
 renders (batch workers keep decoding and encoding on the CPU meanwhile). It
 uses hardware devices only (CUDA, then OpenCL). The decoder renders on the
-CPU when there is no device, when dngSharp's GPU backend declines the file
-(HDR profiles, sRGB-encoded HueSatMaps or look tables), or when a GPU render
+CPU when there is no device, when the file has an HDR profile (Mige does not
+send these to the GPU yet), when dngSharp's GPU backend declines the file
+(sRGB-encoded HueSatMaps or look tables), or when a GPU render
 fails (e.g. out of device memory). After an out-of-memory failure, files whose
 render needs at least as much device memory go straight to the CPU for the
 rest of the run and smaller ones still use the GPU. A note says so at the first

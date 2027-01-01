@@ -1,6 +1,7 @@
 using DngSharp.Dng.Sdk.Container;
 using DngSharp.Dng.Sdk.Imaging.Profile;
 using DngSharp.Dng.Sdk.IO;
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
@@ -183,6 +184,7 @@ public sealed class DevelopDecodeTests : IDisposable
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("out of memory");
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("out of memory");
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("out of memory");
     }
 
     [GoldenFact]

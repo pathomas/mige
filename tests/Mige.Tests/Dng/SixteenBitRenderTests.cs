@@ -211,6 +211,8 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
             Depths.Add(16);
             return samples ?? throw toThrow!;
         }
+
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered as linear");
     }
 
     private static DecodedImage Decode(DngImageDecoder decoder, string name, int bitDepth, ushort orientation = 1) =>
@@ -281,6 +283,8 @@ public class SixteenBitRenderTests(ITestOutputHelper output)
         }
 
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered at 16 bits");
+
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("rendered as linear");
     }
 
     [Fact]

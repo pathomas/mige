@@ -152,6 +152,7 @@ public class HdrProfileTests(ITestOutputHelper output)
         public bool CanRender(PreparedNegative n, RenderSettings s) => true;
         public byte[] RenderRgb8(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("asked");
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("asked");
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => throw new InvalidOperationException("asked");
     }
 
     // A backend gives finished samples, where everything above white is lost.

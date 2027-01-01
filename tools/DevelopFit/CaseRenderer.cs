@@ -1,3 +1,4 @@
+using DngSharp.Dng.Sdk.Imaging;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
@@ -70,7 +71,9 @@ internal sealed class CaseRenderer(GpuDngRenderBackend? gpu, TextWriter error)
         // Cases render at 8 bits; the interface asks for this one.
         public ushort[] RenderRgb16(PreparedNegative n, RenderSettings s) => Watch(() => gpu.RenderRgb16(n, s));
 
-        private T[] Watch<T>(Func<T[]> render)
+        public SimpleImage RenderLinear(PreparedNegative n, RenderSettings s) => Watch(() => gpu.RenderLinear(n, s));
+
+        private T Watch<T>(Func<T> render)
         {
             try
             {

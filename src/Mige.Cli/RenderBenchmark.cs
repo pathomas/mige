@@ -128,13 +128,15 @@ internal static class RenderBenchmark
         if (gpu is null) return (null, "GPU off");
         try
         {
+            // DngDevelop keeps HDR output off the backend, so no time is taken for it, although the backend accepts it.
+            bool hdr = DngRenderer.IsHdrOutput(negative, settings);
             // The conversions ran first, so a file too large for the device has usually failed on it already.
-            if (gpu is GpuDngRenderBackend limited && !DngRenderer.IsHdrOutput(negative, settings) && limited.IsOverMemoryLimit(negative, settings))
+            if (!hdr && gpu is GpuDngRenderBackend limited && limited.IsOverMemoryLimit(negative, settings))
                 return (null, OutOfMemory);
-            if (gpu.CanRender(negative, settings)) return (MedianTime(() => Render(negative, settings, gpu, bitDepth, space), warmUp), null);
+            if (!hdr && gpu.CanRender(negative, settings)) return (MedianTime(() => Render(negative, settings, gpu, bitDepth, space), warmUp), null);
 
             if (gpu is GpuDngRenderBackend { IsAvailable: false }) return (null, "no device");
-            return (null, DngRenderer.IsHdrOutput(negative, settings) ? "HDR profile" : "declined");
+            return (null, hdr ? "HDR profile" : "declined");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
