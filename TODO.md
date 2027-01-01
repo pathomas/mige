@@ -228,6 +228,9 @@ items), which the 266-file reference set does not have.
   Posted as https://github.com/pathomas/dngSharp/issues/25 (white balance) and
   https://github.com/pathomas/dngSharp/issues/26 (sliders); texts in
   `docs/upstream/2026-12-30-dngsharp-*.md`.
+- [x] White balance through dngSharp 0.2.5's `RenderSettings.WhiteXy` instead of gains on Stage 3. The colour
+  matrices and the HueSatMap now follow the new white, and the Stage 3 copy (12 bytes a pixel) is gone. Every render
+  with a white balance other than As Shot changes. The preset values are still not fitted.
 - [ ] Offer the audit's render speed-ups to dngSharp: [#27](https://github.com/pathomas/mige/issues/27)
 - [x] **dngSharp issue:** a 16-bit render through `IRenderBackend` and its GPU
   backend, and a parallel `Quantize16`. Posted as
@@ -317,7 +320,7 @@ ignore").
 |---|---|---|---|
 | Exposure2012 | `RenderSettings` (+ Stage 3 gain) | yes | negative split: a 0.65 linear Stage 3 gain plus a native remainder (M11 Part D) |
 | Look / profile, Look `Amount` | `RenderSettings` | yes | done (M5) |
-| Temperature, Tint, `WhiteBalance` presets | Stage 3 gains | yes | applied (M7); presets not fitted |
+| Temperature, Tint, `WhiteBalance` presets | `RenderSettings` (the render's white) | yes | applied (M7); presets not fitted |
 | Contrast, Highlights, Shadows, Whites, Blacks (2012) | profile tone curve | yes | fitted (M4, M11) |
 | Local Highlights/Shadows | post step | no | fitted (M9, M23: `Local.ToneBlend` 0.73954) |
 | Point and parametric tone curves, per channel | tone curve / post step | partly | applied (M8), not fitted |

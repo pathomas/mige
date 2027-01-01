@@ -96,7 +96,7 @@ public class NegativeExposureShareTests
         Assert.False(plan.Settings.LinearNegativeExposure);
         Assert.True(plan.Settings.RecoverHighlights);
         // The linear share is a uniform gain of 2^(0.25 * -2) on Stage 3.
-        AssertGained(N.Stage3, plan.Negative.Stage3, Math.Pow(2, -0.5), Snapshot(N.Stage3));
+        AssertGained(N.Stage3, plan.Negative.Stage3, Math.Pow(2, -0.5));
         Assert.Same(N.Stage3, DevelopRenderer.Plan(N, DevelopSettings.Empty, options with { Exposure = 1 }).Negative.Stage3);
         // The --linear-negative-exposure switch keeps the whole exposure in dngSharp's linear mode.
         var forced = DevelopRenderer.Plan(N, DevelopSettings.Empty, options with { LinearNegativeExposure = true });
@@ -124,22 +124,22 @@ public class NegativeExposureShareTests
     }
 
     [GoldenFact]
-    public void The_gain_goes_onto_the_white_balanced_copy_and_leaves_the_input_alone()
+    public void With_a_white_balance_the_gain_goes_onto_a_copy_and_leaves_the_input_alone()
     {
         float[] before = Snapshot(N.Stage3);
-        var balanced = PlanOf(N, Options(-2, 1, ("WhiteBalance", "Daylight"))).Negative.Stage3;
-        var plan = PlanOf(N, Options(-2, 0.5, ("WhiteBalance", "Daylight")));
-        Assert.NotSame(N.Stage3, balanced);
+        var plan = PlanOf(N, Options(-2, 0.5, ("WhiteBalance", "Tungsten")));
+        Assert.NotNull(plan.Settings.WhiteXy);
+        Assert.Same(N, PlanOf(N, Options(-2, 1, ("WhiteBalance", "Tungsten"))).Negative);
         Assert.NotSame(N.Stage3, plan.Negative.Stage3);
         Assert.Equal(before, Snapshot(N.Stage3));
 
-        // Away from the clip, the plan's Stage 3 is the white-balanced one times 2^(0.5 * -2).
-        AssertGained(balanced, plan.Negative.Stage3, 0.5, before);
+        // Away from the clip, the plan's Stage 3 is the file's times 2^(0.5 * -2): the white balance is not in it.
+        AssertGained(N.Stage3, plan.Negative.Stage3, 0.5);
     }
 
-    // Away from the clip (every plane of the unbalanced pixel below 0.8), scaled is gain times source plus one small
+    // Away from the clip (every plane of the source pixel below 0.8), scaled is gain times source plus one small
     // positive offset per plane: the black-point compensation.
-    private static void AssertGained(SimpleImage source, SimpleImage scaled, double gain, float[] unbalanced)
+    private static void AssertGained(SimpleImage source, SimpleImage scaled, double gain)
     {
         var a = Snapshot(source);
         var b = Snapshot(scaled);
@@ -150,7 +150,7 @@ public class NegativeExposureShareTests
         for (int col = (int)bounds.L; col < (int)bounds.R; col += 5)
         {
             int[] at = [At(source, row, col, 0), At(source, row, col, 1), At(source, row, col, 2)];
-            if (at.Any(i => unbalanced[i] >= 0.8f)) continue;
+            if (at.Any(i => a[i] >= 0.8f)) continue;
             for (int plane = 0; plane < 3; plane++) offsets[plane].Add(b[at[plane]] - gain * a[at[plane]]);
         }
 

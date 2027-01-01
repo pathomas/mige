@@ -142,8 +142,8 @@ It plugs into one of four places, the first three of which run on both backends:
    develop render a negative exposure (`--exposure` plus `Exposure2012`) is
    split, with highlight recovery (`RecoverHighlights`) on: the share
    `Tone.NegativeExposureLinearShare` (default 0.65, fitted on the reference
-   set in M11 Part D) is a uniform Stage 3 gain (with the white-balance gains,
-   after a highlight rebuild and with a black-point offset) and the rest a
+   set in M11 Part D) is a uniform Stage 3 gain (on a copy, after a highlight
+   rebuild and with a black-point offset, both for the render's white) and the rest a
    native render exposure, `LinearNegativeExposure` off. At share 1, with
    `--linear-negative-exposure`, or with an HDR (overrange) profile, where
    dngSharp's render does not recover highlights, the whole exposure renders
@@ -161,11 +161,13 @@ It plugs into one of four places, the first three of which run on both backends:
    Saturation and Vibrance, then `HslAdjust` is HSL, then `GrayscaleMix` is
    grayscale and the B&W mix, the last edit, which skips HSL; `HueBands` is the
    shared eight-band hue model).
-3. Stage 3 gains on the prepared negative: white balance
+3. The render's white, `RenderSettings.WhiteXy`: white balance
    (`Develop/Balance`: `WhiteBalanceResolver` turns the settings into a target
-   white or a "not applied" note, `WhiteBalanceGains.For` into red/blue gains and
-   `WhiteBalanceGains.Apply` into a new Stage 3, with the same bits as dngSharp's
-   `ProfileEdits.ApplyGains`; applied after every profile override). `--set Temperature`/`Tint` without
+   white or a "not applied" note; resolved after every profile override). The
+   colour matrices, the HueSatMap and the camera white follow it, so anything in
+   `Plan` that needs one of them must pass `WhiteXy` on, and Stage 3 is not
+   touched. dngSharp ignores an invalid white without a word, so every target must
+   be a valid one. `--set Temperature`/`Tint` without
    `WhiteBalance` implies Custom. Preset values are `DevelopTuning` entries.
 4. Post-render pixel steps (`IPostRenderStep`): crop (with its angle), the
    per-channel point curves (`ChannelCurveStep`, position 2), spatial filters

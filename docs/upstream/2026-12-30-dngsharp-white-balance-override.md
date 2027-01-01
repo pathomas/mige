@@ -3,7 +3,8 @@
 Draft issue for dngSharp, for Mige's [#26](https://github.com/pathomas/mige/issues/26). Found by reading the
 source of 0.2.3; the change below has not been built or measured.
 
-**Status:** posted 2026-12-31 as https://github.com/pathomas/dngSharp/issues/25.
+**Status:** posted 2026-12-31 as https://github.com/pathomas/dngSharp/issues/25. Released in 0.2.5 as
+`RenderSettings.WhiteXy`, and used by Mige.
 
 **Version:** DngSharp.Dng.Sdk and DngSharp.Dng.Sdk.Gpu 0.2.3
 

@@ -930,8 +930,10 @@ it holds. In detail:
   0 turns a step off. A value that is out of range or not a number, or a noise radius that
   rounds to 0 pixels on a small image, is named in a `sharpening: ...` or
   `colour noise reduction: ...` note.
-  Also white balance (`WhiteBalance`, `Temperature`, `Tint`), as red and blue
-  camera gains before the colour render, on both GPU and CPU. `As Shot`, or no
+  Also white balance (`WhiteBalance`, `Temperature`, `Tint`), as the white of
+  the colour render, on both GPU and CPU: the colour matrices and the profile's
+  hue/saturation map are blended for it, as for a file shot in that light.
+  `As Shot`, or no
   `WhiteBalance`, leaves the file as it is. The presets `Daylight`, `Cloudy`,
   `Shade`, `Tungsten`, `Fluorescent` and `Flash` (names matched in any case)
   are applied, not yet fitted to Camera Raw; `Temperature` and `Tint` stored
@@ -944,10 +946,6 @@ it holds. In detail:
   file (where Camera Raw's sliders are relative), an HDR camera profile, a
   file without a camera colour matrix or without three camera colours, a
   stored value that is not a number, and a value outside the range.
-  Known limitation: the gains re-balance the camera values, but the colour
-  matrix and the profile's hue/saturation map stay interpolated for the
-  as-shot white. With dual- or triple-illuminant profiles, a large move (for
-  example tungsten to daylight) keeps the as-shot blend.
   Also the effects and local adjustments of M9, each **applied, not yet
   fitted** to Camera Raw (their coefficients are best guesses; see
   `docs/develop-baseline-2026-12.md`):

@@ -1,4 +1,5 @@
 using System.Globalization;
+using DngSharp.Dng.Sdk.Color;
 using DngSharp.Dng.Sdk.Render;
 using Mige.Codecs.Dng;
 using Mige.Codecs.Dng.Develop;
@@ -60,6 +61,7 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
         var plan = Plan(Settings(("WhiteBalance", asShot), ("Temperature", "5200"), ("Tint", "3")));
 
         Assert.Same(N, plan.Negative);
+        Assert.Null(plan.Settings.WhiteXy);
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Notes);
     }
@@ -70,28 +72,20 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
         var plan = Plan(DevelopSettings.Empty);
 
         Assert.Same(N, plan.Negative);
+        Assert.Null(plan.Settings.WhiteXy);
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Notes);
     }
 
     [GoldenFact]
-    public void Custom_applies_gains_and_is_not_reported()
+    public void Custom_sets_the_white_and_is_not_reported()
     {
         var plan = Plan(Custom("4000", "10"));
 
-        Assert.NotSame(N, plan.Negative);
+        Assert.Equal(new DngTemperature(4000, 10).GetXy(), plan.Settings.WhiteXy);
+        Assert.Same(N, plan.Negative);
         Assert.Empty(plan.Unapplied);
         Assert.Empty(plan.Notes);
-    }
-
-    [GoldenFact]
-    public void The_source_negative_is_not_changed()
-    {
-        byte[] before = N.Stage3.Buffer.AsByteSpan().ToArray();
-
-        Plan(Custom("4000", "0"));
-
-        Assert.Equal(before, N.Stage3.Buffer.AsByteSpan().ToArray());
     }
 
     [GoldenTheory]
@@ -145,7 +139,7 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
     [GoldenFact]
     public void Set_temperature_implies_custom_and_is_not_reported()
     {
-        string tint = WhiteBalanceGains.AsShot(N.Profile!, N.Shared).Tint.ToString("R", CultureInfo.InvariantCulture);
+        string tint = WhiteBalanceResolver.AsShotTemperature(N.Profile!, N.Shared).Tint.ToString("R", CultureInfo.InvariantCulture);
         var notes = new List<string>();
 
         var overridden = Decode(Sidecar("""crs:WhiteBalance="As Shot" """), Map(("Temperature", "4500")), notes);
@@ -279,7 +273,7 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
     [GpuTheory]
     [InlineData("21_orientation_6")]
     [InlineData("16_synthetic_rgbtables_background")]
-    public void Gpu_renders_the_gains_like_the_cpu(string sample)
+    public void Gpu_renders_the_white_like_the_cpu(string sample)
     {
         const string Attributes = """crs:WhiteBalance="Custom" crs:Temperature="3500" crs:Tint="+15" """;
         string path = Sidecar(Attributes, sample);
@@ -290,7 +284,7 @@ public sealed class WhiteBalanceDevelopTests : IDisposable
         var plan = DevelopRenderer.Plan(prepared, DevelopSettings.Parse(File.ReadAllBytes(Path.ChangeExtension(path, ".xmp"))), options);
         using var gpu = new GpuDngRenderBackend();
         Assert.True(gpu.IsAvailable, "GPU backend reports no device");
-        Assert.NotSame(prepared, plan.Negative);
+        Assert.NotNull(plan.Settings.WhiteXy);
         Assert.True(gpu.CanRender(plan.Negative, plan.Settings), "GPU backend declines the white-balance plan");
 
         var notes = new List<string>();
