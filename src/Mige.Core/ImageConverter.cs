@@ -1,5 +1,13 @@
 namespace Mige.Core;
 
+/// <summary>Metadata for a completed single-image conversion.</summary>
+public sealed record ConversionMetadata(
+    int Width,
+    int Height,
+    int BitDepth,
+    RgbColorSpace ColorSpace,
+    IReadOnlyList<string> Paths);
+
 /// <summary>
 /// Orchestrates an end-to-end format conversion: pick a decoder for the
 /// input, decode it, pick an encoder for the requested output format, encode,
@@ -46,6 +54,16 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
     public int Convert(
         string inputPath, string outputPath, string? format = null, EncodeOptions? options = null, Action<string>? diagnostics = null)
     {
+        return ConvertWithMetadata(inputPath, outputPath, format, options, diagnostics).BitDepth;
+    }
+
+    /// <summary>
+    /// Converts one image and returns the decoded dimensions and colour space in addition to the written depth.
+    /// This is the metadata form used by JSON/process hosts.
+    /// </summary>
+    public ConversionMetadata ConvertWithMetadata(
+        string inputPath, string outputPath, string? format = null, EncodeOptions? options = null, Action<string>? diagnostics = null)
+    {
         options ??= new EncodeOptions();
         var (decoder, encoder) = Resolve(inputPath, outputPath, format, options);
 
@@ -59,7 +77,12 @@ public sealed class ImageConverter(DecoderRegistry decoders, EncoderRegistry enc
         if (decoded.BitDepth < options.BitDepth) diagnostics?.Invoke(DepthNote(inputPath));
         if (IsInUnnotedSpace(decoded, options)) diagnostics?.Invoke(SpaceNote(inputPath, options, [decoded.ColorSpace], 1));
 
-        return Math.Min(decoded.BitDepth, encoder.MaxBitDepth);
+        return new ConversionMetadata(
+            decoded.Width,
+            decoded.Height,
+            Math.Min(decoded.BitDepth, encoder.MaxBitDepth),
+            decoded.ColorSpace,
+            [outputPath]);
     }
 
     /// <summary>

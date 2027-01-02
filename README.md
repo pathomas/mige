@@ -661,8 +661,40 @@ mige <input-glob> [output-dir] --format <fmt> [--jobs <n>] [--bit-depth 8|16]
      [--color-space <space>] [--all-images] [--gpu <mode>] [render options]
 mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]
      [--color-space <space>] [--gpu <mode>] [render options]
+mige serve [--jobs <n>] [--gpu <mode>] [render options]
 mige --version
 ```
+
+#### JSONL server mode
+
+`mige serve` keeps the process and its registered codecs, GPU, profile caches,
+and conversion registries open. It reads one JSON object per line from standard
+input and writes one JSON object per line to standard output. The first line
+reports `protocol: 1`, `ready: true`, and the mige version.
+
+```json
+{"id":1,"command":"convert","input":"photo.dng","output":"photo.png","options":{"bitDepth":8,"colorSpace":"srgb","xmpDevelop":true}}
+{"id":1,"ok":true,"width":6000,"height":4000,"bitDepth":8,"colorSpace":"srgb","paths":["photo.png"],"notes":[]}
+{"id":2,"command":"ping"}
+{"id":2,"ok":true}
+{"id":3,"command":"shutdown"}
+{"id":3,"ok":true,"shutdown":true}
+```
+
+Convert options are per request: `format`, `bitDepth`, `colorSpace`, `allImages`,
+`quality`, `lossless`, `xmpDevelop`, `exposure`, `recoverHighlights`,
+`linearNegativeExposure`, `set`, and `lookDirs`. `set` is an array of
+`Name=value` strings or an object keyed by setting name. `--jobs <n>` is the
+startup-wide limit for simultaneous conversions.
+
+Every answer preserves the request `id`. Failures use `ok: false` plus a fixed
+`error` code such as `invalid-json`, `invalid-request`, `unknown-command`,
+`file-not-found`, `unknown-format`, `damaged-file`, `tool-not-available`,
+`out-of-memory`, `time-limit`, `cancelled`, `io-error`, or `internal-error`.
+`cancel` accepts the active conversion id, and `shutdown` stops the line loop
+after cancelling active work. Closing standard input performs the same shutdown.
+Diagnostic text and child-process output remain on standard error; standard
+output contains protocol objects only.
 
 Registers the built-in decoders (TIFF, DNG, LibRaw, HEIF, and the common formats
 of SkiaSharp) and the JPEG/PNG/WebP/TIFF/jpegli/AVIF/JPEG XL encoders into the default (process-wide) registries at startup,

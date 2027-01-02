@@ -41,6 +41,46 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0 && string.Equals(args[0], "serve", StringComparison.OrdinalIgnoreCase))
+        {
+            string[] serveArgs = args[1..];
+            if (!JobsOption.TryExtract(ref serveArgs, out int? serveJobs, out string? serveJobsError))
+            {
+                Console.Error.WriteLine($"error: {serveJobsError}");
+                PrintUsage();
+                return 2;
+            }
+            if (!GpuOption.TryExtract(ref serveArgs, out GpuBackend? serveGpuBackend, out string? serveGpuError))
+            {
+                Console.Error.WriteLine($"error: {serveGpuError}");
+                PrintUsage();
+                return 2;
+            }
+            if (!RenderOptions.TryExtract(ref serveArgs, out DngDecodeOptions startupDngOptions, out string? serveRenderError))
+            {
+                Console.Error.WriteLine($"error: {serveRenderError}");
+                PrintUsage();
+                return 2;
+            }
+            if (serveArgs.Length > 0)
+            {
+                Console.Error.WriteLine($"error: unknown serve argument '{serveArgs[0]}'");
+                PrintUsage();
+                return 2;
+            }
+
+            using GpuDngRenderBackend? serveGpu = serveGpuBackend is { } serveBackend
+                ? new GpuDngRenderBackend(serveBackend, WriteNote)
+                : null;
+            RegisterBuiltIns(DecoderRegistry.Default, EncoderRegistry.Default, serveGpu, startupDngOptions);
+            var server = new ServeServer(
+                DecoderRegistry.Default,
+                EncoderRegistry.Default,
+                serveGpu,
+                startupDngOptions);
+            return await server.RunAsync(serveJobs ?? 1);
+        }
+
         if (!GpuOption.TryExtract(ref args, out GpuBackend? gpuBackend, out string? gpuError))
         {
             Console.Error.WriteLine($"error: {gpuError}");
@@ -69,6 +109,23 @@ internal static class Program
     internal static async Task<int> RunAsync(
         string[] args, DecoderRegistry decoders, EncoderRegistry encoders, TimeSpan? renderWarmUp = null)
     {
+        if (args.Length > 0 && string.Equals(args[0], "serve", StringComparison.OrdinalIgnoreCase))
+        {
+            string[] serveArgs = args[1..];
+            if (!JobsOption.TryExtract(ref serveArgs, out int? serveJobs, out string? serveJobsError))
+            {
+                Console.Error.WriteLine($"error: {serveJobsError}");
+                return 2;
+            }
+            if (serveArgs.Length > 0)
+            {
+                Console.Error.WriteLine($"error: unknown serve argument '{serveArgs[0]}'");
+                return 2;
+            }
+            var server = new ServeServer(decoders, encoders);
+            return await server.RunAsync(serveJobs ?? 1);
+        }
+
         if (args is ["--version"])
         {
             string version = typeof(Program).Assembly
@@ -719,6 +776,7 @@ internal static class Program
         Console.Error.WriteLine("            [--color-space <space>] [--all-images] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige benchmark <input> [input2 ...] [--output-dir <dir>] [--bit-depth 8|16]");
         Console.Error.WriteLine("            [--color-space <space>] [--gpu <mode>] [render options]");
+        Console.Error.WriteLine("       mige serve [--jobs <n>] [--gpu <mode>] [render options]");
         Console.Error.WriteLine("       mige --version");
         Console.Error.WriteLine("render options: [--xmp-develop] [--exposure <n>] [--recover-highlights]");
         Console.Error.WriteLine("       [--linear-negative-exposure] [--set <Name>=<value>]... [--look-dir <dir>]...");
